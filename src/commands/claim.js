@@ -277,6 +277,28 @@ function _readKeyFile(files) {
   return '';
 }
 
+/**
+ * The key for cloud term extraction, in one order for every provider: the
+ * provider's own flag (--openai-key, --gemini-key), --api-key, the provider's
+ * environment variable, then its key file in the working directory
+ * (claude.txt, openai.txt, gemini.txt and their *_key.txt forms). '' when
+ * there is none. Until 2026-11-29 the Claude branch stopped at the
+ * environment, so --claim-search refused a key in claude.txt that
+ * --claim-locate, --analyze, the Overview by AI and the GUI all read.
+ * Under --air-gapped the file is still read: the remote call is refused just
+ * below (assertLocalOnly) whatever key is held, and a local endpoint needs one.
+ */
+export function termExtractionKey(provider, opts = {}) {
+  const flagKey = provider.id === 'gemini' ? opts.geminiKey : provider.id === 'openai' ? opts.openaiKey : null;
+  return flagKey || opts.apiKey || process.env[provider.keyEnv] || _readKeyFile(provider.keyFiles) || '';
+}
+
+/** What a run with no key is told: the variable, the file and the option, for whichever provider. */
+function noKeyMessage(provider) {
+  const flags = provider.keyFlag === '--api-key' ? '--api-key' : `${provider.keyFlag}/--api-key`;
+  return `No ${provider.label} key. Set ${provider.keyEnv}, create ${provider.keyFiles[0]}, or use ${flags}.`;
+}
+
 export async function extractClaimTerms(claimText, opts = {}) {
   // #246: term extraction runs on the selected cloud provider, resolved through
   // the registry. openai-compat (OpenAI, Gemini) share the chat-completions
@@ -286,23 +308,16 @@ export async function extractClaimTerms(claimText, opts = {}) {
   const { provider, error: provErr } = resolveProvider(provId, { allowDefault: false });
   if (!provider) return { error: provErr };
   const isCompat = provider.wire === 'openai-compat';   // covers isOpenAI's old role + gemini
-  let apiKey, apiUrl, model, reqHeaders;
+  let apiUrl, model, reqHeaders;
+  const apiKey = termExtractionKey(provider, opts);
+  if (!apiKey) return { error: noKeyMessage(provider) };
   if (isCompat) {
-    const flagKey = provider.id === 'gemini' ? opts.geminiKey : opts.openaiKey;
-    apiKey = flagKey || opts.apiKey || process.env[provider.keyEnv] || _readKeyFile(provider.keyFiles);
-    if (!apiKey) {
-      return { error: `No ${provider.label} key. Set ${provider.keyEnv}, create ${provider.keyFiles[0]}, or use ${provider.keyFlag}/--api-key.` };
-    }
     apiUrl = opts.apiUrl || process.env.CE_OPENAI_API_URL || `${provider.baseUrl}/chat/completions`;
     model = (provider.id === 'gemini' ? opts.geminiModel : opts.openaiModel)
       || (provider.id === 'openai' ? process.env.CE_OPENAI_MODEL : null)
       || provider.defaultModel;
     reqHeaders = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
   } else {
-    apiKey = opts.apiKey || process.env.ANTHROPIC_API_KEY || '';
-    if (!apiKey) {
-      return { error: 'No API key. Set ANTHROPIC_API_KEY environment variable or use --api-key KEY.' };
-    }
     apiUrl = opts.apiUrl || process.env.CLAIM_SEARCH_API_URL || 'https://api.anthropic.com/v1/messages';
     model = opts.claudeModel || opts.model || process.env.CLAIM_SEARCH_MODEL || 'claude-sonnet-4-6';
     reqHeaders = { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };

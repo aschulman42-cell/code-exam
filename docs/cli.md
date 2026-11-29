@@ -838,7 +838,7 @@ Deprecated alias. Use `--llm claude` instead. The old form continues to work but
 
 #### `--api-key <key>`
 
-- **Does**: Anthropic API key, overrides `ANTHROPIC_API_KEY` env var. *(Wording is current-state-vendor-specific; once `--llm` admits a second provider, this entry and the underlying env-var lookup will need to generalize. Not in scope for this audit pass.)*
+- **Does**: Anthropic API key, overrides `ANTHROPIC_API_KEY` env var. With neither, a key file in the working directory is read: `claude.txt` (or `claude_key.txt`), and `openai.txt` / `gemini.txt` for those providers. Every command that calls a cloud model reads it; `--claim-search` did not for Claude until 2026-11-29. *(Wording is current-state-vendor-specific; once `--llm` admits a second provider, this entry and the underlying env-var lookup will need to generalize. Not in scope for this audit pass.)*
 - **Good for**: Per-run key override (e.g. testing with a sandbox key).
 - **Couples with**: `--llm`.
 - **Naming**: vendor-neutral.

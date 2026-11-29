@@ -22,9 +22,14 @@
 // These tests pin the OPTIONS DECISION, which is the part that has repeatedly
 // been applied to only some of the three call sites. The behavioural comparison
 // is a live run against a real index and is recorded in the commit, not here.
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { vocabConcordanceOptions, extractFirstClaim } from '../src/commands/claim.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { vocabConcordanceOptions, extractFirstClaim, termExtractionKey, extractClaimTerms } from '../src/commands/claim.js';
+import { PROVIDERS } from '../src/core/providers.js';
 
 // #311 step 3 (issue-311-dep-claim-input): the local-model first-claim cut used to call every claim
 // numbered >= 2 "dependent". It now classifies through dep-claims.js and reports what it dropped.
@@ -135,5 +140,91 @@ describe('#301 the shared helper is imported where it is used', () => {
       assert.ok(defines || imports,
         `${p} calls vocabConcordanceOptions but neither defines nor imports it`);
     }
+  });
+});
+
+// claim-search-reads-claude-key-file (2026-11-29). `ce --claim-search @claim.txt --llm claude`
+// answered "No API key. Set ANTHROPIC_API_KEY environment variable or use --api-key KEY." with
+// the key sitting in claude.txt, where --claim-locate, --analyze, the Overview by AI and the
+// GUI all read it. The Claude branch of extractClaimTerms skipped the key file; the OpenAI and
+// Gemini branch did not. One order for all three now: provider flag, --api-key, the
+// environment, the key file.
+describe('the key for cloud term extraction: one order for every provider', () => {
+  const ENV = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'];
+  let saved, cwd, dir;
+  before(() => {
+    saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+    for (const k of ENV) delete process.env[k];
+    cwd = process.cwd();
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-claim-key-'));
+    process.chdir(dir);
+  });
+  after(() => {
+    process.chdir(cwd);
+    for (const k of ENV) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* a handle may linger on Windows */ }
+  });
+  const clear = () => { for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f)); for (const k of ENV) delete process.env[k]; };
+
+  it('Claude: the key in claude.txt is found when nothing else gives one (the reported case)', () => {
+    clear();
+    fs.writeFileSync('claude.txt', '  sk-from-file\n');
+    assert.equal(termExtractionKey(PROVIDERS.claude, {}), 'sk-from-file');
+  });
+
+  it('Claude: the second file name works too, and the first wins when both are there', () => {
+    clear();
+    fs.writeFileSync('claude_key.txt', 'sk-second');
+    assert.equal(termExtractionKey(PROVIDERS.claude, {}), 'sk-second');
+    fs.writeFileSync('claude.txt', 'sk-first');
+    assert.equal(termExtractionKey(PROVIDERS.claude, {}), 'sk-first');
+  });
+
+  it('the order: --api-key, then the environment, then the file', () => {
+    clear();
+    fs.writeFileSync('claude.txt', 'sk-from-file');
+    process.env.ANTHROPIC_API_KEY = 'sk-from-env';
+    assert.equal(termExtractionKey(PROVIDERS.claude, {}), 'sk-from-env');
+    assert.equal(termExtractionKey(PROVIDERS.claude, { apiKey: 'sk-from-flag' }), 'sk-from-flag');
+  });
+
+  it('OpenAI and Gemini keep their order: the provider flag first, and their own files', () => {
+    clear();
+    fs.writeFileSync('openai.txt', 'sk-oa-file');
+    fs.writeFileSync('gemini.txt', 'g-file');
+    fs.writeFileSync('claude.txt', 'sk-claude-file');
+    assert.equal(termExtractionKey(PROVIDERS.openai, {}), 'sk-oa-file');
+    assert.equal(termExtractionKey(PROVIDERS.gemini, {}), 'g-file');
+    assert.equal(termExtractionKey(PROVIDERS.openai, { apiKey: 'k-any', openaiKey: 'k-oa' }), 'k-oa');
+    assert.equal(termExtractionKey(PROVIDERS.gemini, { apiKey: 'k-any', geminiKey: 'k-g' }), 'k-g');
+    // another provider's flag is not this provider's key
+    assert.equal(termExtractionKey(PROVIDERS.claude, { openaiKey: 'k-oa', geminiKey: 'k-g' }), 'sk-claude-file');
+  });
+
+  it('no key anywhere: every provider is refused in one form, naming its variable, its file and its option', async () => {
+    clear();
+    assert.equal(termExtractionKey(PROVIDERS.claude, {}), '');
+    const c = await extractClaimTerms('A method comprising a step.', { provider: 'claude' });
+    assert.equal(c.error, 'No Claude API key. Set ANTHROPIC_API_KEY, create claude.txt, or use --api-key.');
+    const o = await extractClaimTerms('A method comprising a step.', { provider: 'openai' });
+    assert.equal(o.error, 'No ChatGPT API key. Set OPENAI_API_KEY, create openai.txt, or use --openai-key/--api-key.');
+    const g = await extractClaimTerms('A method comprising a step.', { provider: 'gemini' });
+    assert.equal(g.error, 'No Gemini API key. Set GEMINI_API_KEY, create gemini.txt, or use --gemini-key/--api-key.');
+  });
+
+  it('end to end: with only claude.txt, the request goes out carrying that key (to a stub on this machine)', async () => {
+    clear();
+    fs.writeFileSync('claude.txt', 'sk-from-file');
+    let seen = null;
+    const server = http.createServer((req, res) => {
+      seen = req.headers['x-api-key'];
+      req.resume();
+      req.on('end', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ content: [{ type: 'text', text: 'TIGHT: step\nBROAD: step' }], usage: { input_tokens: 1, output_tokens: 1 } })); });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const r = await extractClaimTerms('A method comprising a step.', { provider: 'claude', apiUrl: `http://127.0.0.1:${server.address().port}/v1/messages` });
+      assert.equal(seen, 'sk-from-file', JSON.stringify(r).slice(0, 300));
+    } finally { server.close(); }
   });
 });
