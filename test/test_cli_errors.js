@@ -12,13 +12,14 @@
  * error isn't masked by "No index found"): banner + error + run-help, exit 2.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.js');
 // A cwd with no default .code_search_index — so a pre-fix run would hit the
@@ -59,5 +60,166 @@ describe('cmdline error handling', () => {
     assert.equal(r.status, 0);
     assert.match(r.stdout, /CodeExam --/);
     assert.match(r.stdout, /USAGE:/);
+  });
+});
+
+// classes-takes-a-pattern (2026-11-29). `ce --classes adaptive` answered "Unexpected argument
+// 'adaptive'." and nothing else: --classes took no value where --files and --functions take a
+// pattern, and the refusal named neither the option nor --filter, which does narrow the list.
+describe('a word after an option that takes no value', () => {
+  it('names the option, and for a listing that honours --filter gives the command to use', () => {
+    const r = runCE('--tools', 'adaptive');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /Unexpected argument 'adaptive': --tools takes no value\./);
+    assert.match(r.stderr, /To narrow its list: --tools --filter adaptive/);
+    assert.match(r.stderr, /Run 'ce --help'/);
+  });
+
+  it('quotes a word that needs it in the command it gives', () => {
+    const r = runCE('--tools', 'two words');
+    assert.match(r.stderr, /To narrow its list: --tools --filter "two words"/);
+  });
+
+  it('for a listing that does not honour --filter, names the option and offers nothing', () => {
+    const r = runCE('--data-structs', 'foo');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /Unexpected argument 'foo': --data-structs takes no value\./);
+    assert.doesNotMatch(r.stderr, /--filter/);
+  });
+
+  it('for an option that is not a listing, names the option and offers nothing', () => {
+    const r = runCE('--mermaid', 'foo');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /Unexpected argument 'foo': --mermaid takes no value\./);
+    assert.doesNotMatch(r.stderr, /--filter/);
+  });
+
+  it('a deprecated spelling is named as typed', () => {
+    const r = runCE('--list-tools', 'foo');
+    assert.match(r.stderr, /Unexpected argument 'foo': --list-tools takes no value\./);
+    assert.match(r.stderr, /To narrow its list: --list-tools --filter foo/);
+  });
+
+  it('only the word straight after the option is blamed on it', () => {
+    const r = runCE('--tools', '--verbose', 'foo');
+    assert.match(r.stderr, /Unexpected argument 'foo': --verbose takes no value\./);
+    assert.doesNotMatch(r.stderr, /--tools takes no value/);
+    const two = runCE('--tools', 'foo', 'bar');
+    assert.match(two.stderr, /Unexpected argument 'foo': --tools takes no value\./);
+    assert.match(two.stderr, /Unexpected argument 'bar'\.\n/);
+  });
+
+  it('a stray word with no option before it reads as it did', () => {
+    const r = runCE('foobar');
+    assert.match(r.stderr, /Unexpected argument 'foobar'\.\n/);
+    assert.doesNotMatch(r.stderr, /takes no value/);
+  });
+});
+
+describe('--classes [pattern]', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-classes-'));
+  const indexPath = path.join(work, '.classes_ndx');
+  const ce = (...args) => spawnSync(process.execPath, [ENTRY, '--index-path', indexPath, ...args], { cwd: CLEAN_CWD, encoding: 'utf8' });
+  const rows = (out) => out.split(/\r?\n/).filter((l) => /^\s+\d+\s+\d+\s+\S/.test(l)).map((l) => l.trim().split(/\s+/)[2]).sort();
+  before(async () => {
+    const cls = (name, m) => `export class ${name} {\n  ${m}One(a) {\n    const r = a + 1;\n    return r * 2;\n  }\n  ${m}Two(a) {\n    const r = a + 2;\n    return r * 3;\n  }\n}\n`;
+    const tree = path.join(work, 'tree');
+    fs.mkdirSync(tree, { recursive: true });
+    fs.writeFileSync(path.join(tree, 'a.js'), cls('IndexManager', 'load') + cls('SessionManager', 'open'));
+    fs.writeFileSync(path.join(tree, 'b.js'), cls('AdaptiveSelector', 'pick'));
+    const idx = new CodeSearchIndex({ indexPath });
+    await idx.buildIndex(tree, { showProgress: false });
+  });
+  after(() => { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* a handle may linger on Windows */ } });
+
+  it('alone lists every class, as before', () => {
+    const r = ce('--classes');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(rows(r.stdout), ['AdaptiveSelector', 'IndexManager', 'SessionManager']);
+  });
+
+  it('with a word lists the classes whose name matches (the reported case), and is not case sensitive', () => {
+    const r = ce('--classes', 'adaptive');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(rows(r.stdout), ['AdaptiveSelector']);
+    assert.deepEqual(rows(ce('--classes', 'Manager').stdout), ['IndexManager', 'SessionManager']);
+  });
+
+  it('the word and --filter give the same rows', () => {
+    assert.deepEqual(rows(ce('--classes', 'Manager').stdout), rows(ce('--classes', '--filter', 'Manager').stdout));
+    assert.deepEqual(rows(ce('--classes=Manager').stdout), ['IndexManager', 'SessionManager']);
+  });
+
+  it('given both, a class has to match both', () => {
+    assert.deepEqual(rows(ce('--classes', 'Manager', '--filter', 'Index').stdout), ['IndexManager']);
+  });
+
+  it('a word that matches nothing says so, with how many classes there are', () => {
+    const r = ce('--classes', 'zzqq');
+    assert.equal(r.status, 0);
+    assert.match(r.stdout, /No classes match filter "zzqq" \(3 exist/);
+  });
+
+  it('a word and a --filter that no class matches together says a class has to match both', () => {
+    const r = ce('--classes', 'Adaptive', '--filter', 'Manager');
+    assert.match(r.stdout, /No classes match both "Adaptive" and --filter "Manager" \(3 exist; a class has to match both\)\./);
+  });
+
+  it('a number that matches no class name is told it is a pattern and not a count', () => {
+    const r = ce('--classes', '20');
+    assert.match(r.stdout, /No classes match filter "20"/);
+    assert.match(r.stdout, /A word after --classes is a name pattern, not a count; the class list is always printed whole\./);
+    assert.doesNotMatch(ce('--classes', 'zzqq').stdout, /not a count/);
+  });
+
+  // The tip above must stay true: nothing limits the class list today.
+  it('--max-results does not limit the class list (what the tip above says)', () => {
+    assert.equal(rows(ce('--classes', '--max-results', '1').stdout).length, 3);
+  });
+
+  // Andrew, 2026-11-29: "--classes adaptive -v does not list the methods". -v never had: it
+  // only switched the table to declaration / implementation files, and only when a listed
+  // class had methods in another file.
+  it('-v with a pattern lists each class\'s methods under it, with their lines', () => {
+    const r = ce('--classes', 'Manager', '-v');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(rows(r.stdout), ['IndexManager', 'SessionManager']);
+    for (const m of ['IndexManager::loadOne', 'IndexManager::loadTwo', 'SessionManager::openOne', 'SessionManager::openTwo']) assert.match(r.stdout, new RegExp(`^\\s+L\\s*\\d+-\\d+\\s+\\d+ lines\\s+${m}$`, 'm'), m);
+    assert.doesNotMatch(r.stdout, /AdaptiveSelector::/);
+    // each method sits under its own class's row
+    let under = null; const owner = {};
+    for (const l of r.stdout.split(/\r?\n/)) {
+      const row = /^\s+\d+\s+\d+\s+(\S+)/.exec(l);
+      if (row) { under = row[1]; continue; }
+      const m = /^\s+L\s*\d+-\d+\s+\d+ lines\s+(\S+::\S+)/.exec(l);
+      if (m) owner[m[1]] = under;
+    }
+    assert.deepEqual(owner, { 'IndexManager::loadOne': 'IndexManager', 'IndexManager::loadTwo': 'IndexManager', 'SessionManager::openOne': 'SessionManager', 'SessionManager::openTwo': 'SessionManager' });
+  });
+
+  it('-v with --filter does the same as -v with a pattern', () => {
+    assert.equal(ce('--classes', '--filter', 'Manager', '-v').stdout, ce('--classes', 'Manager', '-v').stdout);
+  });
+
+  it('without -v no methods are listed, and a narrowed list says how to see them', () => {
+    const r = ce('--classes', 'Manager');
+    assert.doesNotMatch(r.stdout, /IndexManager::loadOne/);
+    assert.match(r.stdout, /Tip: add -v to list each class's methods/);
+  });
+
+  it('-v on the whole list does not list methods, and says how to', () => {
+    const r = ce('--classes', '-v');
+    assert.doesNotMatch(r.stdout, /IndexManager::loadOne/);
+    assert.match(r.stdout, /Tip: for a class's methods, name it: --classes <pattern> -v/);
+  });
+
+  it('the deprecated spelling takes the word too', () => {
+    assert.deepEqual(rows(ce('--list-classes', 'adaptive').stdout), ['AdaptiveSelector']);
+  });
+
+  it('an option after --classes is not taken as its word', () => {
+    const r = ce('--classes', '--verbose');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(rows(r.stdout).length, 3);
   });
 });

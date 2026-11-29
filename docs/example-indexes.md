@@ -64,7 +64,7 @@ A mid-size C++ codebase where **file ≈ class** (`ratecontrol.cpp` ↔ `RateCon
 #    [[placeholder: confirm the current .zip URL for the x265 project (MulticoreWare)]]
 node src/index.js --build-index ./x265-src --index-path .x265
 node src/index.js --index-path .x265 --overview
-node src/index.js --index-path .x265 --classes          # note: --classes takes no count
+node src/index.js --index-path .x265 --classes          # note: a word after --classes is a name pattern, not a count
 ```
 
 To read a specific method, pass the **`file@Class::method`** form (a bare name like `RateControl`

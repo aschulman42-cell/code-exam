@@ -22,7 +22,7 @@ its name (see also [`CODEEXAM_SEARCHING.md`](CODEEXAM_SEARCHING.md)).
 - **Functions** (`--functions [pattern]`) — the indexed functions, most-significant first by
   default; `--sort alpha` orders them alphabetically and `--sort size` by length.
 - **Files** (`--files`) — the indexed files, with the same `--sort alpha` / `--sort size` control.
-- **Classes** (`--classes`) — classes and structs with their method counts; the inheritance chain
+- **Classes** (`--classes`, or `--classes <pattern>` for the ones whose name matches) — classes and structs with their method counts; the inheritance chain
   and known subclasses come from the class digest (see [`CODEEXAM_KEY_FEATURES.md`](CODEEXAM_KEY_FEATURES.md)).
 - **Data structures** (`--data-structs`, alias `--structs`) — structs, enums, unions, typedefs,
   interfaces, traits, and records, ranked so the central types surface first.

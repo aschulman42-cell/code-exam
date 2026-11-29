@@ -16,7 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
-import { parseArgs, printBanner, effectiveMaxResults, capNotice } from './argparse.js';
+import { parseArgs, printBanner, effectiveMaxResults, capNotice, strayWordMessage } from './argparse.js';
 import { setAirGapped, scrubApiKey, airGappedStartupCheck, AIR_GAPPED_DISCLAIMER } from './core/air-gapped.js';
 import { CodeSearchIndex } from './core/CodeSearchIndex.js';
 import { buildOverview, formatOverview } from './core/overview.js';
@@ -399,8 +399,8 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
       ? `\nUnknown option '${token}'. Did you mean '${suggestion}'?\n`
       : `\nUnknown option '${token}'.\n`);
   }
-  for (const token of args._unknownPositionals) {
-    process.stderr.write(`\nUnexpected argument '${token}'.\n`);
+  for (const { word, after } of args._strayWords) {
+    process.stderr.write(`\n${strayWordMessage(word, after)}\n`);
   }
   process.stderr.write(`Run 'ce --help' for usage.\n`);
   process.exit(2);

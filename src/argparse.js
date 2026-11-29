@@ -118,6 +118,38 @@ function suggestClosest(token, aliasMap) {
 
 
 /**
+ * The options that take no value and whose listing --filter narrows, by arg
+ * name. A bare word typed after one of these is refused with the command that
+ * does what was meant ("--tools --filter adaptive"). Found by running each
+ * no-value command on an index with and without --filter (2026-11-29): the
+ * ones whose output changed. Not here, so the refusal offers them nothing:
+ * --data-structs, --client-server and --command-catalog, which print the same
+ * with --filter as without; --models, --kernels and --datasets, which had no
+ * rows on that index to show either way; and --classes, which takes the word.
+ * An option added to this list must be seen to honour --filter first.
+ */
+export const NO_VALUE_LISTINGS_WITH_FILTER = new Set([
+  'census_imports', 'bom', 'copyrights', 'infrastructure', 'list_artifacts',
+  'list_multimodal', 'list_training', 'list_post_training', 'list_reasoning',
+  'list_inference', 'list_llm_calls', 'list_tools', 'list_chains',
+  'list_embeddings', 'list_structured_output', 'list_models_used',
+  'list_pipelines', 'list_explainability', 'breadcrumbs', 'prompt_catalog',
+]);
+
+/**
+ * The line (or two) that refuses a bare word. `after` is the option it was
+ * typed straight after when that option takes no value ({ token, name }), or
+ * null for a word with no such option before it.
+ */
+export function strayWordMessage(word, after) {
+  if (!after) return `Unexpected argument '${word}'.`;
+  const first = `Unexpected argument '${word}': ${after.token} takes no value.`;
+  if (!NO_VALUE_LISTINGS_WITH_FILTER.has(after.name)) return first;
+  const quoted = /\s/.test(word) ? `"${word}"` : word;
+  return `${first}\nTo narrow its list: ${after.token} --filter ${quoted}`;
+}
+
+/**
  * Parse process.argv and return a normalized args object.
  * @returns {object}
  */
@@ -489,6 +521,10 @@ export function parseArgs() {
     // Unexpected bare positionals (e.g. `ce foobar`). Same treatment as unknown
     // flags — reported + exit 2 before the index load. #69.
     _unknownPositionals: [],
+    // The same words in the same order, each with the no-value option it was
+    // typed straight after ({ token, name }) or null: `--tools adaptive` is a
+    // reader expecting --tools to take a pattern, and the refusal says so.
+    _strayWords: [],
   };
 
   // Definitions: [argName, type, aliases]
@@ -620,7 +656,7 @@ export function parseArgs() {
     ['max_calls',            'int',            ['--max-calls']],
     ['gaps',                 'optional_value', ['--gaps']],
     ['domain_fns',           'optional_value', ['--domain-fns']],
-    ['list_classes',         'flag',           ['--classes'], ['--list-classes']],
+    ['list_classes',         'optional_value', ['--classes'], ['--list-classes']],   // a pattern, as --functions and --files take (2026-11-29)
     ['mechanisms',           'optional_value', ['--mechanisms']],
     ['toc',                  'optional_value', ['--toc']],
     ['concepts',             'optional_value', ['--concepts']],   // issue-364-concepts-cli
@@ -924,8 +960,11 @@ export function parseArgs() {
   };
 
   let i = 0;
+  let noValueJustBefore = null;   // { token, name } when the previous token was an option that takes no value
   while (i < argv.length) {
     let token = argv[i];
+    const strayAfter = noValueJustBefore;
+    noValueJustBefore = null;
 
     // Handle --help (optional filter: --help cpu  or  --help=cpu)
     if (token === '--help' || token === '-h' || token === '--usage' ||
@@ -966,6 +1005,7 @@ export function parseArgs() {
         args._unknownFlags.push({ token, suggestion });
       } else {
         args._unknownPositionals.push(token);
+        args._strayWords.push({ word: token, after: strayAfter });
       }
       i++;
       continue;
@@ -981,6 +1021,7 @@ export function parseArgs() {
     switch (def.type) {
       case 'flag':
         args[def.name] = true;
+        if (eqValue === null) noValueJustBefore = { token, name: def.name };
         i++;
         break;
 
@@ -1869,7 +1910,10 @@ GRAPH:
   --mermaid                  Output Mermaid diagram instead of text
 
 METRICS / DISCOVERY:
-  --classes                  List all classes with method counts/sizes
+  --classes [pattern]        List classes with method counts/sizes; with a
+                             pattern, the classes whose name matches it
+                             (the same as --classes --filter <pattern>);
+                             with a pattern and -v, each class's methods too
                              (deprecated alias: --list-classes)
   --mechanisms [filter]      List the mechanisms --build-mechanisms wrote, one
                              per function set: records that are the same

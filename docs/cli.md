@@ -545,11 +545,13 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Naming**: abbreviation `fns` instead of `functions` — *(rationale unknown — investigate)* but probably aesthetic / typing-efficiency.
 - **Verified against**: `src/argparse.js:270`
 
-#### `--classes` (deprecated alias: `--list-classes`)
+#### `--classes [pattern]` (deprecated alias: `--list-classes`)
 
-- **Does**: List all classes with method counts/sizes.
-- **Good for**: Class-level overview of an OO codebase.
-- **Couples with**: `--filter`, `--max-results`, `--include-path`, `--exclude-path`.
+- **Does**: List all classes with method counts/sizes. With a pattern (since 2026-11-29), the classes whose name matches it: `ce --classes adaptive`. The pattern is read as `--filter` reads its value (a substring, any case, or a `/regex/`), so `--classes adaptive` and `--classes --filter adaptive` give the same rows; given both, a class has to match both. Before that date a word after `--classes` was refused as an unexpected argument.
+- **Good for**: Class-level overview of an OO codebase; finding a class by part of its name.
+- **Couples with**: `--filter`, `--include-path`, `--exclude-path`, `-v`. Not `--max-results`: the class list is always printed whole (this entry said otherwise until 2026-11-29). A number after `--classes` is a name pattern like any other word.
+- **`-v`**: on a list narrowed by a pattern or `--filter`, lists each class's methods under its row, with their lines (since 2026-11-29): `ce --classes AdaptiveTrackSelection -v`. A method in another file than the class is marked with that file. On the whole list `-v` does not list methods (on a large index that would be tens of thousands of lines); it shows classes that have no methods and, when a listed class has methods in another file, a table of declaration and implementation files. Before that date `-v` did only those two things, so `--classes adaptive -v` showed nothing that `--classes adaptive` did not. `--functions <Class>` also lists a class's methods.
+- **A word after another listing that takes no value** (`--tools adaptive`, `--copyrights acme`) is still refused, and since 2026-11-29 the refusal names the option and, where that listing honours `--filter`, gives the command: `To narrow its list: --tools --filter adaptive`. Twenty listings get that line (`NO_VALUE_LISTINGS_WITH_FILTER` in `src/argparse.js`). `--data-structs`, `--client-server` and `--command-catalog` do not, because they print the same with `--filter` as without.
 - **Naming**: target-type-first. Post-CLI-normalization, this completes the symmetric noun-only set with `--functions`, `--files`, `--indexes`.
 - **Verified against**: `src/argparse.js:271`
 

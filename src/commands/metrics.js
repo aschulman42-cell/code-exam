@@ -1472,14 +1472,24 @@ export function doListClasses(index, args) {
   classes = applyPathFilters(classes, args);
   const classTestsLeft = classes.testsLeft;
 
+  // `--classes <pattern>` (since 2026-11-29) narrows by class name with the
+  // matcher --filter uses, so the two forms give the same rows; bare --classes
+  // is the boolean true and narrows nothing. Given both, a class matches both.
+  const pattern = typeof args.list_classes === 'string' && args.list_classes ? args.list_classes : null;
   const classesBeforeFilter = classes.length;
-  if (args.filter) {
-    const match = makeFilterMatcher(args.filter);
+  for (const f of [pattern, args.filter]) {
+    if (!f) continue;
+    const match = makeFilterMatcher(f);
     classes = classes.filter(c => match(c.name));
   }
 
   if (!classes.length) {
-    console.log(args.filter && classesBeforeFilter ? filteredEmptyNotice('classes', classesBeforeFilter, args.filter) : 'No classes found.');
+    if (!classesBeforeFilter || !(pattern || args.filter)) console.log('No classes found.');
+    else if (pattern && args.filter) console.log(`No classes match both ${JSON.stringify(pattern)} and --filter ${JSON.stringify(String(args.filter))} (${classesBeforeFilter} exist${classesBeforeFilter === 1 ? 's' : ''}; a class has to match both).`);
+    else console.log(filteredEmptyNotice('classes', classesBeforeFilter, pattern || args.filter));
+    // `--classes 20` reads as "the first twenty" to someone used to a count there.
+    // (The class list has no count option: --max-results does not limit it.)
+    if (pattern && /^\d+$/.test(pattern) && classesBeforeFilter) console.log('A word after --classes is a name pattern, not a count; the class list is always printed whole.');
     return;
   }
 
@@ -1508,6 +1518,30 @@ export function doListClasses(index, args) {
 
   console.log(`\n${classes.length} classes${hiddenCount ? ` (${hiddenCount} with 0 methods hidden; use -v to show all)` : ''}:\n`);
 
+  // -v on a list narrowed by a pattern or --filter lists each class's methods
+  // under its row (since 2026-11-29). Before that -v only switched to the
+  // declaration / implementation table below, and only when a listed class had
+  // methods in another file, so `--classes adaptive -v` showed nothing more
+  // than `--classes adaptive`. The whole list is left without methods: on a
+  // large index that is tens of thousands of lines; a tip says how to ask.
+  const narrowed = !!(pattern || args.filter);
+  const listMethods = !!args.verbose && narrowed;
+  const printMethods = (c) => {
+    if (!listMethods) return;
+    for (const m of c.methods || []) {
+      // lines first, so a long method name does not push them out of column
+      const span = m.start != null && m.end != null ? `L ${String(m.start).padStart(5)}-${String(m.end).padEnd(5)}` : ''.padEnd(13);
+      const lines = m.lines != null ? `${String(m.lines).padStart(5)} lines` : ''.padEnd(11);
+      const elsewhere = m.filepath && m.filepath !== c.filepath ? `   (in ${m.filepath})` : '';
+      console.log(`${''.padStart(22)}${span} ${lines}  ${m.name}${elsewhere}`);
+    }
+  };
+  const methodsTip = () => {
+    if (listMethods) return null;
+    if (narrowed) return 'Tip: add -v to list each class\'s methods under it.';
+    return args.verbose ? 'Tip: for a class\'s methods, name it: --classes <pattern> -v' : null;
+  };
+
   if (args.verbose && hasCrossFile) {
     console.log(`${'Methods'.padStart(8)}  ${'MethLines'.padStart(10)}  ${'Class'.padEnd(35)}  ${'Declaration'.padEnd(40)}  Implementation`);
     console.log('='.repeat(140));
@@ -1529,6 +1563,7 @@ export function doListClasses(index, args) {
       } else {
         console.log(`${String(c.method_count).padStart(8)}  ${String(c.total_method_lines).padStart(10)} ${inferMark}${name.padEnd(35)}  ${decl.padEnd(40)}  (same file)`);
       }
+      printMethods(c);
     }
 
     if (hasInferred) {
@@ -1546,6 +1581,7 @@ export function doListClasses(index, args) {
       const name = c.name.slice(0, 38);
       const fp = c.inferred ? '(inferred from ::)' : c.filepath.slice(0, 49);
       console.log(`${String(c.method_count).padStart(8)}  ${String(c.total_method_lines).padStart(10)} ${inferMark}${name.padEnd(40)}  ${fp.padEnd(50)}`);
+      printMethods(c);
     }
 
     if (hasInferred) {
@@ -1555,6 +1591,7 @@ export function doListClasses(index, args) {
       console.log(`\nTip: Use --verbose to see .h/.cpp cross-file method associations`);
     }
   }
+  printTip(methodsTip());
   printTip(optionTestsTip(args, classTestsLeft, 'classes'));   // part E4
 }
 
