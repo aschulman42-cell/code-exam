@@ -3257,3 +3257,67 @@ describe('a selection that yields nothing says what the model answered', () => {
     assert.doesNotMatch(clean.err, /CUT OFF/);
   });
 });
+
+// issue-371-claim-locate-silent-computation (#371 Part B).
+//
+// PROFILED 2026-12-01 on apache/spark (149,194 symbols), '582 claim 1, 48
+// located symbols: the connectivity check needed 48 lookups at hop 1 (4 s),
+// 603 at hop 2 (88 s) and 6,590 at hop 3, at about 0.12 s a lookup: more than
+// a quarter of an hour of full CPU with nothing printed, after the model had
+// been paid. The hops were bounded by depth and by neighbours kept, never by
+// the work a hop costs. Now a hop that would take the check over its lookup
+// budget is not walked, and the result says so.
+import {
+  CONNECTIVITY_LOOKUP_BUDGET as _CLB, connectivityBoundNote as _cbn,
+} from '../src/commands/claim-locate.js';
+describe('the connectivity check is bounded by the lookups it costs, and says when it stopped', () => {
+  // a -> x -> y -> b: joined only at the third hop.
+  const edges = { 'a.js@A': ['x.js@X'], 'x.js@X': ['y.js@Y'], 'y.js@Y': ['b.js@B'] };
+  const many = (calls) => (specs) => { calls.push(specs.length); return new Map(specs.map((s) => [s, edges[s] || []])); };
+  const targets = ['a.js@A', 'b.js@B'];
+
+  it('the budget is a named constant', () => {
+    assert.equal(_CLB, 1000);
+  });
+
+  it('under the budget the answer is what it was, and nothing is marked', () => {
+    const calls = [];
+    const c = targetConnectivity({ targets, neighbors: (s) => edges[s] || [], neighborsMany: many(calls) });
+    assert.equal(c.groups.length, 1, 'joined at hop 3');
+    assert.equal(c.depth, 3);
+    assert.equal(c.bounded, null);
+    assert.equal(_cbn(c), '');
+  });
+
+  it('a hop that would exceed the budget is not walked; the depth reported is the depth walked', () => {
+    const calls = [];
+    // hop 1 looks up a and b (2), hop 2 looks up x (1): 3 used. Hop 3 needs 1 more.
+    const c = targetConnectivity({ targets, neighbors: (s) => edges[s] || [], neighborsMany: many(calls), lookupBudget: 3 });
+    assert.deepEqual(calls, [2, 1], 'the third hop made no lookup at all');
+    assert.equal(c.depth, 2, 'so "no call path within N hops" stays true');
+    assert.equal(c.groups.length, 2);
+    assert.deepEqual(c.bounded, { hop: 3, needed: 1, used: 3, budget: 3 });
+  });
+
+  it('the note names the hop, what it needed and the budget, and what that leaves unseen', () => {
+    const c = targetConnectivity({ targets, neighbors: (s) => edges[s] || [], neighborsMany: many([]), lookupBudget: 3 });
+    const note = _cbn(c);
+    assert.match(note, /Hop 3 was not walked/);
+    assert.match(note, /needed 1 call-graph lookup\(s\)/);
+    assert.match(note, /budget of 3/);
+    assert.match(note, /would not be seen/);
+  });
+
+  it('the located-symbols report carries the note beside the SCATTERED line', () => {
+    const c = targetConnectivity({ targets, neighbors: (s) => edges[s] || [], neighborsMany: many([]), lookupBudget: 3 });
+    const out = formatLocateReport([], { connectivity: c }).join('\n');
+    assert.match(out, /SCATTERED: 2 selected symbol\(s\) in 2 unconnected groups \(no call path within 2 hops\)/);
+    assert.match(out, /Hop 3 was not walked/);
+  });
+
+  it('each hop is announced before its lookups, so a long hop is not silence', () => {
+    const seen = [];
+    targetConnectivity({ targets, neighbors: (s) => edges[s] || [], neighborsMany: many([]), onDepth: (d) => seen.push(d) });
+    assert.deepEqual(seen, [{ depth: 1, lookups: 2 }, { depth: 2, lookups: 1 }, { depth: 3, lookups: 1 }]);
+  });
+});

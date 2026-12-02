@@ -49,7 +49,7 @@ const pseudoTag = (spec) => (isPseudoSource(String(spec || '').split('@')[0]) ? 
 // input without saying so is how the next version of this bug hides.
 const _noteComments = (n, f) => process.stderr.write(
   `  Claim file ${f}: ignored ${n} '#' comment line(s) (provenance, not claim text).\n`);
-import { splitClaimElements, targetsChecksum, claimTextDigest, dedupeTargets, parseElementsFile, retrievePerElement, isPreambleRow, limitationTag, classifyLimitation, searchSymbolsByWords, contentCandidatesForWords, isTestSymbol, targetConnectivity, indexCallNeighbors, indexCallNeighborsMany, detectClaimSides } from './claim-locate.js';
+import { splitClaimElements, targetsChecksum, claimTextDigest, dedupeTargets, parseElementsFile, retrievePerElement, isPreambleRow, limitationTag, classifyLimitation, searchSymbolsByWords, contentCandidatesForWords, isTestSymbol, targetConnectivity, connectivityBoundNote, indexCallNeighbors, indexCallNeighborsMany, detectClaimSides } from './claim-locate.js';
 import { readCeVersion } from '../utils.js';
 import { buildSymbolTable, verifySymbol, isFound, navigateFrom } from '../core/symbol-verify.js';
 import { parseAnalysisLabels, lexicalGate } from './claims-loop.js';
@@ -1484,6 +1484,9 @@ export function formatChart({
         + connectivity.groups.map((g) => g.map((s) => `\`${s}\``).join(', ')).join(' | ')
         + ' — the combination of these elements is not shown.**');
     }
+    // #371 Part B: the check stops before a hop that costs more lookups than
+    // its budget; a reader must know which hop was not looked at.
+    if (connectivity.bounded) out.push(`_${connectivityBoundNote(connectivity)}_`);
     out.push('');
   }
   // chart-duplicate-surface-note: twin implementations of cited code.
@@ -3329,7 +3332,7 @@ footer.doc{margin-top:32px;padding-top:12px;border-top:1px solid #DEE1E8;font-si
   out.push('</tbody></table>');
   if (family && family.members) out.push(`<p class="meta">${hesc(DEP_KIND_LEGEND)}</p>`);
   if (connectivity && connectivity.groups.length > 1) {
-    out.push(`<div class="scope">PRESENT/PARTIAL verdicts rest on ${connectivity.targets} target(s) in ${connectivity.groups.length} unconnected groups &mdash; the combination of these elements is not shown.</div>`);
+    out.push(`<div class="scope">PRESENT/PARTIAL verdicts rest on ${connectivity.targets} target(s) in ${connectivity.groups.length} unconnected groups &mdash; the combination of these elements is not shown.${connectivity.bounded ? ` ${hesc(connectivityBoundNote(connectivity))}` : ''}</div>`);
   }
   for (const d of citedDupes || []) {
     out.push(`<div class="scope meta">${d.target
@@ -3465,7 +3468,7 @@ h1,h2{font-weight:600}
   if (connectivity) {
     out.push(`<div class="disclose">${connectivity.groups.length <= 1
       ? 'Cited PRESENT/PARTIAL targets form one connected group.'
-      : `PRESENT/PARTIAL verdicts rest on ${connectivity.targets} target(s) in ${connectivity.groups.length} unconnected groups — the combination of these elements is not shown.`}</div>`);
+      : `PRESENT/PARTIAL verdicts rest on ${connectivity.targets} target(s) in ${connectivity.groups.length} unconnected groups — the combination of these elements is not shown.`}${connectivity.bounded ? ` ${hesc(connectivityBoundNote(connectivity))}` : ''}</div>`);
   }
   for (const d of citedDupes || []) {
     out.push(`<div class="disclose meta">${d.target

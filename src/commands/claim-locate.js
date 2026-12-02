@@ -1656,6 +1656,7 @@ export function formatLocateReport(rows, opts = {}) {
       ? `  Selected symbols form one connected group (call paths within ${c.depth} hops, or same file).`
       : `  SCATTERED: ${c.targets} selected symbol(s) in ${c.groups.length} unconnected groups (no call path within ${c.depth} hops): `
         + c.groups.map((g) => g.join(', ')).join('  |  '));
+    if (c.bounded) out.push(`  ${connectivityBoundNote(c)}`);
     out.push('');
   }
   if (!found.length) {
@@ -2522,6 +2523,20 @@ async function _doClaimLocate(index, args, opts = {}) {
   }
   process.stderr.write(`  ${proposals.length} selection(s); verifying against the index...\n`);
 
+  // #371 Part B: after the model calls, this command could compute for many
+  // minutes and print nothing. On a large index each stage now says when it
+  // starts and how long the last one took; a small index stays as quiet as
+  // it was.
+  const stageT0 = Date.now();
+  let stageLast = stageT0;
+  const sayStages = symbols.length >= LOCATE_STAGE_LINES_FROM || !!args.verbose;
+  const stage = (what) => {
+    if (!sayStages) return;
+    const now = Date.now();
+    process.stderr.write(`  [+${((now - stageLast) / 1000).toFixed(1)}s] ${what}\n`);
+    stageLast = now;
+  };
+
   const rows = [];
   const seen = new Set();
   const scansBefore = invertedScanStats.passes;
@@ -2569,7 +2584,9 @@ async function _doClaimLocate(index, args, opts = {}) {
     }
   };
   verifyInto(proposals, 1);
+  stage(`verified ${rows.filter((r) => r.verified).length} of ${rows.length}; reading their callers and callees...`);
   navigateRows(rows);
+  stage('navigation: first hop read; promoting callees...');
 
   // Promote NAVIGATION results to first-class verified rows. The one-hop
   // callees of a correctly-resolved symbol are where the decision logic
@@ -2668,7 +2685,9 @@ async function _doClaimLocate(index, args, opts = {}) {
       if (hop1.used >= hop1.max) break;
       hop1Rows.push(...promoteFrom(seed, 1, hop1));
     }
+    stage(`navigation: ${hop1Rows.length} callee(s) promoted; reading theirs...`);
     navigateRows(hop1Rows); // the whole hop in one callers pass
+    stage('navigation: second hop read');
     // claim-locate-second-hop-navigation (2026-10-22). A promoted row was never
     // itself navigated, so nothing two calls below a proposal could be offered:
     // on MARA 1-11 (blind, 2026-10-21) navigation reached CKey::MakeNewKey from
@@ -2748,7 +2767,16 @@ async function _doClaimLocate(index, args, opts = {}) {
   let locConnectivity = null;
   try {
     const locSpecs = targetSpecs(found);
-    if (locSpecs.length >= 2) locConnectivity = targetConnectivity({ targets: locSpecs, neighbors: indexCallNeighbors(index), neighborsMany: indexCallNeighborsMany(index) });
+    if (locSpecs.length >= 2) {
+      stage(`connectivity: are the ${locSpecs.length} located symbol(s) joined by calls (up to ${CONNECTIVITY_DEPTH} hops)?`);
+      locConnectivity = targetConnectivity({
+        targets: locSpecs, neighbors: indexCallNeighbors(index), neighborsMany: indexCallNeighborsMany(index),
+        onDepth: ({ depth: d, lookups }) => stage(`connectivity: hop ${d} needs ${lookups} lookup(s)...`),
+      });
+      stage(locConnectivity && locConnectivity.bounded
+        ? `connectivity: stopped before hop ${locConnectivity.bounded.hop} (${locConnectivity.bounded.needed} lookups, over the budget of ${locConnectivity.bounded.budget})`
+        : 'connectivity: done');
+    }
   } catch { locConnectivity = null; }
   if (index && index._invertedOnDisk) {
     process.stderr.write(`  inverted index on disk: ${invertedScanStats.passes - scansBefore} pass(es) over`
@@ -2792,10 +2820,34 @@ async function _doClaimLocate(index, args, opts = {}) {
 // REPORTED and recorded, never used to change a verdict. Undirected BFS
 // over callers+callees; same file counts as connected; bounds fixed here.
 export const CONNECTIVITY_DEPTH = 3;
+// Stage lines on stderr from this many symbols up (#371 Part B): the stages
+// after selection take seconds below it and minutes above.
+export const LOCATE_STAGE_LINES_FROM = 20000;
 const CONNECTIVITY_FRONTIER_CAP = 40;   // neighbors kept per node per hop
 const CONNECTIVITY_TOTAL_CAP = 400;     // visited nodes per cited target
 
-export function targetConnectivity({ targets, neighbors, neighborsMany = null, depth = CONNECTIVITY_DEPTH }) {
+// The check is bounded by the WORK a hop costs, not only by depth (#371 Part
+// B). Profiled 2026-12-01 on apache/spark (149,194 symbols), 48 located
+// symbols: 48 lookups at hop 1, 603 at hop 2, 6,590 at hop 3, at about 0.12 s
+// a lookup (36 ms for the callees, the rest the callers pass): over a quarter
+// of an hour in silence, after the model calls. A hop that would take the
+// total past this budget is not walked; the result reports the depth that
+// WAS walked and carries `bounded`, and every report prints
+// connectivityBoundNote beside it. About two minutes on that index. The
+// figure is a judgement, not a measurement of where answers stop changing.
+export const CONNECTIVITY_LOOKUP_BUDGET = 1000;
+
+/** What a bounded connectivity result did not look at, as one sentence; '' when it was not bounded. */
+export function connectivityBoundNote(c) {
+  const b = c && c.bounded;
+  if (!b) return '';
+  const n = (x) => Number(x).toLocaleString('en-US');
+  return `Hop ${b.hop} was not walked: it needed ${n(b.needed)} call-graph lookup(s), over this check's`
+    + ` budget of ${n(b.budget)} (${n(b.used)} used). A call path that exists only at ${b.hop} or more hops would not be seen.`;
+}
+
+export function targetConnectivity({ targets, neighbors, neighborsMany = null, depth = CONNECTIVITY_DEPTH, onDepth = null, lookupBudget = CONNECTIVITY_LOOKUP_BUDGET }) {
+  let bounded = null;
   const specs = [...new Set(targets || [])];
   if (specs.length < 2) return null;
   const fileKey = (spec) => String(spec).slice(0, Math.max(0, String(spec).indexOf('@'))).split('!').pop().split('/').pop().toLowerCase();
@@ -2831,9 +2883,16 @@ export function targetConnectivity({ targets, neighbors, neighborsMany = null, d
   // passed `depth` times instead of once per visited node.
   const reachAll = () => {
     const states = specs.map((s) => ({ seen: new Set([nodeKey(s)]), frontier: [s] }));
+    let used = 0;
     for (let d = 0; d < depth; d++) {
       const want = [...new Set(states.flatMap((st) => st.frontier))];
       if (!want.length) break;
+      if (used + want.length > lookupBudget) {
+        bounded = { hop: d + 1, needed: want.length, used, budget: lookupBudget };
+        break;
+      }
+      used += want.length;
+      if (onDepth) onDepth({ depth: d + 1, lookups: want.length });
       const nb = neighborsMany(want) || new Map();
       for (const st of states) {
         const next = [];
@@ -2866,7 +2925,9 @@ export function targetConnectivity({ targets, neighbors, neighborsMany = null, d
   const byRoot = new Map();
   specs.forEach((s, i) => { const r = find(i); if (!byRoot.has(r)) byRoot.set(r, []); byRoot.get(r).push(s); });
   const groups = [...byRoot.values()].sort((a, b) => b.length - a.length || String(a[0]).localeCompare(String(b[0])));
-  return { targets: specs.length, depth, groups };
+  // The depth reported is the depth walked, so "no call path within N hops"
+  // stays a true sentence at every place that prints it.
+  return { targets: specs.length, depth: bounded ? bounded.hop - 1 : depth, groups, bounded };
 }
 
 const parseNeighborSpec = (spec) => {

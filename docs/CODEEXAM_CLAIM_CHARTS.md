@@ -178,6 +178,17 @@ alternative step 2 over file bodies; pseudo-claims run the arrow backwards.
   is said to be cut off in either case. Before that date both cases printed the one error line
   and the reply was not kept; a name the model copied together with its file (`name [file]`)
   was among the replies refused.
+- Both `--claim-locate` and `--claim-chart` end by checking whether the symbols they settled on
+  are joined by calls (up to 3 hops, callers and callees; the same file counts as joined), and
+  print either one connected group or `SCATTERED` / `unconnected groups`. The check is reported
+  only and changes no selection or verdict. Since 2026-12-01 it stops before a hop that would
+  take it past 1,000 call-graph lookups, reports the hops it did walk (`no call path within 2
+  hops`) and adds `Hop 3 was not walked: it needed N call-graph lookup(s) ...`. Unconnected
+  then means unconnected within the hops walked. Before that date the check had no such bound:
+  on an index of 149,000 symbols with 48 located symbols the third hop needed 6,590 lookups at
+  about 0.12 s each, and the command sat silent for a quarter of an hour or more (#371). On an
+  index of 20,000 symbols or more `--claim-locate` now also prints each stage after selection
+  on stderr with the time the last one took.
 - `--blind` hides file paths and the codebase's identity from the model, so a hit is discovery
   rather than recall. `--runs <n>` repeats the cycle and keeps what any run proposed, tallied.
   `--per-element-select` chooses implementers with one model call per element instead of one
