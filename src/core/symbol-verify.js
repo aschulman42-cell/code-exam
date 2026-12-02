@@ -207,29 +207,74 @@ export function navigateFromMany(index, syms, opts = {}) {
 //   ELEMENT <n>: <symbol>; <symbol>; ...
 // Tolerant of bullets, bold, backticks, and a bare symbol list.
 export function parseProposedSymbols(text) {
+  return parseSelectionReply(text).proposals;
+}
+
+/**
+ * One selection candidate as a model writes it, reduced to the name.
+ *
+ * The candidate lists print `name   [file]` and the prompts say "copy names
+ * EXACTLY as shown", so a model plausibly copies the file too, or numbers its
+ * picks. Each of these shapes used to drop the candidate, and a reply made
+ * only of them dropped whole (claim-locate-unparseable-selection-evidence):
+ *   `name [file.js]`   `name (file.js)`   `name in file.js`   `3. name`
+ */
+export function cleanSelectionCandidate(part) {
+  let c = String(part || '').trim();
+  c = c.replace(/^\d+\s*[.)]\s+/, '');                 // "3. name"
+  c = c.replace(/\s+\[[^\]]*\]\s*$/, '');              // "name [file]"
+  c = c.replace(/\s+\([^)]*[^)\s][^)]*\)\s*$/, '');    // "name (file)", never "name ()"
+  c = c.replace(/\s+in\s+\S+\s*$/i, '');               // "name in file"
+  return c.trim().replace(/^`|`$/g, '').replace(/\s*\(\s*\)$/, '');
+}
+
+const SELECTION_ABSTAIN_RE = /^(?:none|n\/a|unknown|nothing)$/i;
+// A name as the index spells it: inner and anonymous functions carry `@<line>`
+// (`log@1490`). Shown as candidates and copied exactly, they must not be
+// refused here; verifySymbol resolves what the table holds.
+const SELECTION_NAME_RE = /^[A-Za-z_][\w:.]*(?:@\d+)?$/;
+
+/**
+ * Parse a selection reply and say what was in it, not only what was kept.
+ *
+ *   proposals  [{ element, candidate }], de-duplicated on candidate
+ *   abstained  how many candidates were NONE (or n/a, unknown, nothing)
+ *   dropped    how many candidates were refused for their shape
+ *
+ * No proposals, some abstentions and nothing dropped is a model that answered
+ * NONE and nothing else: a result. No proposals otherwise is a reply nothing
+ * could be taken from: a failure, and the reply itself is the evidence.
+ */
+export function parseSelectionReply(text) {
   const out = [];
+  let abstained = 0;
+  let dropped = 0;
   for (let line of String(text || '').split(/\r?\n/)) {
-    line = line.trim().replace(/^[-*•]\s*/, '').replace(/\*\*/g, '');
+    // Bold first, THEN the bullet. The other order ate one asterisk of
+    // `**ELEMENT 1:** name` as a bullet and left `*ELEMENT 1: name`, which
+    // matched nothing; only the bulleted `- **ELEMENT 1:**` was tested.
+    line = line.trim().replace(/\*\*/g, '').replace(/^[-*•]\s*/, '').trim();
     if (!line) continue;
     const m = line.match(/^(?:ELEMENT\s*)?(\d+)\s*[:.)]\s*(.+)$/i);
     const body = m ? m[2] : (/^[A-Za-z_][\w:.]*(\s*;|$)/.test(line) ? line : null);
     if (!body) continue;
     const element = m ? Number(m[1]) : null;
     for (const part of body.split(/[;,]/)) {
-      const cand = part.trim().replace(/^`|`$/g, '').replace(/\(\s*\)$/, '');
-      if (!cand || cand.length > 120) continue;
-      if (!/^[A-Za-z_][\w:.]*$/.test(cand)) continue;
+      const cand = cleanSelectionCandidate(part);
+      if (!cand) continue;
       // Every prompt that asks for symbols also offers NONE as a real answer
       // ("an element with no plausible implementer is meaningful evidence").
       // NONE is shaped exactly like an identifier, so it was being verified as
       // one and reported as a NOT-FOUND proposal — turning the model's correct
       // abstention into a fabricated-looking miss, and inflating the not-found
       // count that the specificity note reads.
-      if (/^(?:none|n\/a|unknown|nothing)$/i.test(cand)) continue;
+      if (SELECTION_ABSTAIN_RE.test(cand)) { abstained++; continue; }
+      if (cand.length > 120 || !SELECTION_NAME_RE.test(cand)) { dropped++; continue; }
       out.push({ element, candidate: cand });
     }
   }
   // De-dupe on candidate, keeping the first element attribution.
   const seen = new Set();
-  return out.filter((r) => (seen.has(r.candidate) ? false : (seen.add(r.candidate), true)));
+  const proposals = out.filter((r) => (seen.has(r.candidate) ? false : (seen.add(r.candidate), true)));
+  return { proposals, abstained, dropped };
 }

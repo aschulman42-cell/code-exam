@@ -42,7 +42,7 @@ import { claimGenericity } from '../core/claim-genericity.js';
 import { wasLastDraftTruncated, resolveModel, makeDrafter, claimsCostGate, actualCostLine, resetCloudUsage, describeEngine, printShownPrompts } from '../core/llm-runner.js';
 import {
   buildSymbolTable, verifySymbol, isFound, nearbySymbols, navigateFrom, navigateFromMany,
-  parseProposedSymbols, symbolTokens,
+  parseProposedSymbols, parseSelectionReply, symbolTokens,
 } from '../core/symbol-verify.js';
 import { findCallersMany, invertedScanStats } from '../core/calls.js';
 import { contentWords, stem } from '../core/claim-terms.js';
@@ -543,11 +543,30 @@ ELEMENT 1: word; word; word
 ELEMENT 2: word; word`;
 }
 
+// A selection reply that says NONE and nothing else: no name taken, at least
+// one abstention, and no candidate refused for its shape. That is the model's
+// answer, not a reply that failed to parse.
+export const isAbstention = (r) => !(r.proposals?.length ?? r.proposals) && r.abstained > 0 && !r.dropped;
+
+// A model's reply as shown under a failure line: indented, and cut at 1,200
+// characters with the cut said, so a long reply cannot bury the line above it.
+export const REPLY_ECHO_CHARS = 1200;
+export function quoteReply(raw) {
+  const text = String(raw || '').trim();
+  const shown = text.length > REPLY_ECHO_CHARS ? text.slice(0, REPLY_ECHO_CHARS) : text;
+  const body = shown.split(/\r?\n/).map((l) => `    | ${l}`).join('\n');
+  return text.length > REPLY_ECHO_CHARS
+    ? `${body}\n    (cut at ${REPLY_ECHO_CHARS.toLocaleString('en-US')} of ${text.length.toLocaleString('en-US')} characters)`
+    : body;
+}
+
 // Parse "ELEMENT n: word; word" into [{element, words[]}].
 export function parseElementWords(text) {
   const out = [];
   for (let line of String(text || '').split(/\r?\n/)) {
-    line = line.trim().replace(/^[-*•]\s*/, '').replace(/\*\*/g, '');
+    // Bold first, then the bullet: `**ELEMENT 1:** word` lost one asterisk to
+    // the bullet strip and matched nothing (same fix as parseSelectionReply).
+    line = line.trim().replace(/\*\*/g, '').replace(/^[-*•]\s*/, '').trim();
     const m = line.match(/^(?:ELEMENT\s*)?(\d+)\s*[:.)]\s*(.+)$/i);
     if (!m) continue;
     const words = m[2].split(/[;,]/)
@@ -2177,6 +2196,14 @@ async function _doClaimLocate(index, args, opts = {}) {
 
   let proposals = [];
   let discovery = null;
+  // claim-locate-unparseable-selection-evidence: every selection reply of the
+  // discovery path, with what the parser made of it, so a run that ends with
+  // no proposal can say what the model answered. { element|null, raw,
+  // proposals, abstained, dropped, truncated }
+  const selReplies = [];
+  // A drafter handed in (tests, --hof's stub) does not go through the runner,
+  // so the runner's "last draft was cut off" flag is not about its replies.
+  const selTruncated = opts.wasTruncated || (opts.draft ? () => false : wasLastDraftTruncated);
   let hunt = null;
   let huntUnseen = [];
 
@@ -2352,7 +2379,16 @@ async function _doClaimLocate(index, args, opts = {}) {
           process.stderr.write(`  run ${run} of ${runs}: selection failed — ${e.message}\n`);
           continue;
         }
-        runProposals = parseProposedSymbols(rawSel || '').slice(0, LOCATE_DEFAULTS.maxProposals);
+        const sel = parseSelectionReply(rawSel || '');
+        const cutOff = selTruncated();
+        selReplies.push({ element: null, raw: rawSel || '', proposals: sel.proposals.length, abstained: sel.abstained, dropped: sel.dropped, truncated: cutOff });
+        // The vocabulary step has said this since 58a596d's detector was wired
+        // to it; the selection step never consulted it.
+        if (cutOff) {
+          process.stderr.write(`  ⚠ selection response hit the 700-token output budget and was CUT OFF —`
+            + ` ${sel.proposals.length} selection(s) parsed from what arrived; elements after the cut have no answer\n`);
+        }
+        runProposals = sel.proposals.slice(0, LOCATE_DEFAULTS.maxProposals);
       } else {
         let failed = 0;
         for (const pe of withHits) {
@@ -2368,7 +2404,19 @@ async function _doClaimLocate(index, args, opts = {}) {
           // in isolation, a model commonly answers "ELEMENT 1:" whatever the real
           // number is; taking its word would mis-attribute every selection after
           // the first.
-          const picked = parseProposedSymbols(rawSel || '').map((p) => ({ ...p, element: pe.element }));
+          const sel = parseSelectionReply(rawSel || '');
+          const cutOff = selTruncated();
+          selReplies.push({ element: pe.element, raw: rawSel || '', proposals: sel.proposals.length, abstained: sel.abstained, dropped: sel.dropped, truncated: cutOff });
+          if (cutOff) {
+            process.stderr.write(`  ⚠ element ${pe.element}: selection response hit the 300-token output budget and was CUT OFF\n`);
+          }
+          // An element that answered NONE is an answer. One whose reply gave
+          // neither a name nor NONE is shown, so it is not a silent gap.
+          if (!sel.proposals.length && !isAbstention(sel)) {
+            process.stderr.write(`  element ${pe.element}: nothing could be read from the selection reply; the model answered:\n`
+              + `${quoteReply(rawSel)}\n`);
+          }
+          const picked = sel.proposals.map((p) => ({ ...p, element: pe.element }));
           runProposals.push(...picked);
         }
         if (failed) process.stderr.write(`  ${failed} of ${withHits.length} element selection(s) failed.\n`);
@@ -2440,9 +2488,35 @@ async function _doClaimLocate(index, args, opts = {}) {
       console.log('That is a substantive answer — this index may not contain the claimed mechanism.');
       return { rows: [], symbols: symbols.length, hunt };
     }
+    // The discovery path's own form of the same thing: shown real candidates,
+    // the model answered NONE for every element it was asked about. The select
+    // prompt calls that "a meaningful answer, not a failure", and this used to
+    // print it as one (#371 Part A: 7 of 18 runs, the same 7 on a second run).
+    if (!hunt && selReplies.length && selReplies.every(isAbstention)) {
+      for (const pe of (discovery || [])) {
+        console.log(`  ELEMENT ${pe.element}: ${pe.hits.length} candidate(s) offered, `
+          + `${pe.hits.length ? 'NONE chosen' : 'nothing to choose from'}`);
+      }
+      console.log(`Shown the candidates above, the model named no implementing symbol for any element.`);
+      console.log('That is a substantive answer — this index may not contain the claimed mechanism.');
+      console.log('No targets were written. The candidates come from names, so code whose names say little can be missed:'
+        + ' --claim-chart reads the code itself.');
+      return { rows: [], symbols: symbols.length };
+    }
+    // The first sentence stands as it was: --hof's retry keys on it
+    // (LOCATE_PARSE_FAILURE in src/core/hof.js).
     console.error(hunt
       ? `No symbol selections were parseable (hunt ended: ${hunt.stopped}, ${hunt.toolCalls} tool call(s)).`
       : 'No symbol selections were parseable.');
+    // What the model answered is the one thing a user needs here, and it was
+    // kept nowhere. Shown on the failure, not behind a flag: a flag not set
+    // on the run that failed is the same gap again.
+    for (const r of selReplies.filter((x) => !x.proposals)) {
+      const what = isAbstention(r) ? 'answered NONE' : r.raw.trim() ? 'nothing could be read from this' : 'the reply was empty';
+      console.error(`  ${r.element == null ? 'the model answered' : `element ${r.element}, the model answered`}`
+        + ` (${what}${r.truncated ? '; CUT OFF at the output budget' : ''}):`);
+      if (r.raw.trim()) console.error(quoteReply(r.raw));
+    }
     process.exitCode = 1;
     return;
   }

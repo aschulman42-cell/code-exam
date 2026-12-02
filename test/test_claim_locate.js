@@ -3121,3 +3121,139 @@ describe('the test gate also reads a test attribute above the function', () => {
     assert.equal(_tgd(_bst(index), {}).held, 1);
   });
 });
+
+// claim-locate-unparseable-selection-evidence (#371 Part A).
+//
+// A selection that yields no proposal used to print "No symbol selections were
+// parseable.", exit 1, and keep the model's reply nowhere. Two different things
+// stood behind that one line: a reply nothing could be read from, and a model
+// that answered NONE for every element, which the prompt calls "a meaningful
+// answer, not a failure". Measured 2026-12-01: 7 of 18 runs on real asserted
+// claims ended there, and all 7 did so again on a second run.
+import { parseSelectionReply as _psr } from '../src/core/symbol-verify.js';
+describe('a selection reply: shapes a model plausibly writes', () => {
+  const names = (t) => parseProposedSymbols(t).map((r) => r.candidate);
+  it('a bold label with no bullet parses (bold is stripped before the bullet)', () => {
+    assert.deepEqual(parseProposedSymbols('**ELEMENT 1:** Foo::bar'), [{ element: 1, candidate: 'Foo::bar' }]);
+    assert.deepEqual(parseProposedSymbols('- **ELEMENT 3:** `Foo::bar`'), [{ element: 3, candidate: 'Foo::bar' }], 'the bulleted case still does');
+    assert.deepEqual(parseProposedSymbols('* ELEMENT 2: Foo'), [{ element: 2, candidate: 'Foo' }], 'so does a plain star bullet');
+  });
+  it('the vocabulary parser takes the same bold label', () => {
+    assert.deepEqual(parseElementWords('**ELEMENT 1:** bitrate; switch'), [{ element: 1, words: ['bitrate', 'switch'] }]);
+  });
+  it('a name copied with its file yields the name', () => {
+    assert.deepEqual(names('ELEMENT 1: do_line [cc_strings.awk]; clean (util.awk)'), ['do_line', 'clean']);
+    assert.deepEqual(names('ELEMENT 1: `Ledger::post` [src/ledger.js]'), ['Ledger::post']);
+    assert.deepEqual(names('ELEMENT 2: chooseBitrate in Rate.java'), ['chooseBitrate']);
+  });
+  it('numbered picks within an element yield the names', () => {
+    assert.deepEqual(names('ELEMENT 1: 1. Foo; 2. Bar'), ['Foo', 'Bar']);
+  });
+  it('a call-shaped name keeps working', () => {
+    assert.deepEqual(names('ELEMENT 1: Foo.bar(); baz ()'), ['Foo.bar', 'baz']);
+  });
+  it('a name the index spells with @<line> passes to the verifier', () => {
+    assert.deepEqual(names('ELEMENT 1: log@1490'), ['log@1490']);
+    const table = [{ name: 'log@1490', bare: 'log@1490', filepath: 'a.js', start: 1490, end: 1495, tokens: [] }];
+    assert.equal(verifySymbol(table, 'log@1490').matches[0].name, 'log@1490');
+  });
+  it('says what it dropped: abstentions and refused shapes are counted apart', () => {
+    assert.deepEqual(_psr('ELEMENT 1: NONE\nELEMENT 2: none\nELEMENT 3: n/a'), { proposals: [], abstained: 3, dropped: 0 });
+    const prose = _psr('ELEMENT 1: I could not find a match\nELEMENT 2: NONE');
+    assert.equal(prose.proposals.length, 0);
+    assert.equal(prose.abstained, 1);
+    assert.ok(prose.dropped >= 1, 'a sentence is a refused shape, not an abstention');
+    assert.deepEqual(_psr('I looked at every candidate and none fits.'), { proposals: [], abstained: 0, dropped: 0 });
+  });
+});
+
+describe('a selection that yields nothing says what the model answered', () => {
+  const INDEX = () => ({
+    functionIndex: {
+      'src/main/Rate.java': { 'RateChooser::chooseBitrate': { start: 10, end: 40 } },
+      'src/main/Send.java': { 'Sender::sendBitrate': { start: 10, end: 40 } },
+    },
+    _ensureFunctionIndex() {},
+    findCallers: () => [],
+    findCallees: () => [],
+  });
+  const CLAIM = 'A system, comprising: choosing a rate; sending at the rate.';
+  const drafter = (selection) => async (sys) => (/WORDS that would appear/.test(sys)
+    ? 'ELEMENT 1: bitrate\nELEMENT 2: bitrate' : selection);
+  // Everything the command prints, and the exit code it leaves, restored after.
+  const run = async (args, opts) => {
+    const out = []; const err = [];
+    const log = console.log, cerr = console.error, write = process.stderr.write;
+    const prevExit = process.exitCode;
+    console.log = (...a) => out.push(a.join(' '));
+    console.error = (...a) => err.push(a.join(' '));
+    process.stderr.write = (s) => { err.push(String(s)); return true; };
+    let res; let code;
+    try { res = await doClaimLocate(INDEX(), { claim_locate: CLAIM, model: FAKE_GGUF, no_refine: true, ...args }, opts); }
+    finally {
+      console.log = log; console.error = cerr; process.stderr.write = write;
+      code = process.exitCode; process.exitCode = prevExit;
+    }
+    return { res, code, out: out.join('\n'), err: err.join('\n') };
+  };
+
+  it('prose only: exit 1, the first sentence unchanged, and the reply echoed', async () => {
+    const reply = 'I reviewed the candidates. The closest is the rate chooser, though none clearly implements the element.';
+    const r = await run({}, { draft: drafter(reply) });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^No symbol selections were parseable\./m, 'the sentence --hof keys on stands');
+    assert.match(r.err, /the model answered \(nothing could be read from this\):/);
+    assert.ok(r.err.includes('The closest is the rate chooser'), 'the reply is shown');
+  });
+
+  it('a long reply is cut at 1,200 characters and the cut is said', async () => {
+    const reply = 'I am not sure which of these applies here. '.repeat(60);
+    const r = await run({}, { draft: drafter(reply) });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /cut at 1,200 of [\d,]+ characters/);
+    assert.ok(!r.err.includes(reply), 'not the whole reply');
+  });
+
+  it('NONE for every element is a result: exit 0, no targets, said as an answer', async () => {
+    const fsm = (await import('node:fs')).default;
+    const p = `${process.env.TEMP || '/tmp'}/ce_all_none.txt`;
+    try { fsm.unlinkSync(p); } catch { /* fresh */ }
+    const r = await run({ targets_out: p }, { draft: drafter('ELEMENT 1: NONE\nELEMENT 2: NONE') });
+    assert.notEqual(r.code, 1, 'not a failure');
+    assert.ok(r.res && r.res.rows.length === 0, 'returns an empty result, as the hunt path does');
+    assert.match(r.out, /named no implementing symbol for any element/);
+    assert.match(r.out, /substantive answer/);
+    assert.match(r.out, /ELEMENT 1: \d+ candidate\(s\) offered, NONE chosen/);
+    assert.doesNotMatch(r.err, /No symbol selections were parseable/);
+    assert.equal(fsm.existsSync(p), false, 'no targets file is written');
+  });
+
+  it('--per-element-select: NONE for every element is the same result', async () => {
+    const r = await run({ per_element_select: true }, { draft: drafter('ELEMENT 1: NONE') });
+    assert.notEqual(r.code, 1);
+    assert.match(r.out, /named no implementing symbol for any element/);
+  });
+
+  it('--per-element-select: an element whose reply could not be read says so, the others stand', async () => {
+    let n = 0;
+    const draft = async (sys) => {
+      if (/WORDS that would appear/.test(sys)) return 'ELEMENT 1: bitrate\nELEMENT 2: bitrate';
+      return ++n === 1 ? 'ELEMENT 1: RateChooser::chooseBitrate' : 'Hard to say which one this is.';
+    };
+    const r = await run({ per_element_select: true }, { draft });
+    assert.notEqual(r.code, 1);
+    assert.ok(r.res.rows.some((x) => x.verified && x.match.name === 'RateChooser::chooseBitrate'));
+    assert.match(r.err, /element 2: nothing could be read from the selection reply/);
+    assert.ok(r.err.includes('Hard to say which one this is.'));
+  });
+
+  it('a reply cut off by the output budget says so, whether or not something parsed', async () => {
+    const some = await run({}, { draft: drafter('ELEMENT 1: RateChooser::chooseBitrate'), wasTruncated: () => true });
+    assert.match(some.err, /selection response hit the 700-token output budget and was CUT OFF/);
+    assert.ok(some.res.rows.some((x) => x.verified), 'what parsed is kept');
+    const none = await run({}, { draft: drafter('ELEMENT 1: Rate'), wasTruncated: () => true });
+    assert.match(none.err, /CUT OFF/);
+    const clean = await run({}, { draft: drafter('ELEMENT 1: RateChooser::chooseBitrate'), wasTruncated: () => false });
+    assert.doesNotMatch(clean.err, /CUT OFF/);
+  });
+});

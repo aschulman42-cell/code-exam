@@ -168,6 +168,16 @@ alternative step 2 over file bodies; pseudo-claims run the arrow backwards.
   index, navigates callers and callees (promoting callees up to two hops down since 2026-10-22,
   bounded), and has the model choose implementers; it writes a targets file with provenance
   through `--targets-out`.
+- When the model chooses nothing, the command says which of two things happened (since
+  2026-12-01). If the model answered NONE for every element, that is a result: the command
+  prints how many candidates each element was offered, `the model named no implementing symbol
+  for any element`, writes no targets and exits 0. The candidates are found by name, so this
+  can also mean the code's names say little; `--claim-chart` reads the code itself. If the reply
+  could not be read, the command prints `No symbol selections were parseable.`, then the
+  model's reply (the first 1,200 characters), and exits 1. A reply cut off by the output budget
+  is said to be cut off in either case. Before that date both cases printed the one error line
+  and the reply was not kept; a name the model copied together with its file (`name [file]`)
+  was among the replies refused.
 - `--blind` hides file paths and the codebase's identity from the model, so a hit is discovery
   rather than recall. `--runs <n>` repeats the cycle and keeps what any run proposed, tallied.
   `--per-element-select` chooses implementers with one model call per element instead of one
