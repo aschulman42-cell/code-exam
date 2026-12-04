@@ -168,6 +168,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `src/commands/census.js` — `--census-imports`: ranks import targets (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust) across one index or a whole multi-index corpus
 - `src/commands/claim.js` — `--claim-search`: LLM extraction of TIGHT/BROAD multisect terms from claim prose, then runs both searches
 - `src/commands/claim-chart.js` — builds one-row-per-element claim charts merged across targets; CE owns structure, model fills cells
+- `src/commands/locate-embed.js` — `--claim-locate --embed-candidates`: per claim element, the functions `--semantic-search` lists first, offered to the locator's pick beside the names its own search found
 - `src/commands/claim-locate.js` — proposes symbols from a claim, verifies them against the index, navigates callees, emits targets
 - `src/commands/claims-loop.js` — fills pseudo-claim chart cells from anchors and measures draft-vs-retrieval agreement; flags redrafts
 - `src/commands/concepts.js` — `--concepts [filter]`: the concepts the Overview prints, on their own, each with its example, its top files and the mechanisms that carry the word
@@ -313,6 +314,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_claim_chart.js` — claim-chart pipeline: table structure, target budget, verdict merge, provenance, HTML
 - `test/test_claim_class.js` — `pickClaimClass`: the deterministic statutory-class rule, its branches with reasons, apparatus among them
 - `test/test_claim_genericity.js` — claim genericity: head verbs, IO vs mechanism cues, element-class tallies
+- `test/test_locate_embed.js` — `--claim-locate --embed-candidates`: the candidates the embedding adds per element, how they join the name candidates, what the pick is shown and what the targets file records; with the option absent nothing changes
 - `test/test_claim_locate.js` — claim-locate: symbol verify, element splitting, scavenger hunt, targets provenance
 - `test/test_claim_search.js` — `--no-claim-filter`: the vocab-concordance options decision at all three call sites
 - `test/test_claims_loop.js` — claims-loop: chart/lst parsing, anchoring, sponge detection, redraft, cost guard

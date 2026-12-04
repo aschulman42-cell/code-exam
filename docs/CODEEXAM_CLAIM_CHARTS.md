@@ -307,8 +307,20 @@ is two short texts a person can read. What ships today is the measurement, `--em
 above, which puts an element against every record under a local embedding model and says
 where a believed implementer's group ranks. Retrieval from the index inside `--claim-locate`,
 the shortlist per element that the measurements on [`describe-reach.md`](describe-reach.md)
-support, is proposed on [#359](https://github.com/aschulman42-cell/code-exam/issues/359) and
-not built.
+support, was proposed on [#359](https://github.com/aschulman42-cell/code-exam/issues/359).
+Since 2026-11-29 its smallest form exists as an experimental option, off by default:
+`--claim-locate @claim.txt --embed-candidates [n]` adds, for each element as written, the `n`
+functions (default 8) that `--semantic-search` lists first for it to the candidates found by
+name, and the model's pick chooses among both. The report and the targets file say which
+search surfaced each target (`# Found-by: embedding only (rank 1 for this element; in m185
+[file] air-gapped.js)`), and the run ends with what the embedding added, how many of the
+model's picks came only from it, and how many of its functions were offered to half or more
+of the elements. It needs `--build-mechanisms` and `--build-embeddings` and says so when they
+are missing. **Whether it improves what is located has not been measured**; what is known
+against it is that an embedding finds a claim's area of the code and does not tell one
+element's code from another's
+([`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md#does-rewording-a-limitation-toward-the-code-reach-it-2026-11-16)).
+`--claim-chart`'s own retrieval does not have the option.
 
 **Sample charts.** Public sample charts with their verdicts files, for a reader to open, are a
 pending item (`public-sample-claim-charts`); as one initial example, see a snippet from
@@ -619,10 +631,11 @@ anchors and over half of the litigants' cited functions (2026-11-06), with no mo
 code ([`describe-reach.md`](describe-reach.md); the figures are in "Where this points" below).
 What shipped from it is the measurement command, next, and since 2026-11-17 a search command on
 the same ranking, `--semantic-search` ([`CODEEXAM_SEMANTIC_SEARCH.md`](CODEEXAM_SEMANTIC_SEARCH.md)), which lists functions as hits and
-near hits and is not a step of `--claim-locate` or `--claim-chart` (that page says what it can
-stand in for and what has not been run); what has not shipped is a
-retrieval step in the claim pipeline that uses it; and the gap it leaves is register, not
-vocabulary.
+near hits and is not a step of `--claim-chart`, nor of `--claim-locate` unless
+`--embed-candidates` is given (experimental since 2026-11-29, unmeasured; section 2 above. That
+page says what a search can stand in for and what has not been run); what has not shipped is a
+measured retrieval step in the claim pipeline that uses it; and the gap it leaves is register,
+not vocabulary.
 
 The one-command form of that measurement is `--embed-distance` ([`cli.md`](cli.md)):
 `ce --ndx <index> --embed-distance "<claim element>"` ranks the index's mechanisms by distance

@@ -1320,6 +1320,12 @@ if (args.claim_locate) {
   const { doClaimLocate } = await import('./commands/claim-locate.js');
   await doClaimLocate(index, args);
 }
+// An option that is read by one command says so when given to another, as
+// --summary-top does: accepted and inert is how an option comes to be trusted
+// for something it never did.
+if (args.embed_candidates != null && !args.claim_locate && !args.hof) {
+  process.stderr.write('--embed-candidates does nothing here: it is an option of --claim-locate (--claim-locate @claim.txt --embed-candidates).\n');
+}
 if (args.claims_loop) {
   const { doClaimsLoop } = await import('./commands/claims-loop.js');
   await doClaimsLoop(index, args);

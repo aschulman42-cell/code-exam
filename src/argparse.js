@@ -407,6 +407,7 @@ export function parseArgs() {
     single_claim: false,
     claims_only: null,       // --pseudo-claims: machine-readable claims + anchors sidecar
     per_element_select: false,
+    embed_candidates: null,  // --claim-locate --embed-candidates [n]: add the embedding's nearest functions per element (experimental)
     runs: null,              // --claim-locate: repeat discovery+selection N times, union targets
     verdicts_out: null,      // --claim-chart: dump per-target verdicts for offline merge replay
     no_per_element: false,   // --claim-analyze: skip the per-element search arm
@@ -838,6 +839,7 @@ export function parseArgs() {
     ['claims_per_line',      'flag',           ['--claims-per-line']],
     ['single_claim',         'flag',           ['--single-claim']],
     ['per_element_select',   'flag',           ['--per-element-select']],
+    ['embed_candidates',     'optional_value', ['--embed-candidates']],   // claim-locate-embedding-candidates (experimental)
     ['runs',                 'int',            ['--runs']],
     ['verdicts_out',         'value',          ['--verdicts-out']],
     ['no_per_element',       'flag',           ['--no-per-element']],
@@ -2543,6 +2545,17 @@ LLM ANALYSIS:
                               call count and warns if the model searched nothing.
   --no-hunt                  --claim-locate: force the single-search path off even
                               if --hunt is present.
+  --embed-candidates [n]     --claim-locate: EXPERIMENTAL, off by default. Also offer
+                             the model's pick, for each claim element, the n
+                             functions (default 8, at most 25) that
+                             --semantic-search lists first for the element as
+                             written. They are added to the candidates found by
+                             name, not in place of them, and the report and the
+                             targets file say which search surfaced each target.
+                             Local embedding model, no extra model call; needs
+                             --build-mechanisms and --build-embeddings, and says
+                             so if they are missing. --embed-model picks the model.
+                             Whether it improves what is located is not measured.
   --per-element-select       --claim-locate: choose implementers with one model call
                              PER ELEMENT instead of one pooled call for all of them.
                              Measured trade: fewer, denser targets (on-crux 25% ->

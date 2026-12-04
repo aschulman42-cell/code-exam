@@ -667,9 +667,13 @@ replacement, and these are its limits:
 - **It does not read code.** `--claim-chart`'s model reads each candidate and says whether
   it meets the element. A search compares names and comments and gives a score.
 - **It gives no verdict.** No `PRESENT` or `ABSENT`, and no chart.
-- **It is not wired into the claim commands.** `--claim-locate` and `--claim-chart` still do
-  their own retrieval. Using a search's hits as their candidates is done by hand today, with
-  `--targets`.
+- **It is not wired into the claim commands by default.** `--claim-locate` and `--claim-chart`
+  do their own retrieval. Using a search's hits as their candidates is done by hand, with
+  `--targets`; or, since 2026-11-29 and as an experiment, `--claim-locate --embed-candidates [n]`
+  offers the model's pick the first `n` functions this search lists for each element, beside
+  the names its own search found, and records which search surfaced each target. Whether that
+  improves what is located has not been measured
+  ([`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md)).
 
 What is measured, and it is about the retrieval step only:
 

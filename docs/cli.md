@@ -924,6 +924,16 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Naming**: verb-noun, like `--build-index`; "AI" names the engine family, as `--overview-by-ai` does.
 - **Verified against**: `src/argparse.js:494`
 
+#### `--embed-candidates [n]`
+
+- **Does**: With `--claim-locate`, experimental and off by default (since 2026-11-29). For each claim element as written, also offers the model's pick the `n` functions (default 8, at most 25) that `--semantic-search` lists first for that element. They are added after the candidates found by name, never in place of them; a function both searches found appears once. The per-element lines say how many came from each search, the targets file marks each target with the search that surfaced it (`# Found-by: embedding only (rank 1 for this element; in m185 [file] air-gapped.js)`, `# Found-by: name and embedding (...)`), and the run ends with what the embedding added, how many of the model's picks came only from it, and how many of its functions were offered to half or more of the elements. No extra model call: the embedding model is local.
+- **Good for**: Trying whether nearness of wording finds code the name search cannot, such as a function whose name carries none of the words a model would guess. One element's list can be reproduced with `ce --semantic-search "<the element>"`.
+- **Not known**: whether it improves what is located. It has not been measured. What is known against it: an embedding finds a claim's area of the code and does not tell one element's code from another's, so the elements of a claim may be offered the same functions; the closing line counts that.
+- **Needs**: `--build-mechanisms` and `--build-embeddings` for the index. With either missing or behind the index it stops before any model call and prints the command to run. Refused with `--hunt` and `--propose-from-priors`, which do not retrieve candidates per element. Given without `--claim-locate` it says it does nothing there.
+- **Couples with**: `--claim-locate`, `--embed-model` (which embeddings; the index's own by default, as `--semantic-search` chooses), `--include-tests`, `--runs` (the embedding is computed once and is the same for every run), `--targets-out`, `--cpu`.
+- **Naming**: says what it adds (candidates) and from where (the embedding). An option and not a command of its own, so the same command with and without it can be compared; it is meant to become the default or be removed once measured.
+- **Verified against**: `src/argparse.js` (`embed_candidates`), `src/commands/locate-embed.js`, `src/commands/claim-locate.js` (`withEmbeddingCandidates`, `buildTargetsFileBody`)
+
 #### `--claim-analyze <claim>`
 
 - **Does**: End-to-end patent claim analysis: extract terms → search → analyze top matches.

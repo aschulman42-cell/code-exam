@@ -831,7 +831,7 @@ export function candidatesForElement({ index, pool, limText, words, opts = {} })
   }
   const r = { hits, nameTotal, capBound, more, ownWords, mismatches, contentRan: false, contentAdded: 0, promoted: null,
     armError: null, armNote: null, contentPseudo: 0, contentTests: 0 };
-  if (!index) return r;
+  if (!index) return withEmbeddingCandidates(r, opts.embedCandidates, limText);
   // Merge the content arm AFTER scoring, de-duplicated by symbol. Each
   // candidate records which arm found it: a symbol found only by content
   // search is a different kind of evidence from one whose NAME matches, and a
@@ -895,6 +895,40 @@ export function candidatesForElement({ index, pool, limText, words, opts = {} })
     } else if (at >= 0) {
       r.promoted = hits[at];                 // already within reach
     }
+  }
+  return withEmbeddingCandidates(r, opts.embedCandidates, limText);
+}
+
+// claim-locate-embedding-candidates (2026-11-29, experimental; locate-embed.js
+// says what the candidates are). `list` is one element's candidates from the
+// embedding, [{ sym, rank, score, group }], or undefined when the option is
+// off, in which case `r` is returned exactly as it came: no field added, no
+// hit touched, so a run without the option is what it was.
+//
+// ADDED AFTER the name candidates, in the embedding's own order. No score is
+// invented to interleave them (a cosine and a count of matched words measure
+// different things; the content arm's note above says the same of its own),
+// and every candidate in `hits` is shown to the pick in --claim-locate, so
+// none of them is out of reach where it stands. A function the name search
+// also found appears once, where the name search put it, marked `embedding`
+// as well: found two ways is worth knowing, and it is not counted as added.
+// "The same function" is the same file and the same start line, or failing a
+// start line the same name: an index can hold one Java method under two names
+// (#363), and offering it twice would look like two candidates.
+function withEmbeddingCandidates(r, list, limText) {
+  if (!Array.isArray(list)) return r;
+  const fp = (s) => String(s.filepath || '').replace(/\\/g, '/');
+  const same = (a, b) => fp(a) === fp(b) && ((a.start != null && b.start != null) ? a.start === b.start : a.name === b.name);
+  r.embedOffered = list.length; r.embedAdded = 0; r.embedShared = 0;
+  for (const c of list) {
+    const mark = { rank: c.rank, group: c.group || null };
+    const prior = r.hits.find((h) => h.sym && same(h.sym, c.sym));
+    if (prior) { if (!prior.embedding) { prior.embedding = mark; r.embedShared += 1; } continue; }
+    const hit = { sym: c.sym, matched: [], score: -Infinity, arm: 'embedding', embedding: mark };
+    const mm = directionalMismatch(limText || '', c.sym.name || '');
+    if (mm) { hit.directionalMismatch = mm; r.mismatches += 1; }
+    r.hits.push(hit);
+    r.embedAdded += 1;
   }
   return r;
 }
@@ -1038,6 +1072,14 @@ export async function retrievePerElement({ draft, elements, symbols, opts = {} }
   }
   const gate = testGateDecision(pool, { includeTests: !!opts.includeTests });
   if (gate.autoOff) process.stderr.write(`  ${testGateNote(gate)}\n`);
+  // --embed-candidates: an element the vocabulary step gave no words (a reply
+  // cut off part-way) still has its candidates from the embedding, which
+  // needs no words. It joins the loop with an empty word list.
+  const embedBy = opts.embedCandidates instanceof Map ? opts.embedCandidates : null;
+  if (embedBy) {
+    for (const [el, list] of embedBy) if (list && list.length && !wordSets.some((x) => x.element === el)) wordSets.push({ element: el, words: [] });
+    wordSets.sort((a, b) => a.element - b.element);
+  }
   const perElement = [];
   for (const ws of wordSets) {
     const { element, words } = ws;
@@ -1047,7 +1089,8 @@ export async function retrievePerElement({ draft, elements, symbols, opts = {} }
     // loop keeps the CLI's stderr narration, printed from what it returns.
     const r = candidatesForElement({ index: opts.index, pool, limText, words, opts: {
       candidatesPerElement: opts.candidatesPerElement, contentPerElement: opts.contentPerElement,
-      includeTests: gate.includeTests, includeOp } });
+      includeTests: gate.includeTests, includeOp,
+      ...(embedBy ? { embedCandidates: embedBy.get(element) || [] } : {}) } });
     const { hits, mismatches, contentAdded, promoted } = r;
     if (mismatches) {
       process.stderr.write(`    ⚠ element ${element}: ${mismatches} candidate(s) point the`
@@ -1077,9 +1120,11 @@ export async function retrievePerElement({ draft, elements, symbols, opts = {} }
     }
     perElement.push({ element, text: limText.slice(0, 160), words, hits, mismatches, contentAdded,
       nameTotal: r.nameTotal, capBound: r.capBound, more: r.more, ownWords: r.ownWords,
+      ...(r.embedOffered != null ? { embedAdded: r.embedAdded, embedShared: r.embedShared } : {}),
       ...(ws.depWords && ws.depWords.length ? { depWords: ws.depWords, depFrom: ws.depFrom } : {}),
       ...(ws.agreed !== undefined ? { wordRuns: { agreed: ws.agreed, single: ws.single } } : {}) });
-    opts.onElement?.({ element, words, hits, mismatches, nameTotal: r.nameTotal, capBound: r.capBound, more: r.more });
+    opts.onElement?.({ element, words, hits, mismatches: r.mismatches, nameTotal: r.nameTotal, capBound: r.capBound, more: r.more,
+      ...(r.embedOffered != null ? { embedAdded: r.embedAdded, embedShared: r.embedShared } : {}) });
   }
   // The cap, counted over the run: an element at the cap has not discriminated
   // (claims-pipeline-state §2), so the run says how many were, and what each
@@ -1276,8 +1321,15 @@ export function buildSelectPrompt(perElement, opts = {}) {
       : '';
     return `ELEMENT ${element}: ${text}\nCandidates found in the codebase:\n${lines.join('\n') || '  (none found)'}${extra}`;
   });
+  // --embed-candidates: say the names were found two ways, and do not say
+  // which is which. A per-candidate mark would be something for the model to
+  // lean on, and whether one kind deserves more trust is what is being
+  // measured. With the option off the sentence is the one it always was.
+  const how = opts.embedding
+    ? 'found two ways: by searching its symbol table by name, and by how near the element\'s wording is to the code\'s own names and comments.'
+    : 'found by searching its symbol table.';
   return `For each claim element below you are shown REAL symbols from the codebase \
-under examination, found by searching its symbol table.
+under examination, ${how}
 
 Choose the symbol(s) that most plausibly IMPLEMENT that element. Prefer the \
 specific function that performs the action over a container class. Choose at \
@@ -1878,6 +1930,28 @@ export function buildTargetsFileBody({ provenance = [], found, discovery, mode =
   }
   const { groups, orphans, shared } = attributeTargets(found, discovery);
   out.push(`# Attribution: per-element retrieval, ${groups.length} element(s)`);
+  // --embed-candidates: which search surfaced a target, on its own `#` line
+  // above it (the checksum covers target lines only, so it is unchanged). A
+  // target the embedding alone offered rests on nearness of wording and on no
+  // matching name, which a reader of the chart built from this file should
+  // be able to see. Nothing is written when the option was off.
+  const specOfSym = (s) => `${String(s.filepath || '').split('!').pop().split('/').pop()}@${s.name}`;
+  const hitOf = new Map();   // element -> Map(spec -> hit)
+  for (const p of discovery) hitOf.set(p.element, new Map((p.hits || []).filter((h) => h.sym).map((h) => [specOfSym(h.sym), h])));
+  // The pick may file a symbol under another element than the one whose
+  // search offered it (one pooled call sees every element's candidates). So:
+  // this element's own candidates first; failing that, any element's, and
+  // the line names that element. "Embedding only" means no element's name
+  // search offered it.
+  const foundBy = (element, s) => {
+    let h = hitOf.get(element)?.get(s), from = element;
+    const everywhere = [...hitOf].map(([el, m]) => [el, m.get(s)]).filter(([, x]) => x);
+    if (!h) { const first = everywhere.find(([, x]) => x.embedding) || everywhere[0]; if (first) { [from, h] = first; } }
+    if (!h || !h.embedding) return null;
+    const byName = everywhere.some(([, x]) => x.arm !== 'embedding');
+    const where = `rank ${h.embedding.rank} for ${from === element ? 'this element' : `element ${from}`}${!byName && h.embedding.group ? `; in ${h.embedding.group.id} ${h.embedding.group.label}` : ''}`;
+    return `# Found-by: ${byName ? 'name and embedding' : 'embedding only'} (${where})`;
+  };
   for (const g of groups) {
     out.push('');
     out.push(`# Element ${g.element}: ${g.text.replace(/\s+/g, ' ').slice(0, 160)}`);
@@ -1886,9 +1960,13 @@ export function buildTargetsFileBody({ provenance = [], found, discovery, mode =
     // Only when the cap bound: the window was a sample of what matched. A
     // separate line, so claim-chart's `Element-candidates` parse is untouched.
     if (g.capBound) out.push(`# Element-matched: ${g.matched} (at the cap; ${g.more} more offered by name)`);
+    const pe = discovery.find((p) => p.element === g.element);
+    if (pe && pe.embedAdded != null) out.push(`# Element-embedding: ${pe.embedAdded} added, ${pe.embedShared || 0} also found by name`);
     for (const s of g.targets) {
       const also = shared.get(s);
       if (also && also.length) out.push(`# Element-shared: ${s} also retrieved for element(s) ${also.join(', ')}`);
+      const by = foundBy(g.element, s);
+      if (by) out.push(by);
       emit(out, s);
     }
   }
@@ -2048,10 +2126,11 @@ export function claimTextDigest(text) {
 export function buildTargetsProvenance({
   ceVersion, engine, blind, hunt, mode, indexPath, indexFiles, indexSymbols,
   claimSource, claimChars, claimText = null, elements, argv, generatedAt, targets,
-  perElementSelect, selectionCalls, sampling,
+  perElementSelect, selectionCalls, sampling, embedding = null,
 }) {
   const flags = [hunt ? '--hunt' : null, blind ? '--blind' : null,
-    perElementSelect ? '--per-element-select' : null].filter(Boolean).join(' ');
+    perElementSelect ? '--per-element-select' : null,
+    embedding ? '--embed-candidates' : null].filter(Boolean).join(' ');
   const lines = [];
   lines.push(`Produced by CodeExam${ceVersion ? ` ${ceVersion}` : ''} --claim-locate${flags ? ` ${flags}` : ''}`);
   lines.push(`Mode: ${mode}`);
@@ -2080,6 +2159,9 @@ export function buildTargetsProvenance({
   // (`--reproducible` is parsed by the GUI server and reaches no CLI command;
   // a provenance line naming a seed would vouch for a pin that never happened.)
   if (sampling) lines.push(`Sampling: ${sampling}`);
+  // claim-locate-embedding-candidates: a list made with the option on is a
+  // different list, and the option is experimental; the file says both.
+  if (embedding) lines.push(`Embedding-candidates: up to ${embedding.n} per element, the functions --semantic-search lists first for the element as written (${embedding.model}); experimental`);
   lines.push(`Index: ${indexPath || 'unknown'}${indexFiles != null ? ` (${indexFiles} files` : ''}${
     indexSymbols != null ? `${indexFiles != null ? ', ' : ' ('}${indexSymbols} symbols)` : (indexFiles != null ? ')' : '')}`);
   lines.push(`Claim: ${claimSource || 'inline text'}${claimChars != null ? ` (${claimChars} chars` : ''}${
@@ -2170,6 +2252,22 @@ async function _doClaimLocate(index, args, opts = {}) {
       + ` ${hunting ? '--hunt' : '--propose-from-priors'} runs a different cycle and cannot union across runs.`);
     process.exitCode = 1; return;
   }
+  // --embed-candidates [n] (claim-locate-embedding-candidates, experimental):
+  // refused, not ignored, on the paths that do not retrieve per element.
+  let embedN = 0;
+  if (args.embed_candidates != null && args.embed_candidates !== false) {
+    const { parseEmbedCandidates } = await import('./locate-embed.js');
+    const pe = parseEmbedCandidates(args.embed_candidates);
+    if (pe.error) { console.error(pe.error); process.exitCode = 2; return; }
+    if (hunting || args.propose_from_priors) {
+      console.error(`--embed-candidates applies to the discovery path only;`
+        + ` ${hunting ? '--hunt' : '--propose-from-priors'} does not retrieve candidates per element, so there is nothing to add them to.`);
+      process.exitCode = 2; return;
+    }
+    embedN = pe.n;
+  }
+  let embedInfo = null;      // { n, model } once the embedding has run
+  let embedByElement = null; // Map(element -> candidates)
   // How many runs actually completed. Not the same as `runs` when a later run
   // fails, and the frequency denominator has to be the honest one.
   let runsCompleted = runs;
@@ -2283,10 +2381,38 @@ async function _doClaimLocate(index, args, opts = {}) {
     // default; --per-element-select keeps the other arm measurable, and its
     // density gain may yet win on the local path where fewer, denser targets
     // means fewer chart analyses.
+    // --embed-candidates: the embedding runs ONCE, here, before any model is
+    // called or any cost agreed to: what it needs is either there or it is a
+    // message naming the command that builds it. It is the same for every
+    // run of --runs (no sampling in it), and the embedder is let go before
+    // the language model is used.
+    if (embedN) {
+      const { openEmbeddingArm, embeddingCandidates, symbolLookup } = await import('./locate-embed.js');
+      const ndx = args.index_path || index.indexPath;
+      const pool = args.include_op ? symbols : symbols.filter((s) => !isPseudoSource(s.filepath));
+      const gate0 = testGateDecision(pool, { includeTests: !!args.include_tests });
+      process.stderr.write('Embedding candidates: reading the index for the function texts...\n');
+      const arm = await openEmbeddingArm({ index, ndx, embedModel: args.embed_model || null, cpu: !!args.cpu, includeTests: gate0.includeTests });
+      if (arm.problem) { console.error(`--embed-candidates: ${arm.problem}`); process.exitCode = 2; return; }
+      let rowsPer;
+      try {
+        process.stderr.write(`  ranking ${elements.length} element(s) under ${arm.model.name}...\n`);
+        rowsPer = await arm.rank(elements);
+      } catch (e) { console.error(`--embed-candidates: ${e.message}`); process.exitCode = 1; return; } finally { await arm.dispose(); }
+      const symOf = symbolLookup(pool);
+      embedByElement = new Map(elements.map((_, i) => [i + 1, embeddingCandidates(rowsPer[i], { n: embedN, symOf })]));
+      embedInfo = { n: embedN, model: arm.model.base };
+      console.log(`Embedding candidates: up to ${embedN} per element, the functions --semantic-search lists first for the element as written`
+        + ` (${arm.model.name}; ${arm.note}${arm.topUp ? `; ${arm.topUp} text(s) new since the build embedded now` : ''}).`);
+      console.log('  Experimental and off by default: added to the candidates found by name, not in place of them.');
+      console.log();
+    }
     const nSel = perElementSelect ? elements.length : 1;
+    // The pick's prompt grows by the added names: about 70 characters a line.
+    const embedChars = embedN ? embedN * 70 : 0;
     const selCost = Array.from({ length: nSel }, () => (perElementSelect
-      ? { inChars: 2000, outTokens: 120 }
-      : { inChars: 6000, outTokens: 300 }));
+      ? { inChars: 2000 + embedChars, outTokens: 120 }
+      : { inChars: 6000 + embedChars * elements.length, outTokens: 300 }));
     // Cost is LINEAR in --runs and is stated BEFORE spending: 3 runs of an
     // 11-element --per-element-select claim is 36 calls, not 12.
     const oneRun = [{ inChars: sys1.length + user1.length, outTokens: 400 }, ...selCost];
@@ -2314,15 +2440,18 @@ async function _doClaimLocate(index, args, opts = {}) {
         draft, elements, symbols,
         opts: {
           includeTests: !!args.include_tests,
-          onElement: ({ element, words, hits, nameTotal, capBound, more }) => {
+          ...(embedByElement ? { embedCandidates: embedByElement } : {}),
+          onElement: ({ element, words, hits, nameTotal, capBound, more, embedAdded, embedShared }) => {
             const viaStem = hits.filter((h) => h.bridged && h.bridged.length).length;
             const held = hits.heldTests;
             if (held && held.total) _locateHeld.set(element, Math.max(_locateHeld.get(element) || 0, held.total));
             const heldNote = '';   // reported once, as the closing line
             const capNote = capBound
               ? ` (cap: ${nameTotal} matched, ${(more || []).length} more offered by name)` : '';
+            const embedNote = embedAdded != null
+              ? ` (${hits.length - embedAdded} by name, ${embedAdded} added by embedding${embedShared ? `, ${embedShared} found both ways` : ''})` : '';
             console.log(`  element ${element}: words [${words.join(', ')}] -> ${hits.length} candidate(s)`
-              + capNote + (viaStem ? ` (${viaStem} by stem)` : '') + heldNote);
+              + embedNote + capNote + (viaStem ? ` (${viaStem} by stem)` : '') + heldNote);
           },
         },
       });
@@ -2374,7 +2503,7 @@ async function _doClaimLocate(index, args, opts = {}) {
       let runProposals = [];
       if (!perElementSelect) {
         let rawSel;
-        try { rawSel = await draft(buildSelectPrompt(withHits, { blind }), `PATENT CLAIM:\n${claimText}`, 700); }
+        try { rawSel = await draft(buildSelectPrompt(withHits, { blind, embedding: !!embedByElement }), `PATENT CLAIM:\n${claimText}`, 700); }
         catch (e) {
           if (run === 1) { console.error(`--claim-locate: selection step failed: ${e.message}`); process.exitCode = 1; return; }
           process.stderr.write(`  run ${run} of ${runs}: selection failed — ${e.message}\n`);
@@ -2394,7 +2523,7 @@ async function _doClaimLocate(index, args, opts = {}) {
         let failed = 0;
         for (const pe of withHits) {
           let rawSel;
-          try { rawSel = await draft(buildSelectPrompt([pe], { blind }), `PATENT CLAIM:\n${claimText}`, 300); }
+          try { rawSel = await draft(buildSelectPrompt([pe], { blind, embedding: !!embedByElement }), `PATENT CLAIM:\n${claimText}`, 300); }
           catch (e) {
             // One element failing must not lose the other five. Report and go on.
             process.stderr.write(`  element ${pe.element}: selection failed: ${e.message}\n`);
@@ -2746,7 +2875,7 @@ async function _doClaimLocate(index, args, opts = {}) {
     ceVersion: readCeVersion(),
     engine: describeEngine(model),
     blind, hunt, mode: modeLabel,
-    perElementSelect, selectionCalls,
+    perElementSelect, selectionCalls, embedding: embedInfo,
     // Runs is 1 because --runs is NOT implemented. Deliberately no flag: an
     // accepted-but-inert `--runs 3` would be the same defect this item found in
     // `--reproducible`, which the GUI server parses and no CLI command reads.
@@ -2785,6 +2914,14 @@ async function _doClaimLocate(index, args, opts = {}) {
   for (const ln of formatLocateReport(rows, {
     targetsLine: true, hunt, unseen: huntUnseen, provenance, connectivity: locConnectivity,
   })) console.log(ln);
+
+  // --embed-candidates: what the embedding added and what came of it, on
+  // every run with the option on, so its effect is read and not assumed.
+  if (embedByElement) {
+    const { embeddingSummary } = await import('./locate-embed.js');
+    console.log();
+    for (const ln of embeddingSummary({ discovery, found, byElement: embedByElement })) console.log(ln);
+  }
 
   // --targets-out closes the loop mechanically: the chart reads this file and
   // reports the provenance verbatim, with no hand-copying step in between —
