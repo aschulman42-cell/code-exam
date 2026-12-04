@@ -2549,7 +2549,9 @@ LLM ANALYSIS:
                              the model's pick, for each claim element, the n
                              functions (default 8, at most 25) that
                              --semantic-search lists first for the element as
-                             written. They are added to the candidates found by
+                             written: from each of its rows the function shown
+                             and then the next ones printed under it, three a
+                             row at most. They are added to the candidates found by
                              name, not in place of them, and the report and the
                              targets file say which search surfaced each target.
                              Local embedding model, no extra model call; needs

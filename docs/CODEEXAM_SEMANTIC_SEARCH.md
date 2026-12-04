@@ -670,7 +670,8 @@ replacement, and these are its limits:
 - **It is not wired into the claim commands by default.** `--claim-locate` and `--claim-chart`
   do their own retrieval. Using a search's hits as their candidates is done by hand, with
   `--targets`; or, since 2026-11-29 and as an experiment, `--claim-locate --embed-candidates [n]`
-  offers the model's pick the first `n` functions this search lists for each element, beside
+  offers the model's pick the first `n` functions this search lists for each element (up to
+  three from a row: the function shown and the next ones printed under it), beside
   the names its own search found, and records which search surfaced each target. Whether that
   improves what is located has not been measured
   ([`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md)).

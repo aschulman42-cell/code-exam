@@ -31,11 +31,11 @@
 // claim-locate.js, so a static import would close a cycle, and a locate run without
 // the option should not load the embedding code at all.
 
-import { openEmbedder, embedAll, missingInCache, cut } from '../core/embed.js';
+import { openEmbedder, embedAll, missingInCache, cut, cosine } from '../core/embed.js';
 import { loadMechanismsIndex, foldRecords } from '../core/mechanisms-index.js';
 import { buildCorpus, FUSE_ARM, FUSE_LABEL_WEIGHT } from '../core/function-text.js';
 import { embedCacheFile, entryEmbedPlan, entryCandidates, functionTexts, rankFused, CHUNK } from './embed-distance.js';
-import { chooseSearchModel, searchRows, TOP_UP_MAX, PREFERRED_EMBED_MODEL } from './semantic-search.js';
+import { chooseSearchModel, searchRows, nextFunctions, NEXT_FOR_ROWS, TOP_UP_MAX, PREFERRED_EMBED_MODEL } from './semantic-search.js';
 import { isTestSymbol, isTestEntry } from '../core/test-paths.js';
 
 /** Candidates per element when --embed-candidates is given bare. */
@@ -70,20 +70,41 @@ export function symbolLookup(pool) {
 }
 
 /**
+ * The most functions one search row gives: the one it shows and the two --semantic-search
+ * prints under it (nextFunctions). embed-candidates-members-per-group (2026-12-04): a row
+ * shows one function of its group, and on 212 self-test claims 35% of the functions the
+ * claims were written from sat in one of an element's first 8 groups behind the function
+ * shown. With three per row the same count of 8 offered 77% of them against 62%; raising
+ * the count to 50 with one per row offered 67%.
+ */
+export const EMBED_MEMBERS_PER_ROW = 3;
+
+/**
  * One element's candidates from its search rows (searchRows of --semantic-search: one row
- * per function that scored, best first): the first `n` rows that are functions of the
- * pool, as [{ sym, rank, score, group }]. `rank` is the row's rank in the search, so it can
- * be found again there; `group` is the smallest mechanism holding the function, or null.
+ * per function that scored, best first, with `next`, the row's further functions): rows in
+ * order, from each the function it shows and then its further functions, EMBED_MEMBERS_PER_ROW
+ * at most, until `n` functions of the pool are taken; a function is taken once. As
+ * [{ sym, rank, member, score, group }]. `rank` is the row's rank in the search, so it can be
+ * found again there; `member` is 1 for the function the row shows, 2 or 3 for a further one;
+ * `group` is the row's smallest mechanism, or null.
  */
 export function embeddingCandidates(rows, { n = EMBED_CANDIDATES_DEFAULT, symOf }) {
   const out = [];
+  const seen = new Set();
   for (const r of rows || []) {
     if (out.length >= n) break;
     if (!r.fn || !r.fnId) continue;
-    const sym = symOf(r.fnId);
-    if (!sym) continue;
     const g = (r.groups || [])[0] || null;
-    out.push({ sym, rank: r.rank, score: r.score, group: g ? { id: g.id, label: g.label } : null });
+    const ofRow = [{ id: r.fnId, score: r.score }, ...(r.next || []).map((x) => ({ id: x.fn && x.fn.id, score: x.cos }))].slice(0, EMBED_MEMBERS_PER_ROW);
+    ofRow.forEach((m, i) => {
+      if (out.length >= n || !m.id) return;
+      const sym = symOf(m.id);
+      if (!sym) return;
+      const k = `${slash(sym.filepath)}@${sym.name}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ sym, rank: r.rank, member: i + 1, score: m.score, group: g ? { id: g.id, label: g.label } : null });
+    });
   }
   return out;
 }
@@ -177,7 +198,14 @@ export async function openEmbeddingArm({ index, ndx, embedModel = null, cpu = fa
       cands.forEach((c, i) => { c.fnIds = includeTests ? fnPlan.ids[i] : fnPlan.ids[i].filter((id) => !isTestFn(id)); });
       if (!includeTests) cands = cands.filter((c) => !isTestEntry(c.entry));
       const qvs = await embedAll(embedder.ctx, texts.map((t, i) => ({ key: `q${i}`, text: cut(String(t)) })), null, { prefix: model.query, quiet: true });
-      return texts.map((_, i) => searchRows(rankFused(qvs.get(`q${i}`), cands, fnVecs, FUSE_LABEL_WEIGHT), (id) => fnById.get(id)));
+      return texts.map((_, i) => {
+        const qv = qvs.get(`q${i}`);
+        const rows = searchRows(rankFused(qv, cands, fnVecs, FUSE_LABEL_WEIGHT), (id) => fnById.get(id));
+        // a row's further functions, as --semantic-search prints them under its first rows
+        const scoreOf = (id) => { const v = fnVecs.get(id); return v ? cosine(qv, v) : null; };
+        for (const r of rows.slice(0, NEXT_FOR_ROWS)) r.next = nextFunctions(r, scoreOf, (id) => fnById.get(id));
+        return rows;
+      });
     },
     async dispose() { try { await embedder.dispose(); } catch { /* already gone */ } },
   };

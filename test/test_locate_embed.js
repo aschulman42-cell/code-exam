@@ -64,6 +64,30 @@ describe('the candidates the embedding gives one element', () => {
     assert.deepEqual(embeddingCandidates(rows, { n: 2, symOf }).map((x) => [x.sym.name, x.rank]), [['near', 3], ['other', 4]]);
   });
 
+  // embed-candidates-members-per-group (2026-12-04): a row shows one function of its group,
+  // and the function a claim was written from is often the group's second or third.
+  const withNext = (r, ...names) => ({ ...r, next: names.map(([file, name], i) => ({ fn: { id: `${file}@${name}`, file, name }, cos: 0.5 - i / 10 })) });
+
+  it('a row\'s further functions follow the one it shows, before the next row, each saying which it is', () => {
+    const rows = [withNext(row(1, 'src/a.js', 'nearer', g), ['src/a.js', 'near'], ['src/b.js', 'B::far']), row(2, 'src/c.js', 'other')];
+    const c = embeddingCandidates(rows, { n: 4, symOf });
+    assert.deepEqual(c.map((x) => [x.sym.name, x.rank, x.member]), [['nearer', 1, 1], ['near', 1, 2], ['B::far', 1, 3], ['other', 2, 1]]);
+    assert.equal(c[1].score, 0.5, 'a further function carries its own nearness to the element');
+  });
+
+  it('the count still holds, and a row gives three functions at most', () => {
+    const big = [sym('src/a.js', 'f1'), sym('src/a.js', 'f2', 20), sym('src/a.js', 'f3', 40), sym('src/a.js', 'f4', 60), sym('src/c.js', 'other')];
+    const of = symbolLookup(big);
+    const rows = [withNext(row(1, 'src/a.js', 'f1'), ['src/a.js', 'f2'], ['src/a.js', 'f3'], ['src/a.js', 'f4']), row(2, 'src/c.js', 'other')];
+    assert.deepEqual(embeddingCandidates(rows, { n: 2, symOf: of }).map((x) => x.sym.name), ['f1', 'f2']);
+    assert.deepEqual(embeddingCandidates(rows, { n: 8, symOf: of }).map((x) => x.sym.name), ['f1', 'f2', 'f3', 'other']);
+  });
+
+  it('a function is offered once, where it first appears; one outside the pool is passed over', () => {
+    const rows = [withNext(row(1, 'src/a.js', 'nearer'), ['src/c.js', 'other'], ['src/gone.js', 'held_back']), row(2, 'src/c.js', 'other'), row(3, 'src/a.js', 'near')];
+    assert.deepEqual(embeddingCandidates(rows, { n: 5, symOf }).map((x) => [x.sym.name, x.rank]), [['nearer', 1], ['other', 1], ['near', 3]]);
+  });
+
   it('a Windows path in the index and a forward-slash path in the vectors are the same file', () => {
     const lookup = symbolLookup([sym('src\\win\\a.js', 'f')]);
     assert.equal(lookup('src/win/a.js@f').name, 'f');
@@ -148,6 +172,11 @@ describe('what the targets file records', () => {
     { sym: found[1].match, arm: 'embedding', embedding: { rank: 1, group: { id: 'm3', label: '[file] buf.js' } } },
     { sym: found[2].match, arm: 'embedding', embedding: { rank: 2, group: null } },
   ] }];
+
+  it('a target that was a further function of its row says so', () => {
+    const d = [{ ...discovery[0], hits: [discovery[0].hits[0], { sym: found[1].match, arm: 'embedding', embedding: { rank: 1, member: 2, group: { id: 'm3', label: '[file] buf.js' } } }, discovery[0].hits[2]] }];
+    assert.match(buildTargetsFileBody({ provenance: ['Targets-checksum: x'], found, discovery: d }), /# Found-by: embedding only \(rank 1 for this element, function 2 of that row; in m3 \[file\] buf\.js\)\nbuf\.js@shouldStart/);
+  });
   const body = buildTargetsFileBody({ provenance: ['Targets-checksum: x'], found, discovery });
 
   it('a target only the embedding surfaced says so, with its rank and group; one found both ways says that', () => {
@@ -190,7 +219,7 @@ describe('what the targets file records', () => {
   it('the provenance names the option, its count and the embedding model, and says it is experimental', () => {
     const lines = buildTargetsProvenance({ engine: 'x', mode: 'm', generatedAt: 't', targets: [], embedding: { n: 8, model: 'embeddinggemma-300M-Q8_0' } });
     assert.match(lines[0], /--claim-locate --embed-candidates$/);
-    assert.ok(lines.some((l) => /^Embedding-candidates: up to 8 per element, the functions --semantic-search lists first for the element as written \(embeddinggemma-300M-Q8_0\); experimental$/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l) => /^Embedding-candidates: up to 8 per element, the functions --semantic-search lists first for the element as written, up to three from each of its rows \(embeddinggemma-300M-Q8_0\); experimental$/.test(l)), lines.join('\n'));
     const without = buildTargetsProvenance({ engine: 'x', mode: 'm', generatedAt: 't', targets: [] });
     assert.ok(without.every((l) => !/mbedding/.test(l)));
   });

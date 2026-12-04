@@ -921,7 +921,7 @@ function withEmbeddingCandidates(r, list, limText) {
   const same = (a, b) => fp(a) === fp(b) && ((a.start != null && b.start != null) ? a.start === b.start : a.name === b.name);
   r.embedOffered = list.length; r.embedAdded = 0; r.embedShared = 0;
   for (const c of list) {
-    const mark = { rank: c.rank, group: c.group || null };
+    const mark = { rank: c.rank, ...(c.member > 1 ? { member: c.member } : {}), group: c.group || null };
     const prior = r.hits.find((h) => h.sym && same(h.sym, c.sym));
     if (prior) { if (!prior.embedding) { prior.embedding = mark; r.embedShared += 1; } continue; }
     const hit = { sym: c.sym, matched: [], score: -Infinity, arm: 'embedding', embedding: mark };
@@ -1949,7 +1949,7 @@ export function buildTargetsFileBody({ provenance = [], found, discovery, mode =
     if (!h) { const first = everywhere.find(([, x]) => x.embedding) || everywhere[0]; if (first) { [from, h] = first; } }
     if (!h || !h.embedding) return null;
     const byName = everywhere.some(([, x]) => x.arm !== 'embedding');
-    const where = `rank ${h.embedding.rank} for ${from === element ? 'this element' : `element ${from}`}${!byName && h.embedding.group ? `; in ${h.embedding.group.id} ${h.embedding.group.label}` : ''}`;
+    const where = `rank ${h.embedding.rank} for ${from === element ? 'this element' : `element ${from}`}${h.embedding.member > 1 ? `, function ${h.embedding.member} of that row` : ''}${!byName && h.embedding.group ? `; in ${h.embedding.group.id} ${h.embedding.group.label}` : ''}`;
     return `# Found-by: ${byName ? 'name and embedding' : 'embedding only'} (${where})`;
   };
   for (const g of groups) {
@@ -2161,7 +2161,7 @@ export function buildTargetsProvenance({
   if (sampling) lines.push(`Sampling: ${sampling}`);
   // claim-locate-embedding-candidates: a list made with the option on is a
   // different list, and the option is experimental; the file says both.
-  if (embedding) lines.push(`Embedding-candidates: up to ${embedding.n} per element, the functions --semantic-search lists first for the element as written (${embedding.model}); experimental`);
+  if (embedding) lines.push(`Embedding-candidates: up to ${embedding.n} per element, the functions --semantic-search lists first for the element as written, up to three from each of its rows (${embedding.model}); experimental`);
   lines.push(`Index: ${indexPath || 'unknown'}${indexFiles != null ? ` (${indexFiles} files` : ''}${
     indexSymbols != null ? `${indexFiles != null ? ', ' : ' ('}${indexSymbols} symbols)` : (indexFiles != null ? ')' : '')}`);
   lines.push(`Claim: ${claimSource || 'inline text'}${claimChars != null ? ` (${claimChars} chars` : ''}${
