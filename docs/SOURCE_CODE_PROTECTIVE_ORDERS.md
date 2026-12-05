@@ -17,7 +17,8 @@ language; that is counsel's work.
 <!-- contents:start -->
 - [1. What a source-code protective order does](#1-what-a-source-code-protective-order-does)
 - [2. Source-code PO basics, from some useful articles](#2-source-code-po-basics-from-some-useful-articles)
-- [3. AI provisions in protective orders, 2025–2026, updated Dec. 5, 2026](#3-ai-provisions-in-protective-orders-20252026)
+- [3. AI provisions in protective orders, 2025–2026](#3-ai-provisions-in-protective-orders-20252026)
+- [3b. Two contrasting orders re: AI source-code review, from late 2026](#3b-two-contrasting-orders-re-ai=source-code-review-from-late-2026)
 - [4. Where CodeExam fits](#4-where-codeexam-fits)
 - [5. Sources](#5-sources)
 <!-- contents:end -->
@@ -210,7 +211,7 @@ Read 2026-10-15. Points not already made above:
   reports and filings included, and the order's effect continues after the case; so "knowing
   the PO restrictions is crucial, before you begin the source-code exam."
 
-## 3. AI provisions in protective orders, 2025–2026 (updated Dec. 5, 2026)
+## 3. AI provisions in protective orders, 2025–2026
 
 ### The four approaches
 
@@ -391,7 +392,7 @@ the Peter Fry article cited earlier):
   "Source Code Material" to include the files that implement "the development, training,
   evaluation, or deployment of software or machine learning models."
 
-###  Two contrasting orders re: AI source-code review, from late 2026
+##  3b. Two contrasting orders re: AI source-code review, from late 2026
 
 *Sandisk Technologies, Inc. et al v. Viasat, Inc. et al, 7_26-cv-00019, 
 No. 85-1 (W.D.Tex. Nov. 25, 2026)*
