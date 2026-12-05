@@ -17,7 +17,7 @@ language; that is counsel's work.
 <!-- contents:start -->
 - [1. What a source-code protective order does](#1-what-a-source-code-protective-order-does)
 - [2. Source-code PO basics, from some useful articles](#2-source-code-po-basics-from-some-useful-articles)
-- [3. AI provisions in protective orders, 2025–2026](#3-ai-provisions-in-protective-orders-20252026)
+- [3. AI provisions in protective orders, 2025–2026, updated Dec. 5, 2026](#3-ai-provisions-in-protective-orders-20252026)
 - [4. Where CodeExam fits](#4-where-codeexam-fits)
 - [5. Sources](#5-sources)
 <!-- contents:end -->
@@ -210,7 +210,7 @@ Read 2026-10-15. Points not already made above:
   reports and filings included, and the order's effect continues after the case; so "knowing
   the PO restrictions is crucial, before you begin the source-code exam."
 
-## 3. AI provisions in protective orders, 2025–2026
+## 3. AI provisions in protective orders, 2025–2026 (updated Dec. 5, 2026)
 
 ### The four approaches
 
@@ -390,6 +390,165 @@ the Peter Fry article cited earlier):
   them, and the software stays on the computers for the litigation. The same protocol defines
   "Source Code Material" to include the files that implement "the development, training,
   evaluation, or deployment of software or machine learning models."
+
+###  Two contrasting orders re: AI source-code review, from late 2026
+
+*Sandisk Technologies, Inc. et al v. Viasat, Inc. et al, 7_26-cv-00019, 
+No. 85-1 (W.D.Tex. Nov. 25, 2026)*
+
+- Local AI code-review tools may be requested, and producing party
+shall not unreasonably withhold consent
+
+- Below, 11(c) re: "reasonable analysis tools" without internet/net access; 
+11(h) re: AI code-analysis tools; 11(i) re: "minimum hardware specifications 
+for the secured computer sufficient to run the requested 
+tools" [which for local AI tools may require a GPU]
+
+- 11(c) "The Source Code Material shall be made available for inspection on a secured
+computer in a secured room without Internet access or network access to other
+computers, and the receiving Party shall not copy, remove, or otherwise transfer
+any portion of the Source Code Material onto any recordable media or recordable
+device. The producing Party may visually monitor the activities of the receiving
+Party’s representatives during any Source Code Material review, but only to ensure
+that there is no unauthorized recording, copying, or transmission of the Source
+Code Material. The receiving Party may request that reasonable analysis tools
+appropriate for the type of Source Code Material produced be installed on the
+secured computer. Each such request shall be in writing and shall identify each
+requested tool by name, version, and source (for a model file, the specific model
+variant and the library from which it is to be obtained). The receiving Party shall
+make its initial request before the first inspection and may request additional or
+updated tools at any time thereafter so long as reasonable notice is provided. The
+receiving Party shall provide, at its own expense, any license required for any such
+tool. Each request will be evaluated on a tool-by-tool basis. The producing Party
+shall not unreasonably withhold consent to any requested tool. Any objection to a
+requested tool shall be made in writing within four (4) business days of the request
+and shall identify the concern on which it is based; the Parties shall promptly
+confer, and if the objection is not resolved within three (3) business days thereafter,
+either Party may present the dispute to the Court. The producing Party shall install
+each requested tool within five (5) business days of the request or, if a timely
+objection is made, within three (3) business days after the objection is resolved.
+The producing Party shall obtain each tool from its publisher, verify it against any
+checksum published by that source, and disable any automatic-update, telemetry,
+or other network-dependent feature. The secured computer shall have full-disk 
+encryption enabled; all wireless networking and Bluetooth functionality disabled;
+and all USB, Thunderbolt, and other external ports disabled or physically blocked,
+except as needed for a keyboard, mouse, monitor, and power, or for the producing
+Party to load Source Code Material or install requested tools. The secured
+computer shall not be connected to any network or other computer at any time for
+any purpose, including maintenance or software updates, while Source Code
+Material resides on it."
+
+- 11(h) "The tools that may be requested under paragraph 11(c) include locally executed
+artificial-intelligence code-analysis tools (including model-inference software,
+coding-agent software, and model files), provided that any such tool shall run
+entirely on the secured computer without network or cloud connectivity and shall
+use the Source Code Material only to analyze the code and generate outputs, and
+not to train, fine-tune, update, or otherwise modify any artificial-intelligence
+model. For model files, the producing Party will obtain them from an established
+model library such as Ollama or Hugging Face, in a non-executable format such
+as GGUF or safetensors. Any request to install locally executed artificial-intelligence 
+code-analysis tools shall be treated as a request under paragraph 11(c).
+The producing Party may condition installation of an artificial-intelligence tool on
+the receiving Party’s provision of reasonable information about the tool and/or a
+security review, provided that (i) any request for information is made within four
+(4) business days after the receiving Party’s request under paragraph 11(c); (ii) any
+security review is completed within ten (10) business days after the later of the
+receiving Party’s request or its provision of the requested information; and (iii) the
+deadlines for objection and installation under paragraph 11(c) run from the
+completion of the security review. Nothing in this Order constitutes consent to any
+particular tool or model, but the producing Party shall not unreasonably withhold
+consent to any requested tool. Should the producing Party consent to the use of
+artificial-intelligence code-analysis tools, all prompts submitted to, outputs
+generated by, and working files (such as session histories, indices, embeddings, or
+caches) created by any artificial-intelligence tool at the direction of the receiving 
+Party’s counsel or experts ('Session Records') will constitute the receiving Party’s
+work product. The producing Party shall configure each such tool to store Session
+Records on the secured computer only in an encrypted volume, the password for
+which shall be set by, and known only to, the receiving Party’s reviewers. The
+producing Party shall not attempt to access or review Session Records, which shall
+be disclosed only upon order of the Court, which may review them in camera upon
+a showing of good cause to believe that this Order has been violated. However,
+the producing Party may verify (without reading content) that no Session Records
+or outputs were copied or removed. Session Records shall not be removed from
+the secured computer, but the receiving Party’s reviewers may take notes regarding
+them that do not copy Source Code Material verbatim, other than file names,
+directory paths, function and variable names, and line numbers, which may be
+recorded only as identifiers and not in a manner that reproduces any line or block
+of source code. Outputs may not be used as a vehicle to move source code off the
+secured computer. The receiving Party’s reviewers shall not alter any network,
+update, or telemetry setting of any tool, and upon completion of its review, the
+receiving Party’s consultant or expert who operated any artificial-intelligence tool
+shall certify in writing that the tool was used in compliance with this paragraph.
+The producing Party may log log-ins, software installations, and external-device
+connections on the secured computer and may review those logs at any time. The
+producing Party shall retain the encrypted volume containing the Session Records,
+without accessing it, until final termination of this Action and, within thirty (30)
+days thereafter, shall securely delete it, without accessing it, and certify the deletion
+in writing, consistent with paragraph 27."
+
+- 11(i) "The receiving Party may specify reasonable minimum hardware specifications for
+the secured computer sufficient to run the requested tools (for example, an Apple
+MacBook Pro with an M5 Max processor, 128 GB of unified memory, and 2 TB
+of storage; or an Apple Mac Studio with an M5 Ultra processor and 256 GB or
+more of unified memory). The receiving Party shall either reimburse the producing
+Party’s reasonable cost of procuring such a computer or furnish one at its own
+expense, including before the entry of this Order; the producing Party may image
+or wipe a furnished computer before use, and the computer shall thereafter remain
+in the producing Party’s custody and control as the secured computer under
+paragraph 11(c). A computer furnished by the receiving Party is subject to the
+producing Party’s security inspection, which shall be completed within five (5)
+business days after delivery. The producing Party may reject a furnished computer
+only if it does not meet the specifications identified under this paragraph or
+presents a specific security concern that cannot reasonably be cured by imaging or
+wiping the computer, and shall identify the basis for any rejection in writing. The
+receiving Party may then cure the identified deficiency or, at its election, reimburse
+the producing Party’s reasonable cost of procuring a conforming computer, and
+any dispute shall be resolved under paragraph 11(c). The producing Party shall
+complete any re-inspection of a cured computer within three (3) business days after
+its return and, if the receiving Party elects reimbursement, shall order a conforming
+computer within three (3) business days of that election. Where a computer is
+furnished or procured under this paragraph, the deadlines for installation under
+paragraphs 11(c) and 11(h) shall run from the later of the receiving Party’s request
+or the producing Party’s acceptance or receipt of that computer."
+
+- https://ecf.txwd.uscourts.gov/doc1/181037899802?caseid=1172885962
+
+- from software expert witness [Peter Fry](https://moorefry.com/about/)
+
+*Sectra Communications AB v. Cisco Systems, and Sectra Communications AB v. Fortinet, 
+2:26-cv-00174-RWS (E.D. Tex., Dec. 4, 2026)*
+
+- "Plaintiff's request to use AI tools is largely based on convenience and 
+cost-savings and does not outweigh defendants' serious and legitimate inadvertent disclosure concerns"
+
+- Plaintiff represented that the use of AI tools “never
+came up” during the parties’ initial protective order negotiations and only “came to a head” when
+Plaintiff “started looking at what it needed to conduct the review” and made “the request for the
+tools.”
+
+- Plaintiff fails to cite any authority to support the notion that its requested AI
+tool use is reasonable.... Indeed, Plaintiff attempts to analogize the present case to Qomplx
+LLC v. Palo Alto Networks, Inc. on the basis that Plaintiff’s expert used a subset of the requested
+AI tools in that case “without objection to installation or use.” ... Plaintiff does not otherwise identify how
+Qomplex is relevant. Indeed, the court did not affirmatively approve of the use of such AI tools
+like Plaintiff asks the Court to do here.
+
+- Defendants persuasively argue that there is a cognizable risk that the requested AI tools may “break
+out of the sandbox” and therefore Defendants’ objections to Plaintiff’s requests are not
+unreasonable. For example, Defendants represent that the requested source code is a company’s
+“crown jewels” and that “the use of AI-based review tools poses enormous risks to those crown
+jewels.” 
+
+- Defendants also argue 
+that “the use of AI by non-employees to review source code poses unique and untested risks to the
+security of the source code” and point to various examples where AI models have escaped their
+closed environment, sometimes referred to as “breaking out of the sandbox.” ... At bottom, Defendants 
+contend that AI tools are not necessary to review Defendants’ source
+code and that Defendants’ inadvertent disclosure concerns outweigh any convenience to Plaintiff. 
+
+- https://assets.law360news.com/2563000/2563313/dec.%204%20sectra.pdf
+
+- https://www.law360.com/ip/articles/2563313/no-ai-review-of-code-in-cisco-fortinet-ip-case-judge-says
 
 ## 4. Where CodeExam fits
 
