@@ -23,6 +23,7 @@ first section names the ones this page leans on.*
 - [Dated examples (2026-08 to 2026-10)](#dated-examples-2026-08-to-2026-10)
 - [One sample: what a rerun moves (2026-10-23)](#one-sample-what-a-rerun-moves-2026-10-23)
 - [The self-test (HOF), and the bottom line for claim-to-code association](#the-self-test-hof-and-the-bottom-line-for-claim-to-code-association)
+- [`--embed-candidates` measured on self-test claims (2026-12-04)](#--embed-candidates-measured-on-self-test-claims-2026-12-04)
 - [Documentation coverage (2026-10-21 and 2026-10-23)](#documentation-coverage-2026-10-21-and-2026-10-23)
 - [Related](#related)
 <!-- contents:end -->
@@ -618,6 +619,150 @@ UTC time.
   embedding, 94% against 70% under BM25), and so did Gemini's (70%); with Claude's four claims
   the labels won (78% against 61% under either describer), because near-duplicate modules get
   near-identical sentences whoever writes them. Within 5, every text sits at the 90% ceiling.
+
+## `--embed-candidates` measured on self-test claims (2026-12-04)
+
+`--claim-locate --embed-candidates [n]` adds, for each claim element, functions that
+`--semantic-search` lists first for the element as written to the candidates found by name.
+It shipped on 2026-11-29 unmeasured. This is the measurement its item fixed before any run:
+the same claims located with and without the option, scored on the self-test ladder.
+
+**Bottom line.** On claims drafted from CodeExam's own code the option helps, by more than a
+rerun moves: 71 to 72% of the functions the claims were written from are reached with it,
+65% without. On real claims the result is mixed and thin: on the fourteen filings the
+locator agrees with the litigants on 37 of 153 cited names with it against 27 without, the
+gain coming from 4 of 17 claim-and-index pairs; on claim 1 of the '101 against ExoPlayer 3
+it offers nothing. It stays an option, off by default (Andrew's decision, 2026-12-04).
+
+**What was run.** The 212 claims Claude drafted for the self-test of 2026-11-10
+(`.CE/hof/261110-0452`, 1,237 source functions), CodeExam's own index, EmbeddingGemma, `n` of
+8. With no language model, all 212: what the embedding offers. With the model
+(`--hof --claims`, claude-sonnet-4-6 as locator, the odd-numbered 106 claims, 640 source
+functions): each setting twice.
+
+**What the embedding offers, no model.** Share of source functions among an element's
+candidates from the embedding alone:
+
+| per element | 4 | 8 | 12 | 25 | 50 |
+|---|---:|---:|---:|---:|---:|
+| one function per search row (as shipped 2026-11-29) | 58% | 62% | 63% | 65% | 67% |
+| up to three per row (since 2026-12-04) | 71% | 76% | 80% | 83% | 84% |
+| another claim's elements, three per row (control) | 1% | 2% | 4% | 7% | 12% |
+
+The 4 and 8 columns of the second row are the shipped code; 12 to 50 are from the scratch
+comparison that preceded the change, which gave 77% at 8.
+
+- A search row shows one function of a mechanism group. 35% of the source functions sat in
+  one of an element's first 8 groups behind the function shown, and raising `n` did not
+  reach them: 5% first appear at ranks 9 to 50, 32% in none of the first 400 rows. Taking the
+  row's next functions as well does reach them, at the same count. The option was changed to
+  that on 2026-12-04, and the model runs below use it.
+- Of the 458 source functions the names-only locate of 2026-11-10 did not reach, the
+  embedding offers 258 (56%) at 8 per element.
+- Crowding is low: 4% of the functions offered to a claim went to half or more of its
+  elements.
+- The 212 claims ChatGPT drafted (`261110-0017`) agree: 70% with one per row at 8, 83 to 85%
+  with three.
+
+**With the model, 106 claims, 640 source functions.**
+
+| | without, run 1 | without, run 2 | with, run 1 | with, run 2 |
+|---|---:|---:|---:|---:|
+| source functions reached (function rung) | 416 (65%) | 414 (65%) | 460 (72%) | 453 (71%) |
+| reached at class / file rung | 10 / 197 | 10 / 200 | 5 / 160 | 5 / 167 |
+| missed | 17 | 16 | 15 | 15 |
+| functions located | 2,769 | 2,727 | 2,606 | 2,554 |
+| of them in no source file | 67% | 67% | 62% | 62% |
+| cost | $3.61 | $3.59 | $3.95 | $3.93 |
+
+- **Spread.** The two runs of a setting differ by 2 and by 7 source functions; the settings
+  differ by 39 to 46. Per claim, on the mean of two runs, 36 claims reach more with the
+  option, 11 fewer, 59 the same.
+- **What the model picked, by how it was offered** (with, run 1): found by both searches, 607
+  targets, 49% a source function; by the embedding only, 287 targets, 25% (run 2: 279, 24%);
+  by name only, 1,712 targets, 5%. Without the option a located target is a source function
+  15% of the time.
+- **One function per row**, one run on the same claims before the change: 438 (68%), with
+  219 targets from the embedding only, 48 of them source functions.
+- **Cost.** About 9% more per run and about 20% more time, the embedding included.
+
+**The fourteen filings.** The agreement harness's filings
+([`claim-chart-agreement.md`](claim-chart-agreement.md)): the first asserted claim of each
+against each of its indexes, 17 claim-and-index pairs, scored as the harness scores, on the
+153 names the litigants cited that exist in the indexes. A name matches on its last segment
+only, so a cited `create` matches any `create`. A hit is agreement with a party, not
+correctness.
+
+With no model, cited names among the embedding's candidates:
+
+| per element | 8 | 12 | 50 |
+|---|---:|---:|---:|
+| one function per search row | 21 (14%) | 27 | 41 |
+| up to three per row | 23 (15%) | 26 | 50 (33%) |
+
+Three per row makes no difference here at the default count. Of the 23, 14 are names
+neither of October's two locate runs chose; 19 names those runs chose are not among the 23.
+None of Spark's 37 cited names is offered at 8.
+
+With the model (`--claim-locate`, claude-sonnet-4-6, current code, each setting twice):
+
+| | without | with |
+|---|---:|---:|
+| cited names reached | 27 (18%) | 37 (24%) |
+| functions located | 393 | 366 |
+| share of them that are a cited name | 6.9% | 10.1% |
+| pairs reaching more / fewer / the same | | 4 / 0 / 12 |
+
+- **The gain is concentrated.** Six of the ten new names are in one pair (Core Scientific
+  1-8 on secp256k1, 0 to 6); the others are MARA on bitcoin (5 to 7), Databricks on Spark
+  (1 to 2) and True Return on dss (2 to 3). No cited name is reached only without the option.
+- **Two of the ten new names were picked from the embedding's candidates.** The other eight
+  are marked as found by name or by following calls; the saved output does not say whether
+  the embedding's candidates led the model to them.
+- **By how a pick was offered** (with): by the embedding only, 44 picks, 6 a cited name; by
+  both searches, 29 and 4; by name or navigation, 302 and 30.
+- **The repeat is not a second sample.** The two runs of a setting were identical in every
+  pair: the locator calls the model at temperature 0, and these claims gave the same answer
+  twice. There is no run-to-run spread to set the difference against; the evidence is 4
+  pairs of 17.
+- **One pair returned nothing with the option.** On xbmc the model chose no function for any
+  element, both times; without it, 5, none of them cited. Counted as 0 of 7 with the option.
+- The other-claim control was not run on the filings: each claim has its own codebase.
+- Cost: $2.50 for the 68 calls.
+
+**The '101 claim.** Claim 1 of the '101 against ExoPlayer 3, with the places five reading runs
+named as the reference ([#369](https://github.com/aschulman42-cell/code-exam/issues/369);
+agreement among models that read the code, not a checked answer): the embedding offers none
+of the 27 places within 12 per element under either form of the list, and one within 50. In
+the '101 locate runs of 2026-11-29 none of the model's picks came from the embedding. The gap
+there is the one [`describe-reach.md`](describe-reach.md) names, a claim's wording against an
+engineer's, and more functions per row do not cross it.
+
+**What this does not say.**
+
+- A self-test claim is written from the code in the code's own words, the easy direction.
+  The figures are a ceiling for what the option does on a claim written by someone else.
+- The self-test figures are from one codebase, small (363 groups, 3,325 functions). One
+  embedding model and one locating model throughout.
+- On the filings a litigant's chart is advocacy, the match is by name segment, and the gain
+  rests on four pairs with no measure of chance.
+- The harness's `--blind` runs and its `--claim-chart` tier were not rerun; the option exists
+  only on `--claim-locate`.
+- No local model was run with the option.
+
+**What it decides.** The item's rule, written before any run, was: reach rises, targets in
+the wrong place do not, and the other-claim control stays apart, then the option becomes the
+default in a follow-up item. Self-test claims meet it. The filings show a gain with no loss
+but on thin evidence and without the control, and the '101 claim shows none. Andrew's
+decision on these results (2026-12-04): it stays an option, off by default, still marked
+experimental.
+
+Records: `C:\work\scratch\embed_measured\` (`embed_offer_hof.mjs`, `budget_arms.mjs`,
+`pass_summary.mjs`, `embed_only_right.mjs`, and the pass folders `odd_without_1`,
+`odd_without_2`, `odd_with_1`, `odd_with3_1`, `odd_with3_2`; for the filings
+`filings_offer.mjs`, `filings_run.mjs`, `filings_locate.mjs`, `filings_source.mjs` and the
+folder `filings_locate`). The filings' indexes are the harness's work folder,
+`%LOCALAPPDATA%\CodeExam\agreement_work` on the same machine. Model fees about $23.
 
 ## Documentation coverage (2026-10-21 and 2026-10-23)
 

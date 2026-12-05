@@ -672,9 +672,10 @@ replacement, and these are its limits:
   `--targets`; or, since 2026-11-29 and as an experiment, `--claim-locate --embed-candidates [n]`
   offers the model's pick the first `n` functions this search lists for each element (up to
   three from a row: the function shown and the next ones printed under it), beside
-  the names its own search found, and records which search surfaced each target. Whether that
-  improves what is located has not been measured
-  ([`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md)).
+  the names its own search found, and records which search surfaced each target. Measured
+  2026-12-04: it reaches more on claims drafted from the code; on real claims the evidence
+  is thin and mixed (a gain on 4 of 17 filing pairs, nothing on the '101 claim)
+  ([`CODEEXAM_CLAIM_CHARTS_TESTS.md`](CODEEXAM_CLAIM_CHARTS_TESTS.md#--embed-candidates-measured-on-self-test-claims-2026-12-04)).
 
 What is measured, and it is about the retrieval step only:
 

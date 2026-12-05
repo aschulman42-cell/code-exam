@@ -145,7 +145,7 @@ export function embeddingSummary({ discovery, found, byElement }) {
   L.push(`Embedding candidates: ${nf(added)} added over ${nf(withArm)} element(s), ${nf(shared)} more also found by name.`);
   L.push(`  Of ${nf(picked.length)} symbol(s) the model picked, ${nf(onlyEmb.length)} ${onlyEmb.length === 1 ? 'was' : 'were'} offered only by the embedding${onlyEmb.length ? `: ${onlyEmb.map((r) => r.match.name).join(', ')}` : ''}.`);
   L.push(`  ${nf(c.crowded)} of ${nf(c.distinct)} distinct function(s) were offered to half or more of the elements${c.elements < 2 ? ' (one element: nothing to compare)' : c.crowded ? '; where that share is high the embedding is finding the claim\'s area of the code, not each element\'s' : ''}.`);
-  L.push('  Experimental: whether these candidates improve what is located has not been measured. Each element\'s list can be seen with --semantic-search "<the element>".');
+  L.push('  Experimental: measured to help on claims drafted from the code; on real claims the evidence is thin and mixed (docs/CODEEXAM_CLAIM_CHARTS_TESTS.md, 2026-12-04). Each element\'s list can be seen with --semantic-search "<the element>".');
   return L;
 }
 

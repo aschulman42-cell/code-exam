@@ -310,15 +310,23 @@ the shortlist per element that the measurements on [`describe-reach.md`](describ
 support, was proposed on [#359](https://github.com/aschulman42-cell/code-exam/issues/359).
 Since 2026-11-29 its smallest form exists as an experimental option, off by default:
 `--claim-locate @claim.txt --embed-candidates [n]` adds, for each element as written, the `n`
-functions (default 8) that `--semantic-search` lists first for it to the candidates found by
-name, and the model's pick chooses among both. The report and the targets file say which
+functions (default 8) that `--semantic-search` lists first for it (up to three from each of
+its rows) to the candidates found by name, and the model's pick chooses among both. The report and the targets file say which
 search surfaced each target (`# Found-by: embedding only (rank 1 for this element; in m185
 [file] air-gapped.js)`), and the run ends with what the embedding added, how many of the
 model's picks came only from it, and how many of its functions were offered to half or more
 of the elements. It needs `--build-mechanisms` and `--build-embeddings` and says so when they
-are missing. **Whether it improves what is located has not been measured**; what is known
-against it is that an embedding finds a claim's area of the code and does not tell one
-element's code from another's
+are missing. **Measured 2026-12-04**
+([`CODEEXAM_CLAIM_CHARTS_TESTS.md`](CODEEXAM_CLAIM_CHARTS_TESTS.md#--embed-candidates-measured-on-self-test-claims-2026-12-04)):
+on 106 claims drafted from CodeExam's own code it raised the share of source functions
+reached from 65% to 71 to 72%, more than a rerun moves, for about 9% more in model fees; on
+the fourteen filings it agreed with the litigants on 37 of 153 cited names against 27, the
+gain in 4 of 17 claim-and-index pairs and none losing; on claim 1 of the '101 against
+ExoPlayer 3 the embedding offered none of the places the reading runs named. So it helps
+where a claim's words are near the code's, the evidence on real claims is thin and mixed,
+and it stays an option. The
+earlier caution still holds for real claims: an embedding finds a claim's area of the code
+and does not tell one element's code from another's
 ([`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md#does-rewording-a-limitation-toward-the-code-reach-it-2026-11-16)).
 `--claim-chart`'s own retrieval does not have the option.
 
@@ -632,7 +640,7 @@ code ([`describe-reach.md`](describe-reach.md); the figures are in "Where this p
 What shipped from it is the measurement command, next, and since 2026-11-17 a search command on
 the same ranking, `--semantic-search` ([`CODEEXAM_SEMANTIC_SEARCH.md`](CODEEXAM_SEMANTIC_SEARCH.md)), which lists functions as hits and
 near hits and is not a step of `--claim-chart`, nor of `--claim-locate` unless
-`--embed-candidates` is given (experimental since 2026-11-29, unmeasured; section 2 above. That
+`--embed-candidates` is given (experimental since 2026-11-29, measured 2026-12-04 on self-test claims and the fourteen filings; section 2 above. That
 page says what a search can stand in for and what has not been run); what has not shipped is a
 measured retrieval step in the claim pipeline that uses it; and the gap it leaves is register,
 not vocabulary.

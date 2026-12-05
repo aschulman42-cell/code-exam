@@ -2557,7 +2557,9 @@ LLM ANALYSIS:
                              Local embedding model, no extra model call; needs
                              --build-mechanisms and --build-embeddings, and says
                              so if they are missing. --embed-model picks the model.
-                             Whether it improves what is located is not measured.
+                             Measured 2026-12-04: it reaches more on claims drafted
+                             from the code (72% against 65%); on real claims the
+                             evidence is thin and mixed.
   --per-element-select       --claim-locate: choose implementers with one model call
                              PER ELEMENT instead of one pooled call for all of them.
                              Measured trade: fewer, denser targets (on-crux 25% ->
