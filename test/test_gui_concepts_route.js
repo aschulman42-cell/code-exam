@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
 
@@ -28,7 +28,15 @@ const indexPath = path.join(work, '.concepts_route_ndx');
 let server = null, port = 0, log = '';
 const url = (extra = '') => `http://127.0.0.1:${port}/api/concepts?index=${encodeURIComponent(path.basename(indexPath))}${extra}`;
 const get = async (extra) => { const r = await fetch(url(extra)); return { status: r.status, body: await r.json() }; };
-const cli = (args) => spawnSync(process.execPath, [CLI, '--index-path', indexPath, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+// The CLI, without blocking this process: a blocking run of several seconds (the full suite's
+// load) outlasts the server's keep-alive, and the next fetch on the idle connection is reset
+// (ECONNRESET, 2026-12-23). Awaited at every call.
+const cli = (args) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [CLI, '--index-path', indexPath, ...args], { cwd: ROOT });
+  let stdout = '', stderr = '';
+  p.stdout.on('data', (d) => { stdout += d; }); p.stderr.on('data', (d) => { stderr += d; });
+  p.on('close', (status) => resolve({ status, stdout, stderr }));
+});
 /** The rows of the command's listing: [{ n, word, count }]. */
 const rowsOf = (stdout) => stdout.split(/\r?\n/).map((l) => /^\s{1,4}(\d+)\. (\S+?):?(?: .*?)?(?: {2}\(([\d,]+)\))?$/.exec(l)).filter(Boolean).map((m) => ({ n: Number(m[1]), word: m[2], count: m[3] == null ? null : Number(m[3].replace(/,/g, '')) }));
 
@@ -82,7 +90,7 @@ describe('/api/concepts', () => {
   it('before a mechanisms index is built: the command\'s concepts in its order, no counts, and the one not-built line', async () => {
     const { status, body } = await get('&max=1000');
     assert.equal(status, 200, log.slice(0, 1000));
-    const want = rowsOf(cli(['--concepts', '--all-results']).stdout);
+    const want = rowsOf((await cli(['--concepts', '--all-results'])).stdout);
     assert.ok(want.length >= 5, 'the fixture has concepts');
     assert.deepEqual(body.rows.map((r) => r.concept), want.map((r) => r.word));
     assert.equal(body.total, want.length);
@@ -93,10 +101,10 @@ describe('/api/concepts', () => {
   });
 
   it('after the build: every row has the command\'s count, and under it the mechanisms that count is of', async () => {
-    const b = cli(['--build-mechanisms']);
+    const b = (await cli(['--build-mechanisms']));
     assert.equal(b.status, 0, b.stdout + b.stderr);
     const { body } = await get('&max=1000');
-    const want = rowsOf(cli(['--concepts', '--all-results']).stdout);
+    const want = rowsOf((await cli(['--concepts', '--all-results'])).stdout);
     assert.deepEqual(body.rows.map((r) => [r.rank, r.concept, r.named]), want.map((r) => [r.n, r.word, r.count]));
     assert.equal(body.mechanisms, 'ok');
     const z = body.rows.find((r) => r.concept === 'zorble');

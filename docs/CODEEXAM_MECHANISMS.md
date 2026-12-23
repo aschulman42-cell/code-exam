@@ -226,6 +226,11 @@ optional value follows its flag directly: `--toc frame.c -v`, not `--toc -v fram
 
 ## Descriptions, optional
 
+The build runs no model and writes no sentences: after `--build-mechanisms` alone, a row of
+`--toc`, `--mechanisms` or the GUI's Mechanisms list is a label over a fragment of the code's own
+comments or a `calls:` line. Readable sentences are this second step, and it needs a model. Before
+the file is built, the listings say both steps (since 2026-12-23).
+
 `--describe` asks a model for one plain sentence per record, from a pack of the record's
 label, kind, files, purpose, calls, member names and the first lines of up to three members,
 and stores it in `mechanisms.json` with the engine that wrote it. A cloud model

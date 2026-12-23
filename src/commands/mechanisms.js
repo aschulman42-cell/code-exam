@@ -10,7 +10,7 @@
 // listing reads the file through the same loader the GUI route and the MCP
 // list_mechanisms tool use, so the three surfaces cannot disagree.
 
-import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, foldRecords, formatMechanismsList, formatMechanismsToc, notBuiltLine, candidateCount, estimateBuildMinutes, carryDescriptions, orderEntries, withoutTestEntries, listingNote, onlyTestsNotice, LISTING_ORDERS, DEFAULT_LISTING_ORDER, SIMILARITY_ORDER, TEXT_LISTING_ORDERS } from '../core/mechanisms-index.js';
+import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, foldRecords, formatMechanismsList, formatMechanismsToc, describeStepLine, notBuiltLine, candidateCount, estimateBuildMinutes, carryDescriptions, orderEntries, withoutTestEntries, listingNote, onlyTestsNotice, LISTING_ORDERS, DEFAULT_LISTING_ORDER, SIMILARITY_ORDER, TEXT_LISTING_ORDERS } from '../core/mechanisms-index.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { similarityOrderFor, noSimilarityOrder } from '../core/carve.js';
@@ -147,7 +147,7 @@ export function describeFilter(args) {
 function listedEntries(index, args, flag, exe) {
   let data;
   try { data = loadMechanismsIndex(index); } catch (e) { console.error(`--${flag}: ${e.message}`); process.exitCode = 1; return null; }
-  if (!data) { console.log(notBuiltLine(index, { exe, indexPath: args.index_path })); return null; }
+  if (!data) { console.log(notBuiltLine(index, { exe, indexPath: args.index_path })); console.log(describeStepLine(index, { exe, indexPath: args.index_path })); return null; }
   const own = args[flag];
   const filter = typeof own === 'string' && own ? own : (args.filter || null);
   // mechanisms-listing-order-and-test-rows: test rows are left out unless

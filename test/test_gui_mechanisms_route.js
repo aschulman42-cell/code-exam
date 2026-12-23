@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
 
@@ -24,6 +24,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-mechanisms-route-'));
 const src = path.join(work, 'src');
 const indexPath = path.join(work, '.mech_route_ndx');
+// The CLI, without blocking this process: a blocking run of several seconds (the full suite's
+// load) outlasts the server's keep-alive, and the next fetch on the idle connection is reset.
+const runCli = (args) => new Promise((resolve) => {
+  const p = spawn(process.execPath, ['src/index.js', '--index-path', indexPath, ...args], { cwd: ROOT });
+  let stdout = '', stderr = '';
+  p.stdout.on('data', (d) => { stdout += d; }); p.stderr.on('data', (d) => { stderr += d; });
+  p.on('close', (status) => resolve({ status, stdout, stderr }));
+});
 const q = (extra = '') => `http://127.0.0.1:${port}/api/list-mechanisms?index=${encodeURIComponent(path.basename(indexPath))}${extra}`;
 let server = null;
 let port = 0;
@@ -139,6 +147,9 @@ describe('/api/list-mechanisms', () => {
     assert.equal(body.total, 0);
     assert.deepEqual(body.records, []);
     assert.match(body.message, /^not built: run .*--index-path .* --build-mechanisms \(about \d+ minutes? on an index this size\)$/, body.message);
+    // part B of gui-mechanisms-and-function-texts-say-what-they-are: what the build does not do
+    assert.match(body.next_step, /^That groups the functions; .*needs a model: ce --index-path .* --describe --llm claude \(or --llm gemini, or --model <file> for a local model; in the GUI, the Describe button\)\. Without it /, body.next_step);
+    assert.equal(body.toc, undefined);
   });
 
   // gui-mechanisms-describe-button, Andrew's feedback: the Build button's
@@ -170,10 +181,20 @@ describe('/api/list-mechanisms', () => {
     assert.equal(body.built, true, JSON.stringify(body).slice(0, 300));
     assert.ok(body.total >= 3 && body.total === body.total_all && body.records.some((r) => r.label === '[class] Ledger'), body.records.map((r) => r.label).join(' | '));
     assert.equal(body.described, null);
+    // part D: toc=1 adds the text --toc prints for the same rows; without it the answer is as before
+    assert.equal(body.toc, undefined);
+    const t = await (await fetch(`${q()}&toc=1`)).json();
+    const lines = t.toc.split('\n');
+    assert.match(lines[0], new RegExp(`^${t.total} mechanisms.*: a cover of (\\d+) of \\1 functions \\(100%\\)`), lines[0]);
+    assert.equal(lines.filter((l) => /^\s*\d+\. +m\d+ /.test(l)).length, t.total, t.toc);
+    assert.ok(lines.some((l) => l.includes('[class] Ledger')), t.toc);
+    assert.doesNotMatch(t.toc, /--describe/, 'the Describe button says it in the pane');
+    const cli = (await runCli(['--toc'])).stdout.split(/\r?\n/);
+    for (const l of lines.filter((x) => /^\s*\d+\. +m\d+ /.test(x))) assert.ok(cli.includes(l), `the CLI prints this row too: ${l}`);
   });
 
   it('after the CLI build: the records, each with counts, text, tags and members a click can open; the filter and the cap work', async () => {
-    const b = spawnSync(process.execPath, ['src/index.js', '--index-path', indexPath, '--build-mechanisms'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+    const b = await runCli(['--build-mechanisms']);
     assert.equal(b.status, 0, (b.stdout || '') + (b.stderr || ''));
     const body = await (await fetch(q())).json();
     assert.equal(body.built, true, JSON.stringify(body).slice(0, 300));
@@ -187,6 +208,7 @@ describe('/api/list-mechanisms', () => {
     assert.match(ledger.purpose, /^Holds the entries of one day\./);
     assert.equal(ledger.description, null);
     assert.equal(ledger.names_subject, null, 'no sentence, no verdict on its subject');
+    assert.equal(ledger.lead, null, 'no sentence, nothing to lead with');
     assert.deepEqual(ledger.tags, []);
     assert.equal(ledger.members_total, ledger.members.length);
     const add = ledger.members.find((m) => m.name === 'Ledger::post_entry');

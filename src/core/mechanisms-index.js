@@ -84,6 +84,19 @@ export function notBuiltLine(index, { exe = process.env.CODEEXAM_INVOKED_AS || '
 }
 
 /**
+ * What follows the build, said beside notBuiltLine where MECHANISMS are being listed
+ * (--mechanisms, --toc, the GUI's Mechanisms list, the list_mechanisms tool) and not
+ * where another command only reads the file (concepts, carve, function texts). The
+ * build writes no sentences; a reader who ran it and saw labels over fragments of
+ * comments took the list for broken (Andrew, 2026-12-23: "inscrutable-looking raw
+ * mechanisms ... fails to mention need for --llm").
+ */
+export function describeStepLine(index, { exe = process.env.CODEEXAM_INVOKED_AS || 'ce', indexPath = null } = {}) {
+  const ip = indexPath || (index && index.indexPath) || '<index>';
+  return `That groups the functions; a sentence saying what each mechanism does is a second step and needs a model: ${exe} --index-path ${quotePathIfNeeded(String(ip))} --describe --llm claude (or --llm gemini, or --model <file> for a local model; in the GUI, the Describe button). Without it a mechanism shows its label and a fragment of the code's own comments.`;
+}
+
+/**
  * Build the records: the grouper in cover mode, one record per group, with
  * the purpose text `purposeFor(label, members, group, calls)` yields (the
  * pseudo-claims harvester, passed in by the command so core does not import
@@ -513,6 +526,37 @@ export function sentenceNamesSubject(text) {
   const s = String(text || '').replace(/^[\s`"'“”‘’*_]+/, '');
   if (!s) return true;
   return !/^(this|these|together|functions|methods|helpers?)\b|^the (functions|methods|members|helpers|module|file|class|group|code|record)\b|^a (set|collection|group) of\b/i.test(s);
+}
+
+/**
+ * A file record's sentence without the long file name it opens with, for a narrow
+ * list: `Chapter14 - Intro to LSTMs - ... .py builds a from-scratch autograd engine`
+ * gives `Builds a from-scratch autograd engine`. In the GUI's left pane every row of an
+ * index of long-named files read as a list of file names until the pane was widened
+ * (Andrew, 2026-12-23); the name is on the row's second line there already. Only a file
+ * record, and only when the sentence opens with 20 characters or more of the file's
+ * name (the whole name or a leading part of it, up to a word's end); a short name
+ * (`SGD updates ...`) reads well where it is. Returns null when the rule does not apply.
+ */
+export function sentencePastFileName(description, record, { min = 20 } = {}) {
+  if (!description || !record || record.kind !== 'file') return null;
+  const squeeze = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const desc = squeeze(description);
+  const base = squeeze(String((record.files || [])[0] || '').split(/[\\/]/).pop());
+  if (!base) return null;
+  let n = 0;
+  while (n < desc.length && n < base.length && desc[n] === base[n]) n++;
+  if (n < min) return null;
+  // The name must end at a word's end in the sentence: the whole name or the part the
+  // model kept, then a space, or the whole name as a possessive (`name.py's \`expand\` ...`).
+  // A match that stops inside a word is not the name, and the sentence is left alone.
+  let rest;
+  if (n === base.length && desc.startsWith("'s ", n)) rest = desc.slice(n + 3);
+  else if (desc[n] === ' ' || desc[n - 1] === ' ') rest = desc.slice(n);
+  else return null;
+  rest = rest.trim();
+  if (!/^[a-z`]/i.test(rest)) return null;
+  return rest[0].toUpperCase() + rest.slice(1);
 }
 
 /**

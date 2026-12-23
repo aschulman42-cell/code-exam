@@ -79,7 +79,7 @@ summary), **Concepts** (the words the code seems to be about, described below), 
 middle panes. A click on a file's name under **Files** shows the whole file; a run of five or more
 blank lines in it is one greyed row, `⋮ lines 15-23 blank (9)`, which a click opens, and the line
 numbers after it are still the file's (since 2026-12-23; a Jupyter notebook is mostly such runs,
-where its outputs were). Copying or saving the pane writes the blank lines themselves. **Mechanisms** is the one list the GUI does not compute on each open: it reads the
+where its outputs were). Copying or saving the pane writes the blank lines themselves. **Mechanisms** is the GUI's table of contents, the list `--toc` prints (and `--mechanisms`, with the members): the same rows in the same order. A line at its top says so, and its **read it at full width** link puts the `--toc` text itself in the upper middle pane, every sentence whole, under the filter and order in force (the left pane cuts a row to its width; `/api/list-mechanisms` with `toc=1`). It takes two steps, as on the command line: **Build** groups the functions and runs no model, and **Describe** has a model write one sentence per row; after Build alone a row is a label over a fragment of the code's own comments. A file row whose sentence opens with a long file name (20 characters or more of it) leads with what follows the name, so that a pane at its default width shows what the file does and not a column of file names; the name is on the row's second line and the whole sentence in its tooltip and in the full-width text (since 2026-12-23). It is the one list the GUI does not compute on each open: it reads the
 records `ce --index-path <X> --build-mechanisms`, or the pane's own **Build** button, wrote beside
 the index (one per file, class, command or shared name token, every function in at least one,
 records overlapping; what a mechanism is and how its label reads: [`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md)). The list has one row per function set: records that are the same functions
@@ -112,7 +112,7 @@ in the lower middle pane, so the upper pane keeps the mechanism; a right-click o
 menu a function has elsewhere. Only one mechanism's functions are in view at a time: rows no
 longer open side by side in the left pane.
 A **Describe** button at the top of the list asks the
-Workspace engine for a one-sentence description of each listed row that has none, the same
+Workspace engine (the model chosen under **LLM Engine** in the Workspace pane; the line beside the button names it, and says so when none is available) for a one-sentence description of each listed row that has none, the same
 sentence `--describe` writes from the same pack, one call per row and the sentence written to
 every record of it: the filter box sets the scope, so a run costs the
 rows being read, not the file; a dry run first shows the count and, for a cloud engine, the
@@ -121,7 +121,7 @@ CLI command that `--force` would allow, since the GUI has no override; under `--
 the local model runs. Progress shows beside the button, the list re-fetches when the run ends,
 and once every listed row is described the button reads **Redescribe**. Until
 the file exists the list is one line saying which command builds it and roughly how long that
-takes, with a **Build** button beside it: the button runs the same build in a server worker
+takes, with a **Build** button beside it and, under it, a line saying that the sentences are a second step that needs a model (`--describe` with `--llm claude`, `--llm gemini` or `--model <file>`; here, Describe): the button runs the same build in a server worker
 thread (the Build Index pattern), so the pane keeps answering while a large index groups; the
 phase shows beside the button (loading the index, grouping, then records), the list fills in when
 it ends, and the Describe bar reports the outcome. No model is involved, so the button needs no
@@ -191,8 +191,8 @@ none it builds one in memory for up to 1,500 mechanisms, and above that it gives
 command to run once in a terminal, because building it takes minutes. If embeddings are
 rebuilt while the GUI is running, reload the index to see a new carve.
 
-**Function texts**, under Carve, is the GUI form of `--show-function-text`: for each
-function, the short text that `--semantic-search` and `--embed-distance --function-text` embed for
+**Function texts**, under Carve, is the GUI form of `--show-function-text`. It does not list descriptions, and the pane's first line and the section's tooltip say so (a sentence about what code does is a Mechanisms row's, after Describe): for each
+function, it lists the short text that `--semantic-search` and `--embed-distance --function-text` embed for
 it. The text is built from the index with no model: the function's name as words, its ranked
 identifiers, its comments, then the words of its string literals. A row is `file@function`, with the
 ids of the mechanisms holding the function beneath it (`m12 m57`), in file and line order; the badge
@@ -213,8 +213,8 @@ middle pane, the text and its length, its four pieces (name, identifiers, commen
 their lengths (the CLI's `-v`), and the mechanisms holding it; each id is a link that opens that
 Mechanisms entry in the same pane. The function's source opens in the lower middle pane, as it does
 from a Functions row (without replacing the upper pane). When the index has no mechanisms file the
-texts are still listed, with a line saying that no mechanism ids are shown and nothing is embedded
-yet. The list comes from `/api/function-texts` (`filter`, `textHas` for the text only, `textOrName` for the pane's box, `id`, `max`, `includeTests`);
+texts are still listed, under a line saying so: no row says which mechanism holds its function and nothing is embedded
+yet, and the Mechanisms list's Build button (or the command the line gives) makes the file. The list comes from `/api/function-texts` (`filter`, `textHas` for the text only, `textOrName` for the pane's box, `id`, `max`, `includeTests`);
 `id=m70` restricts it to one mechanism's functions, as the CLI's `id:m70` does, though the pane has
 no control for it. The server reads every function's source lines once per loaded index, on the
 first request, and keeps the result until the index is reloaded.

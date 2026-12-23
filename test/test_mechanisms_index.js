@@ -17,7 +17,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
-import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, DEFAULT_LISTING_ORDER, isSpread, listingGroup, headingsOver, formatMechanismsList, notBuiltLine, kindOf, estimateBuildMinutes, carryDescriptions, MECHANISMS_FORMAT, foldRecords, foldGroups, pickRepresentative, foldNote, formatMechanismsToc, recordBlock, purposeSnippet, sentenceNamesSubject, filterMatches, matchNote, orderEntries, homeDirectory, withoutTestEntries, isTestEntry, listingNote, onlyTestsNotice, LISTING_ORDERS } from '../src/core/mechanisms-index.js';
+import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, DEFAULT_LISTING_ORDER, isSpread, listingGroup, headingsOver, formatMechanismsList, notBuiltLine, kindOf, estimateBuildMinutes, carryDescriptions, MECHANISMS_FORMAT, foldRecords, foldGroups, pickRepresentative, foldNote, formatMechanismsToc, recordBlock, purposeSnippet, sentenceNamesSubject, sentencePastFileName, filterMatches, matchNote, orderEntries, homeDirectory, withoutTestEntries, isTestEntry, listingNote, onlyTestsNotice, LISTING_ORDERS } from '../src/core/mechanisms-index.js';
 import { harvestPurpose, firstSentence } from '../src/commands/pseudo-claims.js';
 import { describeMechanisms, describeProjection, describePack, cleanDescription } from '../src/commands/mechanisms.js';
 import { handleTool, TOOLS, setIndex } from '../src/mcp-server.js';
@@ -529,6 +529,21 @@ describe('the mechanisms index', () => {
       assert.match(c[2], /^1\. /, 'a single-digit count needs no padding');
     });
 
+    it('a file record whose sentence opens with its long file name gives the sentence past the name, for a narrow list; short names and other kinds are left alone', () => {
+      const file = 'book/Chapter14 - Intro to LSTMs - Part 2 - Learn to Write Like Shakespeare.py';
+      const rec = { kind: 'file', files: [file] };
+      const p = sentencePastFileName;
+      assert.equal(p('Chapter14 - Intro to LSTMs - Part 2 - Learn to Write Like Shakespeare.py builds an autograd engine.', rec), 'Builds an autograd engine.');
+      assert.equal(p('Chapter14 - Intro to LSTMs builds an autograd engine.', rec), 'Builds an autograd engine.', 'the part of the name the model kept');
+      assert.equal(p("Chapter14 - Intro to LSTMs - Part 2 - Learn to Write Like Shakespeare.py's `expand` repeats a Tensor.", rec), '`expand` repeats a Tensor.', 'the name as a possessive');
+      assert.equal(p('Chapter14 -  Intro to LSTMs   builds an engine.', rec), 'Builds an engine.', 'runs of spaces do not matter');
+      assert.equal(p('Chapter14 - Intro to LSTMs - Part 2 - Learn to Wri-ting builds.', rec), null, 'a match that stops inside a word is not the name');
+      assert.equal(p("Chapter14's `__sub__` implementations subtract two Tensors.", rec), null, 'under 20 characters of the name');
+      assert.equal(p('lib.rs is the main application file.', { kind: 'file', files: ['src/lib.rs'] }), null, 'a short name reads well where it is');
+      assert.equal(p('Chapter14 - Intro to LSTMs builds an engine.', { ...rec, kind: 'class' }), null, 'file records only');
+      assert.equal(p('', rec), null); assert.equal(p(null, rec), null); assert.equal(p('x', null), null);
+    });
+
     it('mechanisms-descriptions-name-the-subject: a sentence that opens with This, These or The functions follows its label in the TOC line and the block; one that names its subject leads as before', () => {
       for (const s of ['These functions together implement the guard policy.', 'This is the main Tauri application file.', 'These three helpers wrap the PTY.', 'The functions here parse claims.', "The file's leftovers: formatting and a date helper.", 'Together these route events to the pane.', 'A set of helpers for dates.', 'Functions that read the index.', 'Helpers for the fold.', 'Methods on the ledger.', '"These helpers" wrap the PTY.'])
         assert.equal(sentenceNamesSubject(s), false, s);
@@ -590,6 +605,13 @@ describe('the mechanisms index', () => {
       assert.match(out, /not built: run .*--index-path .*\.mech_cli_ndx.* --build-mechanisms \(about 1 minute on an index this size\)/, out);
       assert.equal(notBuiltLine(idx2, { exe: 'ce' }).startsWith('not built: run ce --index-path '), true);
       assert.match(runCLI(IDX2, ['--toc']).out, /not built: run .*--build-mechanisms \(about 1 minute/, '--toc prints the same line');
+      // gui-mechanisms-and-function-texts-say-what-they-are, part B: the build writes no
+      // sentences, and the listings say so before a reader runs it and meets labels.
+      for (const flag of ['--mechanisms', '--toc']) {
+        const o = runCLI(IDX2, [flag]).out;
+        assert.match(o, /a second step and needs a model: .* --index-path .*\.mech_cli_ndx.* --describe --llm claude \(or --llm gemini, or --model <file> for a local model; in the GUI, the Describe button\)/, o);
+        assert.match(o, /Without it a mechanism shows its label and a fragment of the code's own comments\./, o);
+      }
     });
 
     it('list_mechanisms before the build answers the same line and names the tools that work without it; the tool is registered and in the local core', () => {
@@ -598,6 +620,7 @@ describe('the mechanisms index', () => {
       const out = handleTool('list_mechanisms', {});
       assert.match(out, /^not built: run .*--build-mechanisms/, out);
       assert.match(out, /list_functions, list_classes and list_files answer without it/);
+      assert.match(out, /--build-mechanisms \(about 1 minute on an index this size\)\. That groups the functions; .* --describe --llm claude \(or --llm gemini, or --model <file> /, out);
     });
 
     it('--build-mechanisms writes the file and reports the cover; --mechanisms lists, filters, caps, and tells a filter that matched nothing from an empty index', () => {

@@ -33,7 +33,7 @@ import { parseMultisectTerms } from './commands/multisect.js';
 import { modelsUsedNegative } from './commands/metrics.js';
 import { conceptRows, conceptRowText, CONCEPTS_DEFAULT } from './commands/concepts.js';
 import { filteredEmptyNotice } from './core/filter-match.js';
-import { loadMechanismsIndex, filterRecords, foldRecords, foldNote, notBuiltLine, coverageLine, filterMatches, matchNote, orderEntries, headingsOver, withoutTestEntries, listingNote, onlyTestsNotice, LISTING_ORDERS, DEFAULT_LISTING_ORDER, SIMILARITY_ORDER, TEXT_LISTING_ORDERS, mechanismsPath } from './core/mechanisms-index.js';
+import { loadMechanismsIndex, filterRecords, foldRecords, foldNote, notBuiltLine, describeStepLine, coverageLine, filterMatches, matchNote, orderEntries, headingsOver, withoutTestEntries, listingNote, onlyTestsNotice, LISTING_ORDERS, DEFAULT_LISTING_ORDER, SIMILARITY_ORDER, TEXT_LISTING_ORDERS, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
 import { maskCredentials } from './core/credential-mask.js';
 import { segmentBlankRuns, gapText } from './core/blank-runs.js';
@@ -298,7 +298,7 @@ const TOOLS = [
   },
   {
     name: 'list_mechanisms',
-    description: 'List the mechanisms of the index: one entry per distinct function set, from the records `ce --build-mechanisms` wrote (one record per file, class, command or shared name token), with its member functions, files, a purpose read from the code\'s own doc text (or a model\'s one-sentence description), and tags (test, vendored, giant). The unit of "what is this codebase made of" between a function and a file; every function sits in at least one entry, entries overlap, and records that are the same functions under two labels (a one-class file as [class] and [file]) are one entry with the other label after "also". When the index has no mechanisms.json the reply says so with the command to run; never builds. Capped; a cap is not absence.',
+    description: 'List the mechanisms of the index: one entry per distinct function set, from the records `ce --build-mechanisms` wrote (one record per file, class, command or shared name token), with its member functions, files, a purpose read from the code\'s own doc text (or a model\'s one-sentence description), and tags (test, vendored, giant). The unit of "what is this codebase made of" between a function and a file; every function sits in at least one entry, entries overlap, and records that are the same functions under two labels (a one-class file as [class] and [file]) are one entry with the other label after "also". When the index has no mechanisms.json the reply says so with the command to run, and that the model sentences are a second step (--describe with a model); never builds. Capped; a cap is not absence.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1239,7 +1239,7 @@ function handleToolRaw(name, args) {
       // the GUI read, through the same loader; never built here.
       let data = null;
       try { data = loadMechanismsIndex(index); } catch (e) { return `mechanisms.json could not be read: ${e.message}`; }
-      if (!data) return `${notBuiltLine(index)}. The index itself is loaded: list_functions, list_classes and list_files answer without it.`;
+      if (!data) return `${notBuiltLine(index)}. ${describeStepLine(index)} The index itself is loaded: list_functions, list_classes and list_files answer without it.`;
       const max = args.max || 50;
       // mechanisms-toc-one-row-per-mechanism: entries, records with identical
       // member sets folded into one, the other label after "also".

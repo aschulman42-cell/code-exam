@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
 
@@ -26,7 +26,15 @@ const indexPath = path.join(work, '.carve_route_ndx');
 let server = null, port = 0, log = '';
 const base = (route) => `http://127.0.0.1:${port}/api/${route}?index=${encodeURIComponent(path.basename(indexPath))}`;
 const get = async (extra = '', route = 'carve') => { const r = await fetch(base(route) + extra); return { status: r.status, body: await r.json() }; };
-const cli = (args) => spawnSync(process.execPath, [CLI, '--index-path', indexPath, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+// The CLI, without blocking this process: a blocking run of several seconds (the full suite's
+// load) outlasts the server's keep-alive, and the next fetch on the idle connection is reset
+// (ECONNRESET, 2026-12-23). Awaited at every call.
+const cli = (args) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [CLI, '--index-path', indexPath, ...args], { cwd: ROOT });
+  let stdout = '', stderr = '';
+  p.stdout.on('data', (d) => { stdout += d; }); p.stderr.on('data', (d) => { stderr += d; });
+  p.on('close', (status) => resolve({ status, stdout, stderr }));
+});
 
 /** What the command printed: { headings: Map(tag -> heading line text), tagOf: Map(id -> tag), order: [id...] }. */
 function printed(stdout) {
@@ -109,9 +117,9 @@ describe('/api/carve', () => {
   });
 
   it('calls: the command\'s sections, numbers, headings and rows, row for row and in its order', async () => {
-    const b = cli(['--build-mechanisms']);
+    const b = (await cli(['--build-mechanisms']));
     assert.equal(b.status, 0, b.stdout + b.stderr);
-    const out = cli(['--carve', 'calls']);
+    const out = (await cli(['--carve', 'calls']));
     assert.equal(out.status, 0, out.stderr);
     const want = printed(out.stdout);
     assert.ok(want.order.length >= 8 && want.headings.size >= 2, out.stdout);
@@ -140,11 +148,11 @@ describe('/api/carve', () => {
     assert.ok(without.tests_left >= 1);
     assert.equal(withTests.tests_left, 0);
     assert.equal(withTests.total, without.total + without.tests_left);
-    assert.deepEqual(answered(withTests).order, printed(cli(['--carve', 'calls', '--include-tests']).stdout).order);
+    assert.deepEqual(answered(withTests).order, printed((await cli(['--carve', 'calls', '--include-tests'])).stdout).order);
   });
 
   it('resolution and seed are the command\'s: another resolution gives the command\'s listing for it, and a wrong number is refused in its words', async () => {
-    const got = answered((await get('&how=calls&resolution=6&seed=3')).body), want = printed(cli(['--carve', 'calls', '--resolution', '6', '--seed', '3']).stdout);
+    const got = answered((await get('&how=calls&resolution=6&seed=3')).body), want = printed((await cli(['--carve', 'calls', '--resolution', '6', '--seed', '3'])).stdout);
     assert.deepEqual([...got.tagOf], [...want.tagOf]);
     const bad = await get('&how=calls&resolution=-1');
     assert.equal(bad.status, 400);

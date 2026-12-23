@@ -811,6 +811,19 @@ export function mechanismListParams(filter) {
   return { filter, max: 300, include_tests: mechView.includeTests ? '1' : '', sort: mechView.sort };
 }
 
+/** The table of contents as text in the upper middle pane: the route's `toc`, which is the CLI's own --toc text for the rows listed. */
+async function showMechanismsToc() {
+  const filterBox = $('#left-filter');
+  const filter = (filterBox && filterBox.value.trim()) || '';
+  showMiddleTopLoading('Table of contents…');
+  try {
+    const d = await api.listMechanisms({ ...mechanismListParams(filter), toc: '1' });
+    $('#middle-top-title').textContent = `Table of contents${filter ? `: ${filter}` : ''}`;
+    const body = $('#middle-top-body');
+    body.innerHTML = '';
+    body.appendChild(h('pre', { className: 'mechanisms-toc', text: d.toc || d.order_message || d.message || 'No mechanisms to list.', style: 'white-space:pre-wrap;font-family:var(--font-mono);font-size:12px;line-height:1.45;padding:8px 12px;margin:0' }));
+  } catch (err) { showMiddleTopError(err.message); }
+}
 function renderMechanismViewBar(container, data) {
   const refetch = async () => {
     const filterBox = $('#left-filter');
@@ -829,6 +842,12 @@ function renderMechanismViewBar(container, data) {
   };
   const n = Number(data.tests_left || 0);
   const bar = h('div', { className: 'muted mechanism-view-bar', style: 'font-size:10px;padding:2px 8px' });
+  // parts C and D: this list is what --toc prints, and nothing said so; a row here is cut
+  // to the pane's width, so the link puts the whole listing in the middle pane.
+  bar.appendChild(h('span', { text: 'The table of contents (--toc).', title: 'This list is what the command line prints for --toc: one row per mechanism, the same rows in the same order. A row here is cut to the width of the pane.' }));
+  const tocLink = h('a', { text: 'read it at full width', title: 'Open the table of contents as text in the middle pane, every sentence whole, with the filter and order in force here', href: '#', style: 'margin-left:6px;margin-right:8px' });
+  tocLink.addEventListener('click', (e) => { e.preventDefault(); showMechanismsToc(); });
+  bar.appendChild(tocLink);
   if (mechView.includeTests) {
     bar.appendChild(h('span', { text: 'Test rows shown.' }));
     bar.appendChild(link('leave out', 'Leave out the rows that are wholly test code (the default; the CLI lists them with --include-tests)', () => { mechView.includeTests = false; }));
@@ -853,6 +872,8 @@ export function renderMechanismList(container, data) {
   container.innerHTML = '';
   if (!data || !data.built) {
     container.appendChild(renderBuildBar(container, data));
+    // part B: what Build does not do, so the labels it leaves are expected (the route's `next_step`)
+    if (data && data.next_step) container.appendChild(h('div', { className: 'muted mechanism-next-step', text: data.next_step, title: data.next_step, style: 'font-size:10px;padding:2px 10px;white-space:normal' }));
     return;
   }
   const records = data.records || [];
@@ -896,7 +917,10 @@ export function renderMechanismList(container, data) {
     // `in <file>`, `purpose "…"`), and the muted line opens with it.
     const desc = r.description || '';
     const note = r.match_note || '';
-    const headline = desc ? (r.names_subject === false ? `${r.label} — ${desc}` : desc) : r.label;
+    // A file record whose sentence opens with a long file name leads with what follows the
+    // name (the route's `lead`): at the pane's default width such rows were a column of
+    // file names. The name is on the muted line beneath, and the tooltip has the sentence whole.
+    const headline = desc ? (r.lead || (r.names_subject === false ? `${r.label} — ${desc}` : desc)) : r.label;
     // mechanisms-row-opens-in-upper-pane (Andrew, 2026-11-24): the id leads the main row,
     // described or not, and the muted line beneath no longer repeats it; a click puts the
     // mechanism in the upper middle pane, as a Vocabulary or Concepts row's click does, and
@@ -1006,9 +1030,17 @@ function renderDescribeBar(container, data) {
   const listed = data.total || records.length;
   const btn = h('button', { className: 'pane-action', text: redo ? 'Redescribe' : 'Describe', style: 'font-size:11px;padding:1px 8px' });
   const note = h('span', { className: 'muted', text: '', style: 'font-size:10px;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' });
+  // part B: the model is said beside the button, not only in its tooltip; a reader did not
+  // know Describe needs one, or where it is chosen (Andrew, 2026-12-23).
+  const undescribed = records.filter((r) => !r.description).length;
+  note.textContent = !available
+    ? (blocked ? 'Describe needs a model, and --air-gapped allows only Local: set LLM Engine to Local in the Workspace pane.' : `Describe needs a model, and ${engineName} is not available: pick another under LLM Engine in the Workspace pane.`)
+    : redo ? `Each row has a sentence written by a model. Redescribe rewrites them via ${engineName}.`
+      : `${undescribed === records.length ? 'No row has a sentence yet' : 'Some rows have no sentence yet'}: Describe has ${engineName} write one per row (the model is the one chosen under LLM Engine in the Workspace pane).`;
+  note.title = note.textContent;
   if (!available) {
     btn.disabled = true;
-    btn.title = blocked ? 'Blocked by --air-gapped: set the Workspace engine to Local' : `${engineName}: not available (no key, or no model loaded); pick an engine in the Workspace menu`;
+    btn.title = blocked ? 'Blocked by --air-gapped: set LLM Engine to Local in the Workspace pane' : `${engineName}: not available (no key, or no model loaded); pick another under LLM Engine in the Workspace pane`;
   } else {
     btn.title = redo
       ? `Every listed row is described; rewrite the ${listed} listed via ${engineName}`
@@ -1478,9 +1510,15 @@ export function renderFunctionTextsSection(container, data) {
     h('span', { className: 'muted', text: 'Text or name:', style: 'font-size:10px;white-space:nowrap', title: input.title }),
     input,
   ]));
+  // gui-mechanisms-and-function-texts-say-what-they-are, part A: the name reads as "prose
+  // about each function" (Andrew, 2026-12-23), and the texts are keyword lists. Said at the
+  // top of the pane, where the tooltip on the box was the only place it was said.
+  container.appendChild(h('div', { className: 'muted function-texts-what', text: FUNCTION_TEXTS_WHAT, title: FUNCTION_TEXTS_WHAT, style: 'font-size:10px;padding:2px 8px;white-space:normal' }));
   container.appendChild(list);
   renderFunctionTextRows(list, data, refetch);
 }
+/** What the Function texts section lists, in one line at its top; the section header's tooltip in index.html says the same. */
+export const FUNCTION_TEXTS_WHAT = 'Not descriptions: for each function, the words CodeExam gives its embedding model for search by meaning (the name as words, its top identifiers, comment and string words). Sentences saying what the code does are in the Mechanisms list, after Describe.';
 
 function renderFunctionTextRows(list, data, refetch) {
   list.innerHTML = '';

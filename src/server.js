@@ -35,7 +35,7 @@ import { makeFilterMatcher } from './core/filter-match.js';
 import { chatSessionOptions, ggufContextOptions, stripLocalArtifacts, draftCloud, getLlamaShared, isNoBinaryError, NO_BINARY_MESSAGE } from './core/llm-runner.js';
 import { extractExports } from './core/exports.js';
 import { extractImports, bomReport } from './core/imports.js';
-import { loadMechanismsIndex, saveMechanismsIndex, filterRecords, foldRecords, notBuiltLine, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
+import { loadMechanismsIndex, saveMechanismsIndex, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
 import { describeMechanisms, describeProjection } from './core/mechanisms-describe.js';
 import { buildCorpus, functionTextParts, memberResolver } from './core/function-text.js';
@@ -3338,7 +3338,8 @@ routes['/api/list-mechanisms'] = (req, res) => {
   try { data = loadMechanismsIndex(index); } catch (e) { return errorResponse(res, `mechanisms.json could not be read: ${e.message}`, 500); }
   if (!data) {
     const functions = candidateCount(index);
-    return jsonResponse(res, { built: false, message: notBuiltLine(index), functions, minutes: estimateBuildMinutes(functions), total: 0, total_all: 0, records: [] });
+    // `next_step`: what the build does not do (the sentences), said under the Build button
+    return jsonResponse(res, { built: false, message: notBuiltLine(index), next_step: describeStepLine(index), functions, minutes: estimateBuildMinutes(functions), total: 0, total_all: 0, records: [] });
   }
   // mechanisms-toc-one-row-per-mechanism: the pane lists entries, records
   // with identical member sets folded into one, each with its `aliases`
@@ -3373,8 +3374,17 @@ routes['/api/list-mechanisms'] = (req, res) => {
   if (order === 'path') for (const r of records) { const g = listingGroup(r); groupCount.set(g, (groupCount.get(g) || 0) + 1); }
   const max = safeMax(q.max, 300);
   const dn = (n) => (typeof index.getDisplayName === 'function' ? index.getDisplayName(n) : n);
+  // gui-mechanisms-and-function-texts-say-what-they-are, part D: toc=1 adds `toc`, the text
+  // `--toc` prints for these rows in this order (the CLI's formatter, so the two cannot
+  // differ), for the middle pane at full width. The left pane cuts a sentence to its
+  // width; a reader compared it with the CLI's listing and took the GUI to hold less
+  // (Andrew, 2026-12-23). The CLI's closing hint is left to the Describe button.
+  const tocLines = (q.toc === '1' || q.toc === 'true') ? formatMechanismsToc(data, records, {
+    filter: q.filter || null, max, displayName: dn, describeHint: false, headings: order === 'path', exe: 'ce',
+  }).lines : null;
   jsonResponse(res, {
     built: true,
+    toc: tocLines ? tocLines.join('\n') : undefined,
     generated: data.generated,
     coverage: data.coverage,
     described: data.described || null,
@@ -3393,6 +3403,9 @@ routes['/api/list-mechanisms'] = (req, res) => {
       // record so the pane applies it rather than carrying a copy; null
       // when there is no sentence to judge.
       names_subject: r.description ? sentenceNamesSubject(r.description) : null,
+      // a file record's sentence past the long file name it opens with, for the narrow
+      // left pane (the name is on the row's second line); null when the rule does not apply
+      lead: sentencePastFileName(r.description, r),
       // mechanisms-filter-names-its-match: what the filter matched that the
       // collapsed row does not show (a member, a file, a replaced purpose), in
       // the CLI listings' words; empty when the label or text explains it.
@@ -3474,7 +3487,9 @@ routes['/api/function-texts'] = (req, res) => {
   jsonResponse(res, {
     hasMechanisms: !!mechs,
     // no mechanisms file: the texts are listed all the same, nothing is embedded yet (the CLI's header line)
-    message: mechs ? '' : `This index has no mechanisms file, so no mechanism ids are shown and nothing is embedded yet. ${notBuiltLine(index)}`,
+    // Worded as a fact about the rows below and not as a thing to run: it read as "empty,
+    // run --build-mechanisms" over 300 listed texts (Andrew, 2026-12-23).
+    message: mechs ? '' : `The texts are listed below all the same. This index has no mechanisms file, so no row says which mechanism holds its function and nothing is embedded for search by meaning yet; the Build button in the Mechanisms list makes one (${notBuiltLine(index).replace(/^not built: run /, 'the command line: ')}).`,
     mechanism: of ? { id: of.id, label: of.label } : null,
     empty_message: emptyMessage,
     shown: shown.length,
