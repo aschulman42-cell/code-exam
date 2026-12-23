@@ -70,7 +70,7 @@ GUI use, and document it here if so.]]
 | `multisect_search` | Functions containing ALL of several terms — code implementing a multi-keyword concept. Takes `exclude_tests`: test, benchmark, mock and example files are not searched, and the last line, a Tip, says how many of the index's files that is. |
 | **Read source** | |
 | `extract` | The complete source of a function (`file@func` to disambiguate). |
-| `show_file` | The complete source of a file, or a line range. |
+| `show_file` | The complete source of a file, or a line range. A run of five or more blank lines comes back as one row, `⋮ lines 15-23 blank (9)`, with the file's line numbers kept; without `end_line` the tool returns 200 rows, counted after folding (since 2026-12-23; before, 200 file lines). A Jupyter notebook comes back as its code at the notebook file's own line numbers. |
 | `digest` | The "tell me about X" summary of a function/class/file — identity, callers, callees, distinctive strings, structure. |
 | **Cross-reference** | |
 | `callers` | Call sites of a function — who calls it, and from where (`file@func` to pick one of several same-named definitions; a module-level site reads `(file scope)`). |

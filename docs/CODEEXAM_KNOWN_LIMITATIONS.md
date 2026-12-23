@@ -240,7 +240,22 @@ independently-operable panels that redesign is built toward.
   notebook cell id (`NtWBooYfVaS5`), a short key, or the body of a certificate, which is
   wrapped at 64 characters a line; those are left to the test of the token described in the
   entry above. Runs left out are not counted in the report of withheld tokens. An index built
-  earlier rebuilds its `vocabulary.json` on first use.
+  earlier rebuilds its `vocabulary.json` on first use. A notebook indexed since 2026-12-23
+  carries no image data or cell ids at all (next entry but one); this rule still serves
+  older indexes and other files with embedded data.
+- **A Jupyter notebook is indexed as its code, with limits** (since 2026-12-23): an index built
+  earlier holds each notebook as JSON text, with no functions, until it is rebuilt. A notebook
+  the build cannot follow line by line (format 3 and older, minified) is still converted, but
+  its line numbers are then not the notebook file's; the build names each one. Every notebook
+  is parsed as Python, so one written in R, Julia or Scala is searchable but its definitions
+  are mostly not found. A notebook that defines one class again in cell after cell gives
+  several definitions of the same name in one file. A file view shows the converted text,
+  not the JSON: blank where the outputs were, with each run of five or more blank lines
+  shown as one row and a comment where a cell's outputs began; the two or three blank lines
+  of JSON scaffolding around each cell are still shown. A default build of a tree with many notebooks is
+  larger than before, and the AI/ML detectors now read notebooks as code, so their counts on
+  such a tree differ from those of an older index. See
+  [`CODEEXAM_PROGRAMMING_LANGUAGES.md`](CODEEXAM_PROGRAMMING_LANGUAGES.md#jupyter-notebooks).
 - **The vocabulary leaves out header lines by a rule that can miss, and can take a little too
   much**: since 2026-11-23 (#351 part a) the words of copyright and licence header lines are
   not counted, so a holder's name or a project handle no longer ranks as a concept. The rule

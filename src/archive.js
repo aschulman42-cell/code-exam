@@ -80,6 +80,10 @@ export const SKIP_DIRS = new Set([
   'vendor', 'venv', '.venv', 'env',
   'coverage', '.nyc_output',
   '.idea', '.vscode',
+  // Jupyter's autosave copies of each notebook. The SHA1 check would stop them being
+  // indexed twice, but it keeps whichever copy comes first, and this folder sorts first:
+  // the index then names `X-checkpoint.ipynb` and lists the real notebook as the duplicate.
+  '.ipynb_checkpoints',
 ]);
 
 /**
@@ -964,7 +968,7 @@ const _SOURCE_LIKE_EXTENSIONS = new Set([
   // C/C++
   '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.hxx', '.c++', '.h++',
   // Python
-  '.py', '.pyw', '.pyx',
+  '.py', '.pyw', '.pyx', '.ipynb',
   // Java/Kotlin
   '.java', '.kt', '.kts',
   // JavaScript/TypeScript

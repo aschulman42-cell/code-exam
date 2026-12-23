@@ -147,6 +147,40 @@ export function prettifyLongLine(line, threshold = 300) {
   return marked.split(BRK).filter(p => p.length > 0);
 }
 
+// A run of five or more blank lines in a file view is one row. This is a copy of
+// src/core/blank-runs.js (the page cannot import from src/); test/test_blank_runs.js
+// runs the text between the two markers against the original, so keep them the same.
+// blank-runs:start
+export const BLANK_RUN_MIN = 5;
+export function segmentBlankRuns(lines, { firstLine = 1, min = BLANK_RUN_MIN, keepLine = 0 } = {}) {
+  const out = [];
+  let buf = [], bufFrom = firstLine;
+  const flush = () => { if (buf.length) out.push({ kind: 'lines', from: bufFrom, lines: buf }); buf = []; };
+  const isBlank = (l) => l === undefined || l === null || String(l).trim() === '';
+  let i = 0;
+  while (i < lines.length) {
+    if (!isBlank(lines[i])) { if (!buf.length) bufFrom = firstLine + i; buf.push(lines[i]); i++; continue; }
+    let j = i;
+    while (j < lines.length && isBlank(lines[j])) j++;
+    const from = firstLine + i, to = firstLine + j - 1;
+    if (j - i >= min && !(keepLine >= from && keepLine <= to)) {
+      flush();
+      out.push({ kind: 'gap', from, to });
+    } else {
+      if (!buf.length) bufFrom = from;
+      for (let k = i; k < j; k++) buf.push(lines[k]);
+    }
+    i = j;
+  }
+  flush();
+  return out;
+}
+export function gapText(gap) {
+  const n = gap.to - gap.from + 1;
+  return `⋮ lines ${gap.from}-${gap.to} blank (${n.toLocaleString('en-US')})`;
+}
+// blank-runs:end
+
 export function renderFileSource(data, targetLine) {
   showPane('middle-bottom');
   const container = $('#middle-bottom-body'), title = $('#middle-bottom-title');
@@ -159,21 +193,38 @@ export function renderFileSource(data, targetLine) {
   const _wrapCls = $('#opt-wrap-lines')?.checked ? ' wrap-lines' : '';
   const _breakEnabled = !!$('#opt-break-long-lines')?.checked;
   let html = `<div class="source-view${_wrapCls}">`;
-  for (let i = 0; i < lines.length; i++) {
-    const lineNum = baseLineNum + i;
-    const isTarget = targetLine && lineNum === targetLine;
-    const pieces = _breakEnabled ? prettifyLongLine(lines[i]) : [lines[i]];
-    for (let k = 0; k < pieces.length; k++) {
-      let content = escHtml(pieces[k]);
-      if (hl) content = highlightLine(content, hl.terms, hl.colors);
-      const contCls = k > 0 ? ' continuation' : '';
-      const tgtCls = (isTarget && k === 0) ? ' target-line' : '';
-      const lineAttr = k === 0 ? ` data-line="${lineNum}"` : '';
-      const lineNumDisplay = k === 0 ? String(lineNum) : '…';
-      html += `<div class="source-line${tgtCls}${contCls}"${lineAttr}><span class="line-number">${lineNumDisplay}</span><span class="line-content">${content}</span></div>`;
+  // A long run of blank lines is one row, which a click opens. A notebook indexed at
+  // its file's own line numbers is mostly blank where its outputs were (2026-12-23).
+  for (const seg of segmentBlankRuns(lines, { firstLine: baseLineNum, keepLine: targetLine || 0 })) {
+    if (seg.kind === 'gap') {
+      html += `<div class="source-line blank-run" data-from="${seg.from}" data-to="${seg.to}" title="Click to show these blank lines"><span class="line-number"></span><span class="line-content">${escHtml(gapText(seg))}</span></div>`;
+      continue;
+    }
+    for (let i = 0; i < seg.lines.length; i++) {
+      const lineNum = seg.from + i;
+      const isTarget = targetLine && lineNum === targetLine;
+      const pieces = _breakEnabled ? prettifyLongLine(seg.lines[i]) : [seg.lines[i]];
+      for (let k = 0; k < pieces.length; k++) {
+        let content = escHtml(pieces[k]);
+        if (hl) content = highlightLine(content, hl.terms, hl.colors);
+        const contCls = k > 0 ? ' continuation' : '';
+        const tgtCls = (isTarget && k === 0) ? ' target-line' : '';
+        const lineAttr = k === 0 ? ` data-line="${lineNum}"` : '';
+        const lineNumDisplay = k === 0 ? String(lineNum) : '…';
+        html += `<div class="source-line${tgtCls}${contCls}"${lineAttr}><span class="line-number">${lineNumDisplay}</span><span class="line-content">${content}</span></div>`;
+      }
     }
   }
   container.innerHTML = html + '</div>';
+  for (const row of container.querySelectorAll('.source-line.blank-run')) {
+    row.addEventListener('click', () => {
+      const from = parseInt(row.dataset.from), to = parseInt(row.dataset.to);
+      let open = '';
+      for (let n = from; n <= to; n++) open += `<div class="source-line" data-line="${n}"><span class="line-number">${n}</span><span class="line-content"></span></div>`;
+      row.insertAdjacentHTML('afterend', open);
+      row.remove();
+    });
+  }
   linkifyWhenReady(container, data.filepath);
   navUpdateButtons('middle-bottom');
 

@@ -122,6 +122,7 @@ export const EXT_TO_LANG = {
   '.c': 'c', '.h': 'cpp',  // .h -> cpp: C++ parser handles both
   '.java': 'java',
   '.py': 'python', '.pyw': 'python',
+  '.ipynb': 'python',  // a notebook is converted to its code at build (core/notebook.js)
   '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascript',
   '.coffee': 'javascript',
   '.hbs': 'javascript',
@@ -288,8 +289,8 @@ const _SUB_TOKEN_NOISE = new Set([
 export const DEFAULT_EXTENSIONS = new Set([
   // C/C++
   '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.hxx', '.c++', '.h++',
-  // Python
-  '.py', '.pyw', '.pyx',
+  // Python (.ipynb: a Jupyter notebook, converted to its code at build, core/notebook.js)
+  '.py', '.pyw', '.pyx', '.ipynb',
   // Java/Kotlin
   '.java', '.kt', '.kts',
   // JavaScript/TypeScript

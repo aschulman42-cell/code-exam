@@ -115,7 +115,7 @@ const EXT_TO_TS_LANG = {
   '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp',
   '.hxx': 'cpp', '.h++': 'cpp', '.c++': 'cpp',
   '.java': 'java',
-  '.py': 'python', '.pyw': 'python',
+  '.py': 'python', '.pyw': 'python', '.ipynb': 'python',
   '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascript',
   '.ts': 'typescript', '.tsx': 'tsx',
   '.cs': 'c_sharp',

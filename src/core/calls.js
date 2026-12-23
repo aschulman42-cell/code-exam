@@ -216,7 +216,7 @@ const _BUILTIN_METHOD_NAMES = new Set([
 // means unknown: compatible with anything.
 const _LANG_FAMILY = {
   js: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.coffee'],
-  py: ['.py', '.pyw'],
+  py: ['.py', '.pyw', '.ipynb'],
   c: ['.c', '.h', '.cc', '.cpp', '.cxx', '.hpp', '.hxx', '.h++', '.c++', '.m', '.mm', '.cu', '.cuh'],
   jvm: ['.java', '.kt', '.kts', '.scala', '.groovy'],
   cs: ['.cs'], go: ['.go'], rs: ['.rs'], php: ['.php'], rb: ['.rb'], swift: ['.swift'],

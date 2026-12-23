@@ -22,6 +22,12 @@ its name (see also [`CODEEXAM_SEARCHING.md`](CODEEXAM_SEARCHING.md)).
 - **Functions** (`--functions [pattern]`) — the indexed functions, most-significant first by
   default; `--sort alpha` orders them alphabetically and `--sort size` by length.
 - **Files** (`--files`) — the indexed files, with the same `--sort alpha` / `--sort size` control.
+  A file's text (`--show-file`, a click on the file's name in the GUI, the MCP `show_file` tool)
+  shows a run of five or more blank lines as one row, `⋮ lines 15-23 blank (9)`, with the line
+  numbers after it unchanged (since 2026-12-23). `-v` on the CLI prints every line; in the GUI
+  a click on the row opens it, and copying or saving the pane writes the blank lines
+  themselves. A Jupyter notebook is where this shows most: see
+  [`CODEEXAM_PROGRAMMING_LANGUAGES.md`](CODEEXAM_PROGRAMMING_LANGUAGES.md#jupyter-notebooks).
 - **Classes** (`--classes`, or `--classes <pattern>` for the ones whose name matches) — classes and structs with their method counts; the inheritance chain
   and known subclasses come from the class digest (see [`CODEEXAM_KEY_FEATURES.md`](CODEEXAM_KEY_FEATURES.md)).
 - **Data structures** (`--data-structs`, alias `--structs`) — structs, enums, unions, typedefs,

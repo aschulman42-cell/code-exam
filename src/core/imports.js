@@ -34,7 +34,7 @@
 import { makeFilterMatcher } from './filter-match.js';
 
 export function isPythonFile(filepath) {
-  return /\.pyi?$/i.test(filepath);
+  return /\.(?:pyi?|ipynb)$/i.test(filepath);   // .ipynb: converted to its code at build (notebook.js)
 }
 
 // Strip a trailing \r FIRST: indexes built from CRLF sources store it in the

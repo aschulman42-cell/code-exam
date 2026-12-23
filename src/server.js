@@ -4627,7 +4627,7 @@ function guessLanguage(filepath) {
   const ext = path.extname(filepath).toLowerCase();
   const map = {
     '.js': 'javascript', '.ts': 'typescript', '.jsx': 'javascript',
-    '.py': 'python', '.java': 'java', '.c': 'c', '.cpp': 'cpp',
+    '.py': 'python', '.ipynb': 'python', '.java': 'java', '.c': 'c', '.cpp': 'cpp',
     '.h': 'c', '.hpp': 'cpp', '.cs': 'csharp', '.rb': 'ruby',
     '.go': 'go', '.rs': 'rust', '.php': 'php', '.swift': 'swift',
     '.kt': 'kotlin', '.scala': 'scala', '.m': 'objectivec',

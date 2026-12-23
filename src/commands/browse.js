@@ -18,6 +18,7 @@ import path from 'path';
 import { displayName, eprint, pasteToken, quotePathIfNeeded } from '../utils.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { skippedExtensionCensus } from '../core/extension-census.js';
+import { segmentBlankRuns, gapText } from '../core/blank-runs.js';
 import { makeFilterMatcher, filteredEmptyNotice } from '../core/filter-match.js';
 import { withoutTests, optionTestsTip, printTip, functionsWithoutTests as _functionsWithoutTests } from '../core/test-paths.js';
 
@@ -754,8 +755,20 @@ export function doShowFile(index, args) {
     console.log(`# ${filepath}`);
     console.log(`# ${lines.length} lines`);
     console.log();
-    for (let i = 0; i < lines.length; i++) {
-      console.log(`${String(i + 1).padStart(5)}: ${lines[i]}`);
+    // A run of five or more blank lines is one row (core/blank-runs.js): a notebook
+    // indexed at its file's own line numbers is mostly blank where its outputs were.
+    // -v prints every line.
+    const segs = args.verbose ? [{ kind: 'lines', from: 1, lines }] : segmentBlankRuns(lines);
+    let folded = 0;
+    for (const s of segs) {
+      if (s.kind === 'gap') { folded++; console.log(`       ${gapText(s)}`); continue; }
+      for (let i = 0; i < s.lines.length; i++) {
+        console.log(`${String(s.from + i).padStart(5)}: ${s.lines[i]}`);
+      }
+    }
+    if (folded) {
+      console.log();
+      console.log(`# ${folded} ${folded === 1 ? 'run' : 'runs'} of blank lines folded; add -v to print every line.`);
     }
   } else {
     console.log(`File '${filepath}' not in literal index (may have been excluded).`);

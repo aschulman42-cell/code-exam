@@ -43,8 +43,8 @@ export const CALL_NAMES = 8;
 export const UNIT_RUN = 12;
 export const UNIT_TOP = 32;
 
-const HASH_COMMENT = /\.(py|pyw|rb|sh|bash|zsh|pl|pm|r|yaml|yml|toml|tcl|mk|cmake|ex|exs|jl|nim|ps1)$/i;
-const PY = /\.(py|pyw)$/i;
+const HASH_COMMENT = /\.(py|pyw|ipynb|rb|sh|bash|zsh|pl|pm|r|yaml|yml|toml|tcl|mk|cmake|ex|exs|jl|nim|ps1)$/i;
+const PY = /\.(py|pyw|ipynb)$/i;   // .ipynb: a notebook converted to its code at build (notebook.js)
 
 // Words a programming language supplies, which say nothing about a function.
 // IDF removes most of them on a large index; on a 150-function one it cannot.

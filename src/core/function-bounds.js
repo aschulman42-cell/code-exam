@@ -53,7 +53,7 @@ const EXT_FAMILY = {
   '.rs': 'rust',
   '.go': 'go',
   '.php': 'php',
-  '.py': 'python', '.pyw': 'python',
+  '.py': 'python', '.pyw': 'python', '.ipynb': 'python',
   '.pl': 'perl', '.pm': 'perl', '.awk': 'perl',
   '.rb': 'hash', '.coffee': 'hash',
   '.lua': 'lua',

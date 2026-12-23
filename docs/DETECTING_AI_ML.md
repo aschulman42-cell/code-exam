@@ -123,8 +123,12 @@ node-llama-cpp's own source reported none. Three changes:
   or api by family.
 - **A marker word inside quoted prose is not a site**: a help line, an error message, a
   docstring opener. A string that is one token (`"pgvector"` as a config value, a name in
-  an export list) still counts, and so does every line of a notebook, where code is
-  itself a JSON string. A `.search(` given a regex literal is a string search.
+  an export list) still counts. In an index built before 2026-12-23, so does every line of a
+  notebook, where code is itself a JSON string; a notebook indexed since then is converted to
+  its code at build and is read like any Python file, here and by the interpretability
+  detector, which used to skip notebooks as data. A `.search(` given a regex literal is a
+  string search. The counts on this page for notebooks were measured on indexes that held
+  them as JSON text.
 
 Rows before and after on twelve indexes at hand (the same index, the detector alone
 changed):

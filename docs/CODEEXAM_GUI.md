@@ -76,7 +76,10 @@ summary), **Concepts** (the words the code seems to be about, described below), 
 **Mechanisms** and **Function texts** (the last three moved here from Browse on 2026-11-24); under
 **Browse** sit the structural lists — **Functions**, **Files**, **Classes**, **Class Inheritance**,
 **Data Structures**, plus **Bundle Seams** and the extension census. Clicking a row loads it into the
-middle panes. **Mechanisms** is the one list the GUI does not compute on each open: it reads the
+middle panes. A click on a file's name under **Files** shows the whole file; a run of five or more
+blank lines in it is one greyed row, `⋮ lines 15-23 blank (9)`, which a click opens, and the line
+numbers after it are still the file's (since 2026-12-23; a Jupyter notebook is mostly such runs,
+where its outputs were). Copying or saving the pane writes the blank lines themselves. **Mechanisms** is the one list the GUI does not compute on each open: it reads the
 records `ce --index-path <X> --build-mechanisms`, or the pane's own **Build** button, wrote beside
 the index (one per file, class, command or shared name token, every function in at least one,
 records overlapping; what a mechanism is and how its label reads: [`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md)). The list has one row per function set: records that are the same functions

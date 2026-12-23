@@ -36,6 +36,7 @@ import { filteredEmptyNotice } from './core/filter-match.js';
 import { loadMechanismsIndex, filterRecords, foldRecords, foldNote, notBuiltLine, coverageLine, filterMatches, matchNote, orderEntries, headingsOver, withoutTestEntries, listingNote, onlyTestsNotice, LISTING_ORDERS, DEFAULT_LISTING_ORDER, SIMILARITY_ORDER, TEXT_LISTING_ORDERS, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
 import { maskCredentials } from './core/credential-mask.js';
+import { segmentBlankRuns, gapText } from './core/blank-runs.js';
 import { displayName, parseFuncSpec } from './utils.js';
 import { withoutTests, testsTip, indexTestFileCount, functionsWithoutTests, isTestPath } from './core/test-paths.js';
 import { doCallTree } from './commands/graph.js';
@@ -167,7 +168,7 @@ const TOOLS = [
   },
   {
     name: 'show_file',
-    description: 'Return the COMPLETE SOURCE TEXT of an indexed file (or a line range). The file IS available to you in the index — call this to read a file instead of guessing or inferring its contents.',
+    description: 'Return the COMPLETE SOURCE TEXT of an indexed file (or a line range). The file IS available to you in the index — call this to read a file instead of guessing or inferring its contents. A run of five or more blank lines is returned as one row, "⋮ lines 413-1523 blank (1,111)"; the line numbers after it are still the file\'s. A Jupyter notebook (.ipynb) is returned as its code at the notebook file\'s own line numbers: "# --- cell N (kind) ---" opens each cell, markdown cells are "# " comments, and outputs are left out.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -883,9 +884,20 @@ function handleToolRaw(name, args) {
       // #160 A4: cap an unbounded request so a big file doesn't blow the
       // caller's context — first 200 lines unless an explicit end_line is given.
       const DEFAULT_CAP = 200;
-      const end = args.end_line || Math.min(lines.length, start + DEFAULT_CAP);
-      const slice = lines.slice(start, end);
-      const numbered = slice.map((l, i) => `${start + i + 1}: ${l}`).join('\n');
+      // A run of five or more blank lines is one row (core/blank-runs.js), and the
+      // cap counts rows shown, not file lines: a notebook indexed at its file's own
+      // line numbers is mostly blank where its outputs were, and 200 file lines of
+      // one could be 190 blanks.
+      const hardEnd = Math.min(lines.length, args.end_line || lines.length);
+      const rowCap = args.end_line ? Infinity : DEFAULT_CAP;
+      const rows = [];
+      let end = start;
+      for (const s of segmentBlankRuns(lines.slice(start, hardEnd), { firstLine: start + 1 })) {
+        if (rows.length >= rowCap) break;
+        if (s.kind === 'gap') { rows.push(gapText(s)); end = s.to; continue; }
+        for (let i = 0; i < s.lines.length && rows.length < rowCap; i++) { rows.push(`${s.from + i}: ${s.lines[i]}`); end = s.from + i; }
+      }
+      const numbered = rows.join('\n');
       const more = (!args.end_line && end < lines.length)
         ? `\n... ${lines.length - end} more lines — pass end_line (or a start_line/end_line range) to see them.`
         : '';

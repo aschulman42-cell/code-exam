@@ -23,6 +23,10 @@ network log (#161); Fiddler `.saz` captures are planned as well.
   [[open question: retire the `.code_search_index` default name? it has proven confusing]].)
 - **Query several at once.** `--multi-index @indexlist` runs the command against each listed index
   in turn.
+- **Notebooks.** A Jupyter notebook (`.ipynb`) is indexed by default since 2026-12-23, as its
+  code at the notebook file's own line numbers, with outputs and embedded images left out. The
+  build prints how many notebooks kept their line numbers and names any that did not. Details:
+  [`CODEEXAM_PROGRAMMING_LANGUAGES.md`](CODEEXAM_PROGRAMMING_LANGUAGES.md#jupyter-notebooks).
 - **Extensions.** After a build, CodeExam reports any *text* extensions it found but did **not**
   index by default and tips the `--add-extensions <list>` you'd rebuild with to include them
   (#191); `--extensions` and `--exclude-extensions` set the extension set explicitly. HTML is

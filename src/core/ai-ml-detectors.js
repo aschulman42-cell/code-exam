@@ -23,6 +23,7 @@
 
 import { makeFilterMatcher } from './filter-match.js';
 import { isTestPath } from './test-paths.js';
+import { isNotebookFile, isConvertedNotebookLines } from './notebook.js';
 
 // ---------------------------------------------------------------------------
 // AI/ML model-base classification (#84) — SINGLE source for listModels() and
@@ -1917,7 +1918,9 @@ class _AIMLMethods {
     // One cheap test for "any marker at all on this line", so the per-marker scan runs on few lines.
     const reAnyMarker = new RegExp(tierA.map((d) => d.re.source).join('|'));
     // First match of a marker that is code, not quoted prose (endpoint and model-id markers are strings by nature).
-    // In a notebook every code line is itself a JSON string, so the prose test does not apply there.
+    // In a notebook indexed as raw JSON (any index built before 2026-12-23) every code line is
+    // itself a JSON string, so the prose test does not apply there. A notebook converted to its
+    // code at build (notebook.js) is ordinary source and gets the test like any .py file.
     let proseApplies = true;
     const codeMatch = (d, line) => {
       if (d.str || !proseApplies) return d.re.exec(line);
@@ -1944,7 +1947,7 @@ class _AIMLMethods {
     const out = [];
     for (const [filepath, lines] of this._scanLines()) {
       if (reDocFile.test(filepath)) continue;
-      proseApplies = !/\.ipynb$/i.test(filepath);
+      proseApplies = !isNotebookFile(filepath) || isConvertedNotebookLines(lines);
       const hasST = lines.some(l => /\b(?:import|from)\s+sentence_transformers\b/.test(l));
       const hasChromadb = lines.some(l => /\bchromadb\b/i.test(l) || (/\b(?:import|from)\b/.test(l) && /\bChroma\b/.test(l)));
       const embFound = lines.some(l => l && ((reAnyMarker.test(l) && embDefs.some(d => codeMatch(d, l))) || reEmbModel.test(l)));
@@ -2708,7 +2711,9 @@ class _AIMLMethods {
 
     const out = [];
     for (const [filepath, lines] of this._scanLines()) {
-      if (reSkipFile.test(filepath)) continue;
+      // A notebook converted to its code at build is source, not data; one indexed as raw JSON
+      // (an older index) stays skipped, as before.
+      if (reSkipFile.test(filepath) && !(isNotebookFile(filepath) && isConvertedNotebookLines(lines))) continue;
       // Pass 1: anchor imports (Tier A) + which XAI libs this file imports,
       // plus the separate torch-imported flag for instrumentation gating.
       const fileLibs = new Set();

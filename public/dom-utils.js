@@ -283,6 +283,17 @@ function sourceText(bodyEl, lineNumbers) {
     // \r (an \r-only strip missed it, leaving a blank line between every line
     // in the saved file). A `.line-content` is always ONE display line, so
     // stripping all \r/\n from it is safe.
+    // A folded run of blank lines (source-viewer.js, 2026-12-23) is display only:
+    // what is copied or saved has the blank lines themselves, so its line count and
+    // every line number after the run are still the file's.
+    if (ln.classList.contains('blank-run')) {
+      const from = parseInt(ln.dataset.from), to = parseInt(ln.dataset.to);
+      for (let n = from; n <= to; n++) {
+        if (out) out += '\n';
+        if (lineNumbers) out += n + '\t';
+      }
+      continue;
+    }
     const code = (ln.querySelector('.line-content')?.textContent ?? '').replace(/[\r\n]+/g, '');
     if (ln.classList.contains('continuation')) {
       out += code;                                  // same logical line — no break

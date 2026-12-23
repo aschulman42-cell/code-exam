@@ -328,7 +328,9 @@ The figures are in the comment of 2026-11-23 on
   or in unusual wording.
 - Embedded image data (since 2026-11-24): on one index of notebooks its pieces had been
   142 of 299 concepts. Measured on 192 indexes, the rule changed that one and lost no real
-  name. It does not reach a payload shorter than 200 characters.
+  name. It does not reach a payload shorter than 200 characters. A notebook indexed since
+  2026-12-23 is converted to its code at build and carries no image data or cell ids; the
+  rule still serves older indexes.
 
 **What a reader has instead of a filter.** The number at the end of each `--concepts` row.
 A concept with `(0)` is in the code's text and in no function's name. It may be a real

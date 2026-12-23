@@ -38,6 +38,7 @@ import {
   mergeRegexOnlyEntries, labelParser, findBraceEnd,
 } from './function-bounds.js';
 import { extractPythonImports } from './imports.js';
+import { convertNotebook, isNotebookFile, notebookReportLines } from './notebook.js';
 import {
   getJsBeautify, getWebcrack, isMinified, deobfuscateSimple, tryWebcrack,
   isOpaqueName, camelToScreamingSnake, extractReadableIdents, inferAllNames,
@@ -2970,7 +2971,7 @@ export class CodeSearchIndex {
     ];
 
     switch (ext) {
-      case '.py': case '.pyw':
+      case '.py': case '.pyw': case '.ipynb':
         return pythonPatterns;
       case '.c': case '.cpp': case '.h': case '.hpp':
       case '.cc': case '.cxx': case '.c++': case '.h++': case '.hxx':
@@ -3463,7 +3464,7 @@ export class CodeSearchIndex {
    * @returns {object} stats
    */
   async buildIndex(codePath, { chunkSize = 50, showProgress = true, skipSemantic = true, demanglerPath = null, useTreeSitter = true, renameMinLines = 0, splitBundle = false } = {}) {
-    const stats = { files_indexed: 0, total_lines: 0, chunks_created: 0, errors: [], prettified: 0, skippedExtensions: {} };
+    const stats = { files_indexed: 0, total_lines: 0, chunks_created: 0, errors: [], prettified: 0, skippedExtensions: {}, notebooks: { inplace: 0, compact: [], raw: [] } };
     const codePathStr = codePath.trim();
 
     let files = [];
@@ -3681,6 +3682,15 @@ export class CodeSearchIndex {
       return true;
     };
 
+    // A Jupyter notebook is indexed as its code, at the raw file's line numbers
+    // (core/notebook.js). Counted only for a file that was added, so a duplicate
+    // the SHA1 check skips is not reported twice.
+    const noteNotebook = (relPath, r) => {
+      if (!r) return;
+      if (r.mode === 'inplace') stats.notebooks.inplace++;
+      else (r.mode === 'compact' ? stats.notebooks.compact : stats.notebooks.raw).push({ file: relPath, why: r.why });
+    };
+
     // Deobfuscate/prettify minified JS/TS so functions are parseable.
     // Shared by Phase 1 (disk files) and Phase 2 (archive/HAR entries) —
     // archive entries used to bypass this entirely, which barely showed on
@@ -3736,9 +3746,11 @@ export class CodeSearchIndex {
         }
         relPath = relPath.replace(/\\/g, '/');
 
+        const nbConv = isNotebookFile(relPath) ? convertNotebook(relPath, content) : null;
+        if (nbConv) content = nbConv.text;
         content = await prettifySource(relPath, content);
 
-        _addFileToIndex(relPath, content, rawBytes);
+        if (_addFileToIndex(relPath, content, rawBytes)) noteNotebook(relPath, nbConv);
       } catch (e) {
         stats.errors.push(`${filePath}: ${e.message}`);
       }
@@ -3769,8 +3781,9 @@ export class CodeSearchIndex {
 
         for (const entry of entries) {
           try {
-            const content = await prettifySource(entry.virtualPath, entry.content);
-            _addFileToIndex(entry.virtualPath, content, null);
+            const nbConv = isNotebookFile(entry.virtualPath) ? convertNotebook(entry.virtualPath, entry.content) : null;
+            const content = await prettifySource(entry.virtualPath, nbConv ? nbConv.text : entry.content);
+            if (_addFileToIndex(entry.virtualPath, content, null)) noteNotebook(entry.virtualPath, nbConv);
           } catch (e) {
             stats.errors.push(`${entry.virtualPath}: ${e.message}`);
           }
@@ -4027,6 +4040,7 @@ export class CodeSearchIndex {
       console.log(`Indexing complete: ${stats.files_indexed} files${dedupNote}${archiveNote}${binNote}${prettyNote}, ` +
                   `${stats.total_lines} lines, ${stats.chunks_created} chunks`);
       for (const line of minifiedLeftLines(stats.minifiedLeft)) console.log(line);
+      for (const line of notebookReportLines(stats.notebooks)) console.log(line);
     }
 
     return stats;
@@ -5116,7 +5130,7 @@ export class CodeSearchIndex {
       }
       return { named, module, aliases };
     }
-    if (ext === '.py' || ext === '.pyw') {
+    if (ext === '.py' || ext === '.pyw' || ext === '.ipynb') {
       if (!this._pyImportRowsCache) this._pyImportRowsCache = new Map();
       let rows = this._pyImportRowsCache.get(callerFilepath);
       if (!rows) {

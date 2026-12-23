@@ -44,6 +44,10 @@ dependency features' own page is [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_M
 - **The generic fallback.** A file whose extension is indexed but has no pattern table of its own
   (R, Groovy, shell, Cython, resource and config files) is scanned with the C and Python patterns
   together. They find little in those files and occasionally invent a definition.
+- **Jupyter notebooks (since 2026-12-23).** A `.ipynb` file is indexed by default and as its
+  code, not as the JSON it is stored in: code cells as Python, markdown cells as comments,
+  outputs and embedded images left out, and every line at the line number it has in the
+  notebook file. See [Jupyter notebooks](#jupyter-notebooks).
 - **Text.** Markdown, plain text, reStructuredText and YAML are indexed for search and never
   parsed; YAML, JSON, Terraform and Bicep are what the infrastructure detectors read.
 - **Quasi-source.** Minified bundles, native binaries (PE, ELF, Mach-O, Java `.class`, WASM,
@@ -82,7 +86,7 @@ as `class` entries). Issue numbers are the open issues that name the language.
 | Swift | `.swift` | grammar (since 2026-11-13) | struct, class, enum, actor and protocol as types with their kind; `func`, `init`, `deinit`, `subscript`; computed properties as functions (`ContentView::body`); extension members under the extended type; the regex table's extras merged in | **not read**; `Package.swift` and `Podfile` admitted by name but not parsed; run-time loads read | enum/struct/protocol · own family · no | endpoint URLs | SwiftUI Tutorials (86 files: 263 fn of which 164 computed properties, 169 types); OpenClaw's apps (463 files: 4,169 fn of which 656 computed properties, 1,306 types; grammar recovery in 35 files) | — |
 | JavaScript | `.js`, `.mjs`, `.cjs`, `.jsx` (`.coffee`, `.hbs` go to the regex tier) | grammar | functions, arrows, generators, methods, class fields, classes; member-assignment definitions (#283) from the regex side, merged in | `import`, `require`, dynamic `import()`; `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`; `<script>` tags in HTML | none · JS family · no | idiom tier (SDK clients, LangChain, endpoints) | CodeExam itself (215 `.js` + 24 `.mjs`: 3,314 fn); DevOps samples (1,625 `.js`: 13,448 fn); minified bundles, see [`QUASI_SOURCE.md`](QUASI_SOURCE.md) | #283, #352 |
 | TypeScript | `.ts`, `.tsx` (own grammar) | grammar | as JavaScript, plus interfaces and type aliases as types | as JavaScript | interface/enum/type · JS family · no | idiom tier | OpenClaw (3,442 `.ts`: 12,005 fn); llama.cpp's web UI (283 `.ts`) | #352 |
-| Python | `.py`, `.pyw` (`.pyx` generic) | grammar | `def`, `async def`, `class`, decorated definitions; indentation ends in the regex tier | `import`, `from … import`; `requirements*.txt`, `constraints.txt`, `pyproject.toml`; `poetry.lock`, `Pipfile.lock`; cross-index resolution (`--imports-from`) | none · Python family · **yes**: `__all__`, `@keras_export`, `__init__` re-exports (#153) | idiom tier: models, layers, training, inference, pipelines, LLM calls, agents | Spark (1,453 `.py`: 23,277 fn); the AI/ML framework trees on [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md) (PyTorch, Transformers, Keras, scikit-learn, LangChain, …) | #234 |
+| Python | `.py`, `.pyw` (`.pyx` generic); `.ipynb` notebooks, converted to their code at build (since 2026-12-23, [below](#jupyter-notebooks)) | grammar | `def`, `async def`, `class`, decorated definitions; indentation ends in the regex tier | `import`, `from … import`; `requirements*.txt`, `constraints.txt`, `pyproject.toml`; `poetry.lock`, `Pipfile.lock`; cross-index resolution (`--imports-from`) | none · Python family · **yes**: `__all__`, `@keras_export`, `__init__` re-exports (#153) | idiom tier: models, layers, training, inference, pipelines, LLM calls, agents | Spark (1,453 `.py`: 23,277 fn); the AI/ML framework trees on [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md) (PyTorch, Transformers, Keras, scikit-learn, LangChain, …) | #234 |
 | C# | `.cs` | grammar | namespaces, classes, structs, records, interfaces, enums, methods, constructors, properties | `using`; `*.csproj`, `packages.config`, WinRT projections | enum/interface/record/struct · own family · no | endpoint URLs | ASP.NET samples in the DevOps index (192 `.cs`: 945 fn, 421 types); zlib's `contrib` (8 `.cs`: 162 fn) | — |
 | Go | `.go` | grammar | functions, methods, `type … struct` | `import`; `go.mod`, `go.sum`, module-path classification | struct/interface · own family · no | endpoint URLs (grounded markers: #108) | Go for DevOps book code (164 `.go`: 2,838 fn, 347 types); OpenAI Go SDK (256 `.go`: 14,379 fn); Anthropic Go SDK (87 `.go`: 725 fn) | #108 |
 | Rust | `.rs` | grammar | `fn`, `impl`, `struct`, `trait`, `enum`, `mod` | `use`, `extern crate`, `mod`; `Cargo.toml`, `Cargo.lock`, std/crate classification | struct/enum/union/trait · own family · no | endpoint URLs (grounded markers: #108) | Codex (2,013 `.rs`: 35,311 fn, 7,049 types); Bram's core (3 `.rs`: 437 fn) | #270, #108 |
@@ -273,6 +277,56 @@ import to the library that provides it is Python-only. The data-structure detect
 patterns. Examined on Spark's Python half (1,453 `.py` files: 23,277 functions) and on the
 framework and model trees listed on [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md). Open: #234 (the
 digest shows no Python imports).
+
+### Jupyter notebooks
+
+Indexed by default since 2026-12-23, and as code. A notebook (`.ipynb`) is a JSON file whose
+code sits in quoted strings, one source line to a line of the file, beside the cells' outputs,
+embedded images and metadata. Until that date a notebook was outside the default set, and one
+admitted with `--add-extensions .ipynb` was indexed as that JSON text: searchable, but with no
+functions, because no parser sees a `def` inside a quoted string. The build now converts each
+notebook as it reads it (`src/core/notebook.js`), from a folder or from inside an archive:
+
+- **Line numbers are the notebook file's.** The converted text has exactly as many lines as the
+  file, and each line comes from the same line of the file. `Chapter3.ipynb:34` in CodeExam is
+  line 34 of `Chapter3.ipynb` in any text editor. Jupyter itself shows cells, not line numbers,
+  so the marker below gives the cell.
+- **A code cell's lines are the code.** A markdown or raw cell's lines are `# ` comments.
+- **Each cell opens with a marker comment**, `# --- cell 3 (code) ---`, on the line where the
+  file has that cell's `"cell_type"`. Cells are counted from 1 in file order; this is not the
+  `In [n]` execution count.
+- **Everything else is a blank line**: outputs, embedded images, metadata. On the 15 notebooks
+  named below that is 62% of the lines, the longest run 1,112. The line where a cell's outputs
+  start says so, `# (cell 3 output: 1,112 lines of the notebook file, not indexed)`, and a
+  file view (`--show-file`, the GUI, the MCP `show_file` tool) shows a run of five or more
+  blank lines as one row, `⋮ lines 15-23 blank (9)`, with the numbering after it unchanged.
+- **Magics are commented out, not removed.** A line magic or shell line (`%matplotlib inline`,
+  `!pip install x`) becomes a comment. A cell that starts with a cell magic (`%%bash`,
+  `%%javascript`) is commented out whole, since its body is not Python. The test is the start
+  of the line, so such a line inside a multi-line string is commented too.
+- **Checked, with a fallback the build names.** What was taken line by line must equal what the
+  notebook's JSON says, cell for cell. Where it does not (notebook format 3 and older, a
+  minified notebook, an unusual layout) the notebook is converted from the JSON with the cells
+  one after another, and its line numbers are then **not** the file's. The build says how many
+  notebooks kept their line numbers and lists each one that did not, with the reason. A file
+  that is not valid JSON is indexed as text and listed too.
+- **Parsed as Python, whatever the kernel.** A notebook in R, Julia or Scala is converted the
+  same way and is searchable, but its definitions go to the Python grammar, which finds few of
+  them and may misread some.
+- **Jupyter's autosave copies are skipped**: the `.ipynb_checkpoints` folder is left out, like
+  `node_modules` and `__pycache__`, so the index names the notebook and not its
+  `-checkpoint` copy.
+
+What this does not do: a notebook that defines the same class again in cell after cell, as a
+tutorial does while building it up, yields several definitions of one name in one file, told
+apart by the `@line` suffix. An index built before 2026-12-23 keeps its notebooks as JSON text
+until it is rebuilt.
+
+Examined on the code for the book "Grokking Deep Learning" (15 notebooks, format 4.2, built
+from the publisher's zip with no extension options): 374 functions in 13 notebooks, the same
+count per chapter as an index of the same cells exported to `.py` by hand, and every one of the
+374 starting on its `def` or `class` line of the notebook file. Not examined: a notebook in a
+language other than Python, and a real notebook of format 3.
 
 ### JavaScript and TypeScript
 

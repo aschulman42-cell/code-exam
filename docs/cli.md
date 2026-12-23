@@ -50,6 +50,7 @@ This file is the canonical reference for every CodeExam command-line flag.
 #### `--build-index <path>`
 
 - **Does**: Builds a CodeExam index from a directory, a single file, a glob pattern, or `@filelist.txt` (one path per line).
+- **Jupyter notebooks** (since 2026-12-23): `.ipynb` is in the default set, and a notebook is indexed as its code, not as JSON: code cells as Python, markdown cells as `# ` comments, a `# --- cell N (kind) ---` comment at each cell, outputs and images left out, every line at its line number in the notebook file. The build ends with `Notebooks: N of M converted to code at the file's own line numbers` and lists any notebook whose line numbers are not the file's (format 3 and older, minified), with the reason. `.ipynb_checkpoints` folders are skipped. See [`CODEEXAM_PROGRAMMING_LANGUAGES.md`](CODEEXAM_PROGRAMMING_LANGUAGES.md#jupyter-notebooks).
 - **Good for**: First-time indexing of a codebase. The entry point for nearly every workflow — every subsequent flag operates against the index produced here.
 - **Couples with**: `--index-path`, `--extensions`, `--exclude-extensions`, `--demangler`, `--regex-parser`, `--rename-min-lines`, `--no-rename`.
 - **Naming**: verb-noun form (`--build-index`) keeps the namespace open for sibling actions on indexes (`--rebuild-functions`, `--build-rename-map`, `--indexes`). Without the verb, ambiguity grows fast.
@@ -267,9 +268,9 @@ This file is the canonical reference for every CodeExam command-line flag.
 
 #### `--show-file <pattern>`
 
-- **Does**: Display entire file contents (matching the pattern).
+- **Does**: Display entire file contents (matching the pattern). A run of five or more blank lines is printed as one row, `⋮ lines 15-23 blank (9)`, and the line numbers after it are still the file's (since 2026-12-23); a last line says how many runs were folded. `-v` prints every line. A Jupyter notebook is the usual case: it is indexed at the notebook file's own line numbers, so it is blank where its outputs were, and each such stretch opens with `# (cell N output: M lines of the notebook file, not indexed)`.
 - **Good for**: Reading a file's full source from the index without separate filesystem access — useful for piping to other tools or capturing a snapshot.
-- **Couples with**: `--full-path`, rename overlays (`--no-rename`).
+- **Couples with**: `--full-path`, rename overlays (`--no-rename`), `-v` (every line, no folding).
 - **Naming**: `--show-file` (singular) vs. `--files` (plural) — semantic distinction maintained (one file's content vs. many files' names).
 - **Verified against**: `src/argparse.js:225`
 

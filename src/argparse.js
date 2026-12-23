@@ -1276,6 +1276,9 @@ INDEX MANAGEMENT:
                              archive (.zip/.tar/.gz), or .har network capture
                              (DevTools "Save all as HAR" — indexes the JS/CSS/
                              HTML the page actually loaded; no network access)
+                             A Jupyter notebook (.ipynb) is indexed as its
+                             code, at the notebook file's own line numbers:
+                             markdown cells as comments, outputs left out.
   --split-bundle             With --build-index: detect esbuild-style bundle
                              seams in large JS files (>=10K lines) and split
                              each detected bundled file into N virtual files
@@ -1551,7 +1554,9 @@ BROWSE:
   --stats                    Show index statistics
   --files [pattern]          List indexed files (optional filter)
                              (deprecated alias: --list-files)
-  --show-file <pattern>      Display entire file contents
+  --show-file <pattern>      Display entire file contents. A run of five or
+                             more blank lines prints as one row; -v prints
+                             every line.
   --functions [pattern]      List functions (optional filter). Use --sort
                              alpha|size to change ordering.
                              (deprecated alias: --list-functions)
