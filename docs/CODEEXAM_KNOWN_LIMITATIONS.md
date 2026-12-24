@@ -270,8 +270,8 @@ independently-operable panels that redesign is built toward.
   comments such as `distinctive`, language built-ins, the key-files roll-up) is not done, and
   the index's own name still ranks (`exam`, from `CodeExam`).
 - **Some functions cannot be returned by `--semantic-search`** — a search compares your text
-  with one short text per function, and for some functions no text is embedded: always, a
-  function of one to three lines; and, on an index whose mechanisms file was built before
+  with one short text per function, and for some functions no text is embedded: on an index whose mechanisms file was built before 2026-12-23, a
+  function of one to three lines (since then it is in its file's mechanism, with a text; run `--build-mechanisms` again); and, on an index whose mechanisms file was built before
   2026-11-23, a function with a generic name (`main`, `init`, `get`, `run`, a class
   constructor), which the grouper then left out of every mechanism (running
   `--build-mechanisms` again puts those of four lines or more in their file's mechanism, and

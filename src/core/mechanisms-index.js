@@ -97,6 +97,15 @@ export function describeStepLine(index, { exe = process.env.CODEEXAM_INVOKED_AS 
 }
 
 /**
+ * A member's name in a record: the index's name without the `@<line>` it gives a second
+ * definition of a name in one file. The class stays (`Tensor::__init__@27` is
+ * `Tensor::__init__`): written as the bare `__init__`, a method of a class defined twice in
+ * a file matched no function, and the embedding commands made no text for it (52 functions
+ * on the Grokking Deep Learning notebooks, 2026-12-23).
+ */
+export const memberName = (m) => String((m && m.name) || '').replace(/@\d+$/, '');
+
+/**
  * Build the records: the grouper in cover mode, one record per group, with
  * the purpose text `purposeFor(label, members, group, calls)` yields (the
  * pseudo-claims harvester, passed in by the command so core does not import
@@ -115,7 +124,7 @@ export function buildMechanismsIndex(index, { indexName = '', purposeFor = null,
     // `test: true` on a member the grouper found under a test attribute or in a test file, and
     // on no other. The record's `test` tag still means every member; this says which ones in a
     // record that mixes tests with the code they test (33 of 108 records on a snapshot of Bram).
-    const members = g.members.map((m) => ({ file: m.file, name: m.name.includes('@') ? m.bare : m.name, start: m.start, end: m.end, ...(m.test ? { test: true } : {}) }));
+    const members = g.members.map((m) => ({ file: m.file, name: memberName(m), start: m.start, end: m.end, ...(m.test ? { test: true } : {}), ...(m.short || m.classDecl ? { short: true } : {}) }));   // `short`: under four lines, or a class with no methods; in the record for the count, and no part of its grouping
     const files = [...new Set(members.map((m) => m.file))];
     const calls = outboundCalls(index, g.members);
     let purpose = '';
@@ -137,7 +146,11 @@ export function buildMechanismsIndex(index, { indexName = '', purposeFor = null,
       catalogDepth: result.catalogDepth ?? null, catalogClosureMax: result.catalogClosureMax ?? null,
       vendored: (result.vendored || []).map((v) => v.root), noiseFiles: result.noiseFiles || 0, vendorFiles: result.vendorFiles || 0,
     },
-    coverage: { functions: result.funcs.length, inGroups, files: allFiles, filesRepresented },
+    // `short`: functions under the grouper's minLines, held by their file's record only;
+    // `classDecls`: class declarations not counted because their methods are; `bareClasses`:
+    // class declarations with no methods, counted in `functions` and held as `short` ones are
+    // (mechanisms-cover-short-and-repeated-definitions; absent from files built before it).
+    coverage: { functions: result.funcs.length, inGroups, files: allFiles, filesRepresented, short: result.shortFns || 0, classDecls: result.classDecls || 0, bareClasses: result.bareClasses || 0 },
     timing: { groupMs, totalMs: Date.now() - t0 },
     records,
   };
@@ -155,9 +168,16 @@ export function carryDescriptions(prev, next) {
   const key = (r) => `${r.label}\u0000${(r.members || []).map((m) => `${m.file}@${m.name}`).sort().join('\u0001')}`;
   const old = new Map();
   for (const r of prev.records) if (r.description) old.set(key(r), r.description);
+  // A record that differs from the old one only by short members (the cover keeps them
+  // since 2026-12-23; a file built before has none) is the same record to its sentence,
+  // which was written from the functions of four lines or more. Matched by label and the
+  // start lines of those, since such a rebuild also renames a repeated class's methods.
+  const core = (r) => `${r.label}\u0000${(r.members || []).filter((m) => !m.short).map((m) => `${m.file}|${m.start}`).sort().join('\u0001')}`;
+  const oldCore = new Map();
+  for (const r of prev.records) if (r.description) oldCore.set(core(r), r.description);
   let carried = 0;
   for (const r of next.records) {
-    const d = old.get(key(r));
+    const d = old.get(key(r)) || ((r.members || []).some((m) => !m.short) ? oldCore.get(core(r)) : null);
     if (d) { r.description = d; carried++; }
   }
   if (carried && prev.described) {
@@ -494,7 +514,23 @@ export function coverageLine(data) {
   const d = data && data.described;
   const total = (data && data.records || []).length;
   const desc = d ? (d.records >= total ? `, described by ${d.engine}` : `, ${nf(d.records)} of ${nf(total)} described by ${d.engine}`) : '';
-  return `a cover of ${nf(c.inGroups)} of ${nf(c.functions)} functions (${pct}%), ${nf(c.filesRepresented)} of ${nf(c.files)} files; built ${when || 'unknown'} by --build-mechanisms${desc}`;
+  return `a cover of ${nf(c.inGroups)} of ${nf(c.functions)} functions (${pct}%), ${nf(c.filesRepresented)} of ${nf(c.files)} files${coverAccounting(c)}; built ${when || 'unknown'} by --build-mechanisms${desc}`;
+}
+
+/**
+ * What the cover line's count is made of, after its files: how many of the functions are short
+ * ones that no row is named for, and how many class declarations are not in the count. A file
+ * built before mechanisms-cover-short-and-repeated-definitions (no `short` in its coverage) left
+ * short functions out and counted only the rest, under a line reading 100%; the line says so.
+ */
+export function coverAccounting(c) {
+  if (!c || c.functions == null) return '';
+  if (c.short == null) return '; functions under 4 lines are left out and not counted (built before 2026-12-23; --build-mechanisms again includes them)';
+  const parts = [];
+  const short = c.short + (c.bareClasses || 0);
+  if (short) parts.push(`${nf(short)} of the functions ${short === 1 ? 'is' : 'are'} under 4 lines or ${short === 1 ? 'a class' : 'classes'} with no methods, held by ${short === 1 ? 'its' : 'their'} file's row, with no row of ${short === 1 ? 'its' : 'their'} own`);
+  if (c.classDecls) parts.push(`${nf(c.classDecls)} class declaration${c.classDecls === 1 ? '' : 's'} counted through ${c.classDecls === 1 ? 'its' : 'their'} methods`);
+  return parts.length ? `; ${parts.join('; ')}` : '';
 }
 
 const countsOf = (r) => {

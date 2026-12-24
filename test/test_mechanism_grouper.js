@@ -335,7 +335,7 @@ describe('test-attributed candidate filter (#291 A)', () => {
     const { funcs } = enumerateFuncs(bare, {});
     assert.equal(funcs.length, 3);
   });
-  it('a function with a generic name is no candidate for drafting; the cover keeps a long one, marked, and still leaves a short one out (function-text-embedding-gaps-and-gui, part B)', () => {
+  it('a function with a generic name is no candidate for drafting; the cover keeps a long one, marked (function-text-embedding-gaps-and-gui, part B), and since mechanisms-cover-short-and-repeated-definitions a short one and a class with no methods too', () => {
     const idx = { _ensureFunctionIndex() {}, functionIndex: { 'src/tool.js': {
       main: { start: 1, end: 40, type: 'function' },          // generic name, long
       init: { start: 41, end: 42, type: 'function' },         // generic name, under four lines
@@ -344,9 +344,69 @@ describe('test-attributed candidate filter (#291 A)', () => {
     } } };
     assert.deepEqual(enumerateFuncs(idx, {}).funcs.map((f) => f.bare), ['parseArguments'], 'candidate discovery is unchanged');
     const cover = enumerateFuncs(idx, { cover: true }).funcs;
-    assert.deepEqual(cover.map((f) => f.bare), ['main', 'parseArguments']);
+    assert.deepEqual(cover.map((f) => f.bare), ['main', 'init', 'parseArguments', 'Tool']);
     assert.equal(cover[0].intrinsic, true);
-    assert.equal(cover[1].intrinsic, undefined);
+    assert.equal(cover[0].short, undefined, 'a long generic-named function is not a short one');
+    assert.equal(cover[2].intrinsic, undefined);
+    // the short one and the class with no methods: kept for the count, read by no seed
+    assert.deepEqual([cover[1].intrinsic, cover[1].short], [true, true]);
+    assert.deepEqual([cover[3].intrinsic, cover[3].classDecl, cover[3].short], [true, true, undefined]);
+    const counted = enumerateFuncs(idx, { cover: true });
+    assert.deepEqual([counted.shortFns, counted.bareClasses, counted.classDecls], [1, 1, 0]);
+    assert.deepEqual(enumerateFuncs(idx, { cover: true, coverShort: false }).funcs.map((f) => f.bare), ['main', 'parseArguments'], 'coverShort: false is the cover as it was');
+  });
+
+  // mechanisms-cover-short-and-repeated-definitions (2026-12-23). On the Grokking Deep Learning
+  // notebooks the cover read "186 of 186 functions (100%), 8 of 8 files" over an index of 316
+  // functions in 13 files: a function under four lines was in no record, and five chapters
+  // whose functions are all short (relu, tanh, softmax) had no row.
+  describe('the cover keeps functions under four lines without making rows for them', () => {
+    const fn = (start, lines, extra = {}) => ({ start, end: start + lines - 1, type: 'function', ...extra });
+    const big = {}; for (let i = 0; i < 20; i++) big[`${['load', 'save', 'parse', 'render'][i % 4]}Widget${i}`] = fn(1 + i * 10, 8);
+    const idx = { _ensureFunctionIndex() {}, functionIndex: {
+      'src/activations.py': { relu: fn(1, 2), tanh: fn(4, 2), softmax: fn(7, 3) },                       // short ones only
+      'src/net.py': { 'Net::computeLoss': fn(2, 9, { type: 'method' }), 'Net::applyGradients': fn(12, 9, { type: 'method' }), 'Net::size': fn(22, 2, { type: 'method' }), Net: { start: 1, end: 24, type: 'class' }, helper: fn(30, 2) },
+      'src/shapes.py': { 'Dot::area': fn(2, 2, { type: 'method' }), 'Dot::name': fn(5, 2, { type: 'method' }), Dot: { start: 1, end: 7, type: 'class' }, Point: { start: 10, end: 14, type: 'class' } },
+      'src/widgets.js': { ...big, tiny1: fn(400, 1), tiny2: fn(402, 2), tiny3: fn(405, 3) },
+    } };
+    const run = (opts = {}) => groupMechanisms(idx, { mode: 'cover', indexName: 't', ...opts });
+    const r = run(), old = run({ coverShort: false });
+    const byLabel = (res) => new Map(res.groups.map((g) => [g.label, g]));
+    const names = (g) => g.members.map((m) => m.name).sort();
+
+    it('every function is in a record and every file has one; the counts say what was kept', () => {
+      const held = new Set(r.groups.flatMap((g) => [...g.ids]));
+      assert.equal(held.size, r.funcs.length);
+      assert.equal(r.funcs.length, 3 + 4 + 3 + 23, 'the functions, and the one class with no methods');
+      assert.deepEqual([r.shortFns, r.bareClasses, r.classDecls], [3 + 2 + 2 + 3, 1, 2]);
+      assert.equal(new Set(r.groups.flatMap((g) => g.members.map((m) => m.file))).size, 4);
+      assert.equal(new Set(old.groups.flatMap((g) => g.members.map((m) => m.file))).size, 2, 'before: two of the four files had no record');
+    });
+
+    it('a file of short functions gets its file record, and a class of short methods gets no record of its own', () => {
+      assert.deepEqual(names(byLabel(r).get('[file] activations.py')), ['relu', 'softmax', 'tanh']);
+      assert.deepEqual(names(byLabel(r).get('[file] shapes.py')), ['Dot::area', 'Dot::name', 'Point']);
+      assert.equal(byLabel(r).has('[class] Dot'), false);
+    });
+
+    it('no record is lost or re-cut: the same labels over the same long functions, the short ones beside them', () => {
+      const long = (g) => g.members.filter((m) => !m.short && !m.classDecl).map((m) => m.id).sort();
+      for (const [label, g] of byLabel(old)) assert.deepEqual(long(byLabel(r).get(label)), g.members.map((m) => m.id).sort(), label);
+      const added = [...byLabel(r).keys()].filter((l) => !byLabel(old).has(l)).sort();
+      assert.deepEqual(added, ['[file] activations.py', '[file] shapes.py', '[file] widgets.js / other'], 'two files of short functions, and the piece the short ones of a cut file sit in');
+      // widgets.js is over the split cap by its long functions alone and is cut as it was; its short ones sit in / other
+      const pieces = [...byLabel(r).keys()].filter((l) => l.startsWith('[file] widgets.js'));
+      assert.ok(pieces.length >= 2, pieces.join(' | '));
+      const home = r.groups.filter((g) => g.members.some((m) => m.name === 'tiny1'));
+      assert.deepEqual(home.map((g) => g.label), ['[file] widgets.js / other']);
+      assert.equal(r.groups.filter((g) => (g.tags || []).includes('giant')).length, old.groups.filter((g) => (g.tags || []).includes('giant')).length, 'short functions make no record giant');
+    });
+
+    it('a one-class file still folds: the class record and the file record hold the same functions, short ones included', () => {
+      const c = byLabel(r).get('[class] Net'), f = byLabel(r).get('[file] net.py');
+      assert.deepEqual(names(c), ['Net::applyGradients', 'Net::computeLoss', 'Net::size', 'helper']);
+      assert.deepEqual(names(f), names(c));
+    });
   });
 });
 

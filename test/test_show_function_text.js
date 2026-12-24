@@ -125,6 +125,27 @@ describe('--show-function-text: the parts', () => {
     assert.equal(of.byId.get('src/gate.js@tiny'), undefined);
   });
 
+  it('a class declaration no mechanism holds is said to be one, and is not counted as code in no mechanism; a method of a class defined twice is found by its line', () => {
+    // mechanisms-cover-short-and-repeated-definitions: on the Grokking notebooks 58 of the 188
+    // functions "in no mechanism" were class declarations whose methods were all held.
+    const files = { 'src/t.py': ['class T:', '  def __init__(self):', '    self.a = 1', '    self.b = 2', '    self.c = 3', 'class T:', '  def __init__(self, x):', '    self.a = x', '    self.b = x', '    self.c = x', 'def lone(): return 0'] };
+    const c3 = buildCorpus({ 'src/t.py': { T: { start: 1, end: 5, type: 'class' }, 'T::__init__': { start: 2, end: 5, type: 'method' }, 'T@6': { start: 6, end: 10, type: 'class' }, 'T::__init__@7': { start: 7, end: 10, type: 'method' }, lone: { start: 11, end: 11 } } }, (f) => files[f]);
+    // an older mechanisms file: the second class's method under its bare name
+    const entries = [{ id: 'm3', label: '[file] t.py', members: [{ file: 'src/t.py', name: 'T::__init__', start: 2, end: 5 }, { file: 'src/t.py', name: '__init__', start: 7, end: 10 }] }];
+    const idOf = memberResolver(c3.fns);
+    assert.equal(idOf(entries[0].members[1]), 'src/t.py@T::__init__@7', 'by file and start line, and never the class declaration that starts a line above');
+    assert.equal(idOf({ file: 'src/t.py', name: 'T::__init__', start: 7 }), 'src/t.py@T::__init__@7', 'a file built since writes the class, and resolves as a second definition does');
+    const of = mechanismsOfFunctions(entries, idOf);
+    const fn = (name) => c3.fns.find((f) => f.name === name);
+    assert.deepEqual(standingOf(fn('T::__init__@7'), of), { ids: ['m3'], embedded: true });
+    assert.deepEqual(standingOf(fn('T'), of), { ids: [], embedded: false, classDecl: true });
+    assert.deepEqual(standingOf(fn('lone'), of), { ids: [], embedded: false });
+    const text = formatFunctionTexts(selectFunctionTexts(c3), { indexPath: '.x', mechs: of }).join('\n');
+    assert.match(text, /For 3 of these the two commands embed no text \(1 in no mechanism, 2 class declarations, whose methods are embedded on their own\); they are marked\./, text);
+    assert.match(text, /^src\/t\.py@T@6 {2}\(L6-10; a class declaration, not embedded: its methods are\)$/m, text);
+    assert.match(text, /^src\/t\.py@lone {2}\(L11-11; in no mechanism, not embedded\)$/m, text);
+  });
+
   it('tells a function no mechanism holds from a second definition that a mechanism holds but the embedding join misses', () => {
     // The index names a second definition of a name in one file `name@<line>`; a mechanism lists
     // both under the bare name, and the join by file@name (what the embedding commands use)
@@ -146,7 +167,12 @@ describe('--show-function-text: the parts', () => {
     assert.equal(idOf(entries[0].members[1]), 'src/twice.js@poll@4', 'the second definition is its own function');
     assert.equal(idOf({ file: 'src\\twice.js', name: 'poll' }), 'src/twice.js@poll', 'a member with no start line resolves by name, as before');
     assert.equal(idOf({ file: 'src/twice.js', name: 'poll', start: 99 }), 'src/twice.js@poll', 'a start line the index has no definition at falls back to the name');
-    assert.equal(idOf({ file: 'src/twice.js', name: 'gone', start: 4 }), 'src/twice.js@gone');
+    // mechanisms-cover-short-and-repeated-definitions: a name the index has no function for is
+    // found by its file and start line (a mechanisms file built before 2026-12-23 wrote a method
+    // of a class defined twice by its bare name); with no function at that line it stays as it is.
+    assert.equal(idOf({ file: 'src/twice.js', name: 'gone', start: 4 }), 'src/twice.js@poll@4');
+    assert.equal(idOf({ file: 'src\\twice.js', name: 'gone', start: 4 }), 'src/twice.js@poll@4');
+    assert.equal(idOf({ file: 'src/twice.js', name: 'gone', start: 99 }), 'src/twice.js@gone');
     const reached = mechanismsOfFunctions(entries, idOf);
     assert.deepEqual(standingOf(fn('poll@4'), reached), { ids: ['m7'], embedded: true });
     const after = formatFunctionTexts(selectFunctionTexts(c2), { indexPath: '.x', mechs: reached }).join('\n');

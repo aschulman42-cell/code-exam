@@ -61,6 +61,11 @@ export function mechanismsOfFunctions(entries, idOf = memberId) {
 export function standingOf(f, mechs) {
   const named = mechs.byId.get(f.id);
   if (named && named.length) return { ids: named, embedded: true };
+  // `classDecl`: a class declaration no mechanism holds as a member. Its methods are functions
+  // of their own, each held and embedded, so it is not code left out (a class with no methods
+  // is a member of its file's record and is embedded). The line lookup is not made for it: a
+  // class's first line can be its first method's.
+  if (f.isClass) return { ids: [], embedded: false, classDecl: true };
   return { ids: mechs.byLine.get(`${f.file}|${f.start}`) || [], embedded: false };
 }
 
@@ -110,17 +115,18 @@ export function formatFunctionTexts(sel, { indexPath = '', filter = null, textFi
   // listed all the same (the text is what would be embedded) and marked, so the header's
   // "what they embed" is not read as covering them.
   const stand = mechs ? rows.map((r) => standingOf(r.f, mechs)) : null;
-  const outside = stand ? stand.filter((s) => !s.embedded && !s.ids.length).length : 0;
+  const outside = stand ? stand.filter((s) => !s.embedded && !s.ids.length && !s.classDecl).length : 0;
+  const classes = stand ? stand.filter((s) => s.classDecl).length : 0;
   const second = stand ? stand.filter((s) => !s.embedded && s.ids.length).length : 0;
-  const why = [outside ? `${nf(outside)} in no mechanism` : '', second ? `${nf(second)} a second definition of a name in its file` : ''].filter(Boolean).join(', ');
+  const why = [outside ? `${nf(outside)} in no mechanism` : '', second ? `${nf(second)} a second definition of a name in its file` : '', classes ? `${nf(classes)} class declaration${classes === 1 ? '' : 's'}, whose methods are embedded on their own` : ''].filter(Boolean).join(', ');
   L.push(mechs
-    ? `  Each entry: file@function, its lines, then the ids of the mechanisms that hold it (as --mechanisms shows them).${why ? ` For ${nf(outside + second)} of these the two commands embed no text (${why}); they are marked.` : ''}`
+    ? `  Each entry: file@function, its lines, then the ids of the mechanisms that hold it (as --mechanisms shows them).${why ? ` For ${nf(outside + second + classes)} of these the two commands embed no text (${why}); they are marked.` : ''}`
     : `  Each entry: file@function and its lines. No mechanism ids, and nothing is embedded yet: this index has no mechanisms file (${exe} --index-path ${indexPath} --build-mechanisms writes one).`);
   L.push('');
   const shown = rows.slice(0, Number.isFinite(max) ? max : rows.length);
   for (const r of shown) {
     const s = mechs ? standingOf(r.f, mechs) : null;
-    const where = !s ? '' : s.embedded ? `; in ${s.ids.join(' ')}` : s.ids.length ? `; in ${s.ids.join(' ')}, not embedded: a second definition of this name in the file` : '; in no mechanism, not embedded';
+    const where = !s ? '' : s.embedded ? `; in ${s.ids.join(' ')}` : s.classDecl ? '; a class declaration, not embedded: its methods are' : s.ids.length ? `; in ${s.ids.join(' ')}, not embedded: a second definition of this name in the file` : '; in no mechanism, not embedded';
     L.push(`${r.f.id}  (L${r.f.start}-${r.f.end}${where})`);
     L.push(`    ${r.text}`);
     if (verbose) {

@@ -193,6 +193,7 @@ export function buildCorpus(functionIndex, linesOf) {
     for (const [name, info] of Object.entries(funcs || {})) {
       if (!info || info.start == null || info.end == null) continue;
       const f = { id: `${file}@${name}`, file, name, cls: classOf(name), start: info.start, end: info.end, tf: new Map(), comments: '', strings: [], calls: [] };
+      if (info.type === 'class') f.isClass = true;   // a class declaration: its methods are functions of their own
       if (lines) {
         // A test inside a source file (Rust `#[test]`): marked, so a search can leave it out.
         if (isTestAttributedFunction(lines, info.start)) f.test = true;
@@ -332,9 +333,15 @@ export const memberId = (m) => `${String((m && m.file) || '').replace(/\\/g, '/'
  */
 export function memberResolver(fns) {
   const startOf = new Map((fns || []).map((f) => [f.id, f.start]));
+  const byLine = new Map();
+  for (const f of fns || []) if (!f.isClass && !byLine.has(`${f.file}|${f.start}`)) byLine.set(`${f.file}|${f.start}`, f.id);
   return (m) => {
     const id = memberId(m);
-    if (!m || m.start == null || !startOf.has(id) || startOf.get(id) === m.start) return id;
+    if (!m || m.start == null || startOf.get(id) === m.start) return id;
+    // No function of that name: a mechanisms file built before 2026-12-23 wrote a method of a
+    // class defined twice in a file by its bare name (`__init__` for `Tensor::__init__@27`).
+    // The member's file and start line say which function it is.
+    if (!startOf.has(id)) return byLine.get(`${String(m.file || '').replace(/\\/g, '/')}|${m.start}`) || id;
     const second = `${id}@${m.start}`;
     return startOf.has(second) ? second : id;
   };

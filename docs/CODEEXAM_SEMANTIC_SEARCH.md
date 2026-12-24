@@ -513,6 +513,8 @@ for it), but only in a mechanisms file built since then: `--build-mechanisms` ha
 again, which renumbers the groups' ids. On an index whose mechanisms file is older, the 62
 kind is still marked.
 
+The first kind, the largest, was changed on 2026-12-23: a function of one to three lines now sits in its file's group (no group is named for it), so it has a text and a search can return it, on a mechanisms file built since then. The same day a method of a class defined twice in one file, which a group listed under its bare name and no search reached (52 functions on an index of the *Grokking Deep Learning* notebooks), is reached by its start line; that needs nothing rebuilt. What `--show-function-text` still marks on a current file is a class declaration (`a class declaration, not embedded: its methods are`): its methods have texts of their own.
+
 **The score.** A group's score for your text is 0.3 of its label text's similarity plus 0.7
 of its best function's. That weighting was fixed and measured before this command existed
 ([`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md), "The label and the function

@@ -1482,7 +1482,7 @@ export function functionTextParams(filter) {
 }
 
 /** The line the CLI prints beside a function that is not embedded. */
-const notEmbeddedNote = (r) => (r.second_definition
+const notEmbeddedNote = (r) => (r.class_declaration ? 'a class declaration, not embedded: its methods are' : r.second_definition
   ? `not embedded: a second definition of this name in the file (in ${r.mechanisms.join(' ')})`
   : 'in no mechanism, not embedded');
 

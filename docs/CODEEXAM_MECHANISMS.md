@@ -31,7 +31,7 @@ file: large enough to be "the thing that does X", small enough to read in one si
 
 The **mechanisms index** is the set of those groups for a whole codebase, written once by
 `--build-mechanisms` to `mechanisms.json` beside the index's other files. It is a *cover*:
-every function of four lines or more sits in at least one record, and a function may sit in
+every function sits in at least one record (those of one to three lines since 2026-12-23, in their file's record and under no row of their own; see *Limits*), and a function may sit in
 two (a class and the file that holds it; a name-token group and a piece of a file). (Until
 2026-11-23 that was not quite so: a function with a generic name, such as `main`, `init`,
 `get` or a constructor, was left out of every record whatever its length, 62 functions on
@@ -66,7 +66,8 @@ Done: 40 record(s) covering 100 of 100 functions (100%), 16 of 16 files, written
   same file.
 ```
 
-(154 functions loaded, 100 covered: the 54 shorter than four lines are not grouped; see
+(Output from before 2026-12-23: 154 functions loaded, 100 covered, the 54 shorter than four
+lines then left out. A build since then counts them too and says so on this line; see
 *Limits*.)
 
 ## How mechanisms are discovered
@@ -128,8 +129,14 @@ Then:
   What no word claims stays in an `/ other` piece. A group the splitter cannot cut is tagged
   `indivisible`; a large one `giant`.
 - **The four-line floor.** Functions shorter than four lines (one-line getters, wrappers,
-  macros that parse as functions) are not grouped. They are in the index and every search
-  finds them; they are in no mechanism record.
+  macros that parse as functions) seed no record and name none: a table of contents with a
+  row for every getter would not be one. Until 2026-12-23 they were also in no record, and
+  the count line counted only the rest, so it read 100% whatever was left out. On an index of
+  the *Grokking Deep Learning* notebooks, where `relu`, `tanh` and `softmax` are two or three
+  lines each, that was 130 of 316 functions and five of thirteen files with no row at all.
+  Since 2026-12-23 the cover holds every function: one of one to three lines sits in its file's record (and in its class's, when the class has one), no record is named for it or cut by it, and it does not make a record `giant`. A file whose functions are all short gets its file record; a class whose methods are all short gets none. A class declaration is not counted when its methods are (they are the functions); one with no methods is held as a short function is. The count line says how many of each: `a cover of 316 of 316 functions (100%), 13 of 13 files; 130 of the functions are under 4 lines or classes with no methods, held by their file's row, with no row of their own; 58 class declarations counted through their methods`. A file built before that date says instead that functions under 4 lines are left out and not counted.
+  Measured on five indexes (2026-12-23), before and after: no record lost, none with different functions of four lines or more, the `giant` count unchanged; records added only for files of short functions and for the `/ other` piece a cut file's short functions sit in (the notebooks 39 to 44 records; CodeExam 526 to 562, with 1,352 short functions; AI_Manning 268 to 269; Bram 739 to 742; sr_gh 1,331 to 1,342). Record ids are renumbered by a rebuild, as always; a described record that only gained short members keeps its sentence.
+  A short function can still matter (called from everywhere, or the one place a term appears). It is a member of its file's row, `--mechanisms` lists it there, and `--semantic-search` can return it; what it lacks is a row and a sentence of its own.
 - **The purpose** of a record is harvested from the code's own doc text, license sentences
   and `@param`-style tag lines filtered out: a file record's leading doc block; a command
   record's handler doc; a token group's namesake doc or body comments; then the first
@@ -359,7 +366,7 @@ order is in the inventory on
 Dated one-line results; the tables are on the linked pages.
 
 - The cover: every function of four lines or more, on every index tried, the demo to Spark
-  (2026-11-04 to 11-06); 9 of x264's 376 records fold as the same functions under another
+  (2026-11-04 to 11-06; since 2026-12-23 shorter functions are held too, see *Limits*); 9 of x264's 376 records fold as the same functions under another
   label, 1,193 of WinAPI's 13,078.
 - As a search unit, labels and member names embedded in chunks of eight with a local model
   put the mechanism holding a known function first for 61% of 332 HOF anchors, within 5 for

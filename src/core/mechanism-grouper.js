@@ -26,6 +26,7 @@ import { TEXT_EXTENSIONS, splitCompoundToken } from '../utils.js';
 export const GROUPER_DEFAULTS = {
   mode: 'multi',        // 'multi' (token+class+optional file) | 'concept' (token-only baseline)
   minLines: 4,          // skip one-liner getters/wrappers
+  coverShort: true,     // cover mode: keep them all the same, for their file's (and class's) record only
   minComm: 3,           // a real group has >= this many functions
   concepts: 24,         // distinctive concepts seeded (extractConcepts)
   classes: 12,          // top-N substantial classes admitted by the class seed
@@ -279,7 +280,7 @@ export function enumerateFuncs(index, opts = {}) {
   index._ensureFunctionIndex?.();
   const funcs = [];
   const byId = new Map();
-  let noiseFiles = 0, noiseFns = 0, testFns = 0, vendorFiles = 0, vendorFns = 0;
+  let noiseFiles = 0, noiseFns = 0, testFns = 0, vendorFiles = 0, vendorFns = 0, shortFns = 0, classDecls = 0, bareClasses = 0;
   const cover = !!o.cover;
   // Third-party subtrees are excluded from CANDIDATE DISCOVERY, not from the
   // index -- search, digest and every other command still see them. Only the
@@ -295,8 +296,16 @@ export function enumerateFuncs(index, opts = {}) {
     if (noise) { noiseFiles++; noiseFns += Object.keys(fns).length; if (!cover) continue; }
     const fileLines = (index.fileLines && typeof index.fileLines.get === 'function') ? index.fileLines.get(file) : null;
     const fileIsTest = noise && isTestFile(file);
+    // mechanisms-cover-short-and-repeated-definitions: the starts of the file's functions,
+    // to tell a class declaration that holds methods (counted through them) from one that
+    // holds none (a record of fields), which the cover keeps for its file's record.
+    const fnStarts = cover ? Object.values(fns).filter((i) => (i.type || 'function') !== 'class').map((i) => i.start || 0) : null;
     for (const [full, info] of Object.entries(fns)) {
-      if ((info.type || 'function') === 'class') continue;
+      const isClass = (info.type || 'function') === 'class';
+      if (isClass) {
+        if (!cover || !o.coverShort) continue;
+        if (fnStarts.some((s) => s >= (info.start || 0) && s <= (info.end || 0))) { classDecls++; continue; }
+      }
       const bare = (info.base_name || full.split('::').pop() || '').split('@')[0];
       if (!bare) continue;
       // A function with a generic name (`main`, `init`, `get`, `run`, `constructor`) names
@@ -309,13 +318,23 @@ export function enumerateFuncs(index, opts = {}) {
       const intrinsic = isIntrinsicName(bare);
       if (intrinsic && !cover) continue;
       const lines = (info.end || 0) - (info.start || 0) + 1;
-      if (lines < o.minLines) continue;
+      // A function under minLines (a getter, a wrapper; in teaching code, `relu` and
+      // `softmax`) seeds nothing and is no candidate. The cover used to leave it out
+      // and count only what it kept, so a file of short functions had no record and the
+      // cover line read 100% over half an index (the Grokking Deep Learning notebooks,
+      // 2026-12-23: 130 of 316 functions, five of thirteen files). The cover keeps it as it
+      // keeps a generic-named function: in its file's record and nowhere else, so no row is
+      // made for it (Andrew: "everything accounted for", without "lots of trivial little
+      // function descriptions"). A class declaration with no methods is kept the same way.
+      const short = lines < o.minLines;
+      if (short && !(cover && o.coverShort)) continue;
       const testAttr = Array.isArray(fileLines) && isTestAttributedFunction(fileLines, info.start || 0);
       if (testAttr) { testFns++; if (!cover) continue; }
       const id = `${file}@${full}`;
       const f = { id, file, name: full, bare, start: info.start, end: info.end, lines };
       if (cover) {
-        if (intrinsic) f.intrinsic = true;
+        if (intrinsic || short || isClass) f.intrinsic = true;   // file record only: no token, class, command or file-piece seed reads it
+        if (isClass) { f.classDecl = true; bareClasses++; } else if (short) { f.short = true; shortFns++; }
         if (fileIsTest || testAttr) f.test = true;
         else if (noise) f.noise = true;
         if (v) f.vendored = v.root;
@@ -335,7 +354,10 @@ export function enumerateFuncs(index, opts = {}) {
     funcs.length = 0; funcs.push(...keep);
     byId.clear(); for (const f of funcs) byId.set(f.id, f);
   }
-  return { funcs, byId, noiseFiles, noiseFns, testFns, vendored, vendorFiles, vendorFns };
+  // shortFns: functions under minLines the cover kept for their file's record; classDecls:
+  // class declarations left out because their methods are in; bareClasses: those with no
+  // methods, kept as shortFns are. All three are 0 outside cover mode.
+  return { funcs, byId, noiseFiles, noiseFns, testFns, vendored, vendorFiles, vendorFns, shortFns, classDecls, bareClasses };
 }
 
 // TOKEN-only baseline (`--group-by concept`): seed from CE's cross-corpus-
@@ -493,23 +515,29 @@ function multiSeedGroups(index, funcs, o) {
   for (const fns of Object.values(index.functionIndex || {})) for (const [full, info] of Object.entries(fns)) if (info && info.type === 'class') classNames.add((info.base_name || full.split('::').pop() || full).split('@')[0]);
   const leafParents = new Map(); const recs = [];
   for (const f of funcs) {
-    if (isTaken(f.id) || f.intrinsic) continue;
+    // A short method (cover mode) joins its class's record when the class has one, as well
+    // as its file's: left out, a one-class file's two records stopped being the same
+    // functions and no longer folded into one row. It does not make a record: a class whose
+    // methods are all short gets none (8 such rows on the Grokking notebooks, 2 on CodeExam;
+    // Andrew, 2026-12-23: no "trivial little function descriptions"), and is in its file's.
+    if (isTaken(f.id) || (f.intrinsic && !f.short)) continue;
     const ix = f.name.lastIndexOf('::'); if (ix <= 0) continue;
     const segs = f.name.slice(0, ix).split('::');
     const leaf = segs[segs.length - 1], parent = segs.length >= 2 ? segs[segs.length - 2] : '';
     if (!leaf || !classNames.has(leaf) || /(?:Test|Tests|TestCase|Fixture)$/.test(leaf)) continue;
-    recs.push({ id: f.id, leaf, parent });
+    recs.push({ id: f.id, leaf, parent, short: !!f.short });
     if (parent) (leafParents.get(leaf) || leafParents.set(leaf, new Set()).get(leaf)).add(parent);
   }
-  const classMethods = new Map();
+  const classMethods = new Map(), classShort = new Map();
   for (const r of recs) {
     const key = ((leafParents.get(r.leaf)?.size || 0) >= 2 && r.parent) ? `${r.parent}::${r.leaf}` : r.leaf;
-    (classMethods.get(key) || classMethods.set(key, []).get(key)).push(r.id);
+    const into = r.short ? classShort : classMethods;
+    (into.get(key) || into.set(key, []).get(key)).push(r.id);
   }
   // The cover records EVERY class (no top-N): a reader asking "what is class X"
   // must find X, however small, and the cap existed to keep a codec's data
   // classes out of a drafting list, not out of a cover.
-  for (const [cls, ids] of [...classMethods.entries()].filter(([, m]) => m.length >= o.minComm).sort((a, b) => b[1].length - a[1].length).slice(0, cover ? Infinity : o.classes)) for (const id of ids) join(id, `[class] ${cls}`);
+  for (const [cls, ids] of [...classMethods.entries()].filter(([, m]) => m.length >= o.minComm).sort((a, b) => b[1].length - a[1].length).slice(0, cover ? Infinity : o.classes)) for (const id of [...ids, ...(classShort.get(cls) || [])]) join(id, `[class] ${cls}`);
 
   // 3) CATALOG seed (OPT-IN --catalog-seed, #284 signal-rich gather) — each
   // command-catalog CLI option with a resolved handler join seeds
@@ -1121,6 +1149,32 @@ export function subTokenPartition(group, o) {
 // Returns { groups, split } -- `split` records what happened for the report,
 // because silently restructuring the candidate list would make two runs
 // incomparable with no visible cause.
+/** A member the cover keeps for the count and not for the grouping: a function under minLines, or a class declaration with no methods. */
+const rideAlong = (m) => !!(m && (m.short || m.classDecl));
+
+/**
+ * splitOversizedGroup for a cover record that holds short functions: they neither make a
+ * record oversized nor take part in its split, so the records are the ones the functions of
+ * four lines or more gave before the cover kept the short ones (measured 2026-12-23: with
+ * the short ones counted, sr_gh's giant records went from 23 to 59 and Bram's file pieces
+ * were re-cut). After a split they sit in the record's `/ other` piece, made if the split
+ * left none. A record with no short member goes straight to splitOversizedGroup.
+ */
+export function splitApartFromShort(index, group, byId, o) {
+  const extra = group.members.filter(rideAlong);
+  if (!extra.length) return splitOversizedGroup(index, group, byId, o);
+  const core = group.members.filter((m) => !rideAlong(m));
+  const max = o.groupMax;
+  if (!max || !Number.isFinite(max) || core.length <= max) return { groups: [group], split: null };
+  const r = splitOversizedGroup(index, { ...group, members: core, ids: new Set(core.map((m) => m.id)) }, byId, o);
+  if (r.groups.length < 2) return { groups: [group], split: r.split };
+  const otherLabel = `${group.label} / other`;
+  let other = r.groups.find((g) => g.label === otherLabel);
+  if (!other) { other = { label: otherLabel, ids: new Set(), members: [], splitFirst: false, ...(group.aliases ? { aliases: group.aliases } : {}), ...(group.residue ? { residue: group.residue } : {}) }; r.groups.push(other); }
+  for (const m of extra) { other.members.push(m); other.ids.add(m.id); }
+  return r;
+}
+
 export function splitOversizedGroup(index, group, byId, o, depth = 1) {
   const max = o.groupMax;
   if (!max || !Number.isFinite(max) || group.members.length <= max) {
@@ -1196,7 +1250,7 @@ export const COVER_DEFAULTS = {
 export function groupMechanisms(index, opts = {}) {
   const cover = opts.mode === 'cover';
   const o = { ...GROUPER_DEFAULTS, ...(cover ? COVER_DEFAULTS : {}), ...opts, cover };
-  const { funcs, byId, noiseFiles, noiseFns, vendored, vendorFiles, vendorFns } = enumerateFuncs(index, o);
+  const { funcs, byId, noiseFiles, noiseFns, vendored, vendorFiles, vendorFns, shortFns, classDecls, bareClasses } = enumerateFuncs(index, o);
   const seeded = o.mode === 'concept' ? conceptSeededGroups(index, funcs, o) : multiSeedGroups(index, funcs, o);
   const raw = seeded.groups;
   const built = raw
@@ -1213,9 +1267,33 @@ export function groupMechanisms(index, opts = {}) {
     // A command group is one mechanism by construction (catalog-seed-call-depth):
     // the sub-token split that undoes over-broad token blobs would undo the
     // feature again. The evidence pack's budgets bound what the drafter sees.
-    const r = g.label.startsWith('[cmd] ') ? { groups: [g], split: null } : splitOversizedGroup(index, g, byId, o);
+    const r = g.label.startsWith('[cmd] ') ? { groups: [g], split: null } : splitApartFromShort(index, g, byId, o);
     groups.push(...r.groups);
     if (r.split) splits.push(r.split);
+  }
+  if (cover) {
+    // Records that are the same functions of four lines or more are the same record to a
+    // reader (a one-class file as `[class] Foo` and `[file] foo.py`, which the listings fold
+    // into one row). The short members must not tell them apart: the file's record also
+    // holds a module-level one-liner the class's does not, and the pair stopped folding (3
+    // more rows on AI_Manning, 6 on sr_gh). Each such record takes the others' short members.
+    const byCore = new Map();
+    for (const g of groups) {
+      if (!g.members.some(rideAlong)) continue;
+      const key = g.members.filter((m) => !rideAlong(m)).map((m) => m.id).sort().join('|');
+      if (key) (byCore.get(key) || byCore.set(key, []).get(key)).push(g);
+    }
+    for (const g of groups) {
+      if (g.members.some(rideAlong)) continue;
+      const same = byCore.get(g.members.map((m) => m.id).sort().join('|'));
+      if (same) same.push(g);
+    }
+    for (const same of byCore.values()) {
+      if (same.length < 2) continue;
+      const extra = new Map();
+      for (const g of same) for (const m of g.members) if (rideAlong(m)) extra.set(m.id, m);
+      for (const g of same) for (const [id, m] of extra) if (!g.ids.has(id)) { g.ids.add(id); g.members.push(m); }
+    }
   }
   groups.sort((a, b) => b.ids.size - a.ids.size);
   if (cover) {
@@ -1235,13 +1313,13 @@ export function groupMechanisms(index, opts = {}) {
       if (ms.every((m) => m.test)) tags.push('test');
       if (ms.every((m) => m.noise)) tags.push('noise');
       if (ms.every((m) => m.vendored)) tags.push('vendored');
-      if (Number.isFinite(o.groupMax) && o.groupMax > 0 && ms.length > o.groupMax) tags.push('giant');
+      if (Number.isFinite(o.groupMax) && o.groupMax > 0 && ms.filter((m) => !rideAlong(m)).length > o.groupMax) tags.push('giant');   // the short ones do not make a record giant
       const why = unsplit.get(g.label);
       if (why === 'indivisible' || why === 'no-reduction') tags.push('indivisible');
       g.tags = tags;
     }
   }
-  return { groups, funcs, byId, noiseFiles, noiseFns, mode: o.mode, splits, vendored, vendorFiles, vendorFns, ...seeded.stats };
+  return { groups, funcs, byId, noiseFiles, noiseFns, mode: o.mode, splits, vendored, vendorFiles, vendorFns, shortFns, classDecls, bareClasses, ...seeded.stats };
 }
 
 // --- doc-anchor enrichment (issue-289-doc-anchor-enrichment) -----------------

@@ -3498,7 +3498,9 @@ routes['/api/function-texts'] = (req, res) => {
     tests_left: sel.testsLeft,
     // functions listed but not embedded: in no mechanism, or a second definition of a name within a file
     not_embedded: mechs ? standings.filter((s) => !s.embedded).length : 0,
-    in_no_mechanism: mechs ? standings.filter((s) => !s.embedded && !s.ids.length).length : 0,
+    in_no_mechanism: mechs ? standings.filter((s) => !s.embedded && !s.ids.length && !s.classDecl).length : 0,
+    // class declarations no mechanism holds as a member: their methods are held and embedded
+    class_declarations: mechs ? standings.filter((s) => s.classDecl).length : 0,
     second_definition: mechs ? standings.filter((s) => !s.embedded && s.ids.length).length : 0,
     stats,
     rows: shown.map((r, i) => {
@@ -3510,6 +3512,7 @@ routes['/api/function-texts'] = (req, res) => {
         mechanisms: standings[i].ids, embedded: standings[i].embedded,
         // `second_definition`: held by a mechanism, but under a name the join reaches only for the first definition
         second_definition: !standings[i].embedded && standings[i].ids.length > 0,
+        class_declaration: !!standings[i].classDecl,
         parts: {
           name: { text: p.name, length: p.name.length },
           identifiers: { text: ids, length: ids.length },

@@ -17,7 +17,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
-import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, DEFAULT_LISTING_ORDER, isSpread, listingGroup, headingsOver, formatMechanismsList, notBuiltLine, kindOf, estimateBuildMinutes, carryDescriptions, MECHANISMS_FORMAT, foldRecords, foldGroups, pickRepresentative, foldNote, formatMechanismsToc, recordBlock, purposeSnippet, sentenceNamesSubject, sentencePastFileName, filterMatches, matchNote, orderEntries, homeDirectory, withoutTestEntries, isTestEntry, listingNote, onlyTestsNotice, LISTING_ORDERS } from '../src/core/mechanisms-index.js';
+import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, DEFAULT_LISTING_ORDER, isSpread, listingGroup, headingsOver, formatMechanismsList, notBuiltLine, kindOf, estimateBuildMinutes, carryDescriptions, MECHANISMS_FORMAT, foldRecords, foldGroups, pickRepresentative, foldNote, formatMechanismsToc, recordBlock, purposeSnippet, sentenceNamesSubject, sentencePastFileName, coverAccounting, coverageLine, memberName, filterMatches, matchNote, orderEntries, homeDirectory, withoutTestEntries, isTestEntry, listingNote, onlyTestsNotice, LISTING_ORDERS } from '../src/core/mechanisms-index.js';
 import { harvestPurpose, firstSentence } from '../src/commands/pseudo-claims.js';
 import { describeMechanisms, describeProjection, describePack, cleanDescription } from '../src/commands/mechanisms.js';
 import { handleTool, TOOLS, setIndex } from '../src/mcp-server.js';
@@ -502,7 +502,7 @@ describe('the mechanisms index', () => {
       assert.equal(new Set(body.map((l) => l.search(/(?<=\. m\d+\s+)\S/))).size, 1, 'ids of different widths are padded to one column');
       assert.match(body[0], /^ 1\. /, 'numbers right-align to the width of the count shown');
       const vaultLine = body.find((l) => / \[class\] Vault  \(/.test(l));
-      assert.match(vaultLine, /^\s*\d+\. m\d+\s+\[class\] Vault  \(3 fns, 1 file\) — "Holds the secrets of one owner\."  also \[file\] vault\.py$/, vaultLine);
+      assert.match(vaultLine, /^\s*\d+\. m\d+\s+\[class\] Vault  \(4 fns, 1 file\) — "Holds the secrets of one owner\."  also \[file\] vault\.py$/, vaultLine);
       assert.ok(!body.some((l) => /\[file\] vault\.py  \(/.test(l)), 'the file record of the pair is not its own line');
       assert.match(t.lines[t.lines.length - 1], new RegExp(`^${entries.length} of ${entries.length} without a model description: ce --index-path \\S+ --toc --describe --llm claude writes one sentence per listed mechanism \\(about \\$0\\.003 each on Claude; above the \\$2 claims guard add --force\\)\\.$`), t.lines[t.lines.length - 1]);
       const rec = byLabel(data, '[file] parser.py');
@@ -517,10 +517,10 @@ describe('the mechanisms index', () => {
       assert.equal(purposeSnippet('x'.repeat(100)).length, 90);
       const vault = { ...entries.find((e) => e.label === '[class] Vault'), description: 'Vaults keep secrets.' };
       const d = formatMechanismsToc(data, [vault], { filter: 'Vault', exe: 'ce' }).lines;
-      assert.equal(d[2], `1. ${vault.id}  Vaults keep secrets.  ([class] Vault; 3 fns, 1 file)  also [file] vault.py`);
+      assert.equal(d[2], `1. ${vault.id}  Vaults keep secrets.  ([class] Vault; 4 fns, 1 file)  also [file] vault.py`);
       assert.ok(!d.some((l) => /without a model description/.test(l)), 'no footer when every listed entry is described');
       const v = formatMechanismsToc(data, [vault], { verbose: true }).lines;
-      assert.equal(v[3], `   ${vault.id.padEnd(6)}[class] Vault  (3 fns, 1 file)`, '-v: the block, indented under the number, starting at the label (the TOC line has just printed the sentence)');
+      assert.equal(v[3], `   ${vault.id.padEnd(6)}[class] Vault  (4 fns, 1 file)`, '-v: the block, indented under the number, starting at the label (the TOC line has just printed the sentence)');
       assert.equal(v[4], '         also [file] vault.py');
       assert.match(v[5], /^         \S*vault\.py@Vault::\w+  \(L\d+–\d+\)$/, v[5]);
       assert.ok(!v.slice(3, 8).some((l) => /Vaults keep secrets/.test(l)), 'the sentence is not repeated in the block');
@@ -553,12 +553,12 @@ describe('the mechanisms index', () => {
       const base = entries.find((e) => e.label === '[class] Vault');
       const anaphoric = { ...base, description: 'These methods keep the secrets of one owner.' };
       const named = { ...base, description: 'Vault keeps the secrets of one owner.' };
-      assert.equal(formatMechanismsToc(data, [anaphoric], { exe: 'ce' }).lines[2], `1. ${base.id}  [class] Vault  (3 fns, 1 file) — These methods keep the secrets of one owner.  also [file] vault.py`, 'the label and counts lead; the sentence follows the dash, unquoted');
-      assert.equal(formatMechanismsToc(data, [named], { exe: 'ce' }).lines[2], `1. ${base.id}  Vault keeps the secrets of one owner.  ([class] Vault; 3 fns, 1 file)  also [file] vault.py`, 'a sentence that names its subject leads as before');
-      assert.deepEqual(recordBlock(anaphoric, {}).slice(0, 3), [`${base.id.padEnd(6)}[class] Vault  (3 fns, 1 file)`, '      These methods keep the secrets of one owner.', '      also [file] vault.py'], 'the block: the label line, then the sentence, the undescribed shape');
+      assert.equal(formatMechanismsToc(data, [anaphoric], { exe: 'ce' }).lines[2], `1. ${base.id}  [class] Vault  (4 fns, 1 file) — These methods keep the secrets of one owner.  also [file] vault.py`, 'the label and counts lead; the sentence follows the dash, unquoted');
+      assert.equal(formatMechanismsToc(data, [named], { exe: 'ce' }).lines[2], `1. ${base.id}  Vault keeps the secrets of one owner.  ([class] Vault; 4 fns, 1 file)  also [file] vault.py`, 'a sentence that names its subject leads as before');
+      assert.deepEqual(recordBlock(anaphoric, {}).slice(0, 3), [`${base.id.padEnd(6)}[class] Vault  (4 fns, 1 file)`, '      These methods keep the secrets of one owner.', '      also [file] vault.py'], 'the block: the label line, then the sentence, the undescribed shape');
       assert.equal(recordBlock(named, {})[0], `${base.id.padEnd(6)}Vault keeps the secrets of one owner.`);
       const v = formatMechanismsToc(data, [anaphoric], { verbose: true }).lines;
-      assert.equal(v[3], `   ${base.id.padEnd(6)}[class] Vault  (3 fns, 1 file)`, '-v: the block starts at the label line either way');
+      assert.equal(v[3], `   ${base.id.padEnd(6)}[class] Vault  (4 fns, 1 file)`, '-v: the block starts at the label line either way');
       assert.equal(v[4], '         also [file] vault.py', 'and does not repeat the sentence the TOC line carried');
     });
 
@@ -632,7 +632,7 @@ describe('the mechanisms index', () => {
       const l = runCLI(IDX2, ['--mechanisms']);
       assert.match(l.out, /\d+ mechanisms \(\d+ records, 1 folded as the same functions under another label\): a cover of/, l.out);
       assert.match(l.out, /\[class\] Tokenizer  \(\d fns, 1 file\)\n\s+Splits claim text into tokens/, l.out);
-      assert.match(l.out, /^m\d+\s+\[class\] Vault  \(3 fns, 1 file\)\n      Holds the secrets of one owner\.\n      also \[file\] vault\.py\n/m, l.out);
+      assert.match(l.out, /^m\d+\s+\[class\] Vault  \(4 fns, 1 file\)\n      Holds the secrets of one owner\.\n      also \[file\] vault\.py\n/m, l.out);
       assert.doesNotMatch(l.out, /^m\d+\s+\[file\] vault\.py/m, 'the pair is one block');
       const f = runCLI(IDX2, ['--mechanisms', 'Reader']);
       assert.match(f.out, /mechanisms? matching 'Reader'/, f.out);
@@ -649,7 +649,7 @@ describe('the mechanisms index', () => {
       const out = handleTool('list_mechanisms', {});
       assert.match(out, /^\d+ mechanism\(s\) \(\d+ records, 1 folded as the same functions under another label\) \(showing \d+\): a cover of/, out);
       assert.match(out, /  m\d+  \[class\] Tokenizer  \(\d fns, 1 file\)  — Splits claim text/, out);
-      assert.match(out, /  m\d+  \[class\] Vault  \(3 fns, 1 file\)  also \[file\] vault\.py  — Holds the secrets of one owner\./, out);
+      assert.match(out, /  m\d+  \[class\] Vault  \(4 fns, 1 file\)  also \[file\] vault\.py  — Holds the secrets of one owner\./, out);
       assert.doesNotMatch(out, /\[file\] vault\.py  \(/, 'the pair is one row');
       assert.match(handleTool('list_mechanisms', { filter: 'vault.py' }), /\[class\] Vault/, 'the filter reads the alias');
       assert.match(out, /Tokenizer::tokenize/);
@@ -767,13 +767,13 @@ describe('the mechanisms index', () => {
       const t = runCLI(IDX2, ['--toc']);
       assert.match(t.out, /^\d+ mechanisms \(\d+ records, 1 folded as the same functions under another label\): a cover of/m, t.out);
       assert.match(t.out, /^ ?\d+\. m\d+\s+\[file\] jobs\.js \/ queue  \(7 fns, 1 file\) — "jobs\.js — the worklist of jobs: queues, runs and retires each job in turn\."$/m, t.out);
-      assert.match(t.out, /^ ?\d+\. m\d+\s+\[class\] Vault  \(3 fns, 1 file\) — "Holds the secrets of one owner\."  also \[file\] vault\.py$/m, t.out);
+      assert.match(t.out, /^ ?\d+\. m\d+\s+\[class\] Vault  \(4 fns, 1 file\) — "Holds the secrets of one owner\."  also \[file\] vault\.py$/m, t.out);
       assert.doesNotMatch(t.out, /^\s*\d+\. m\d+\s+\[file\] vault\.py/m, 'the file record of the pair is not its own line');
       assert.match(t.out, /^\d+ of \d+ without a model description: .* --toc --describe --llm claude writes one sentence per listed mechanism/m, t.out);
       const labels = (s) => [...s.matchAll(/^(?:\s*\d+\. m\d+\s+|m\d+\s+)(\[(?:file|class)\] \S+)/gm)].map((x) => x[1]);
       assert.deepEqual(labels(t.out), labels(runCLI(IDX2, ['--mechanisms']).out), 'the same entries in the same order as --mechanisms');
       const v = runCLI(IDX2, ['--toc', 'Vault', '-v']);
-      assert.match(v.out, /^1\. m\d+  \[class\] Vault  \(3 fns, 1 file\) — "Holds the secrets of one owner\."  also \[file\] vault\.py\n   m\d+\s+\[class\] Vault  \(3 fns, 1 file\)\n         Holds the secrets of one owner\.\n         also \[file\] vault\.py\n         \S*vault\.py@Vault::\w+  \(L\d+–\d+\)\n/m, v.out);
+      assert.match(v.out, /^1\. m\d+  \[class\] Vault  \(4 fns, 1 file\) — "Holds the secrets of one owner\."  also \[file\] vault\.py\n   m\d+\s+\[class\] Vault  \(4 fns, 1 file\)\n         Holds the secrets of one owner\.\n         also \[file\] vault\.py\n         \S*vault\.py@Vault::\w+  \(L\d+–\d+\)\n/m, v.out);
       const c = runCLI(IDX2, ['--toc', '--max-results', '2']);
       assert.match(c.out, /\(showing 2\)/); assert.match(c.out, /2 of \d+ shown; --all-results or --max-results 0 shows all, --toc <filter> narrows\./);
       const z = runCLI(IDX2, ['--toc', 'zzz-nothing']);
@@ -1110,5 +1110,35 @@ describe('a listing orders the entries by place in the source and leaves test ro
     assert.equal(listingNote({ testsLeft: 3 }), 'Largest first; --sort-by path groups the rows by source directory.', 'a count passed by an old caller is ignored');
     assert.match(listingNote({ orderOption: 'sort_by' }), /^Largest first; sort_by path groups/);
     assert.equal(onlyTestsNotice('alpha_test', 1), "No mechanisms match 'alpha_test' outside test code; 1 test row does: --include-tests lists it.");
+  });
+});
+
+// mechanisms-cover-short-and-repeated-definitions (2026-12-23): the cover line read "186 of 186
+// functions (100%), 8 of 8 files" over an index of 316 functions in 13 files.
+describe('the cover line says what its count is made of', () => {
+  it('names the short functions held without a row and the class declarations not counted; an older file says it left the short ones out', () => {
+    assert.equal(coverAccounting({ functions: 316, inGroups: 316, short: 130, classDecls: 58, bareClasses: 0 }), "; 130 of the functions are under 4 lines or classes with no methods, held by their file's row, with no row of their own; 58 class declarations counted through their methods");
+    assert.equal(coverAccounting({ functions: 9, short: 0, classDecls: 1, bareClasses: 1 }), "; 1 of the functions is under 4 lines or a class with no methods, held by its file's row, with no row of its own; 1 class declaration counted through its methods");
+    assert.equal(coverAccounting({ functions: 9, short: 0, classDecls: 0, bareClasses: 0 }), '');
+    assert.equal(coverAccounting({ functions: 186, inGroups: 186 }), '; functions under 4 lines are left out and not counted (built before 2026-12-23; --build-mechanisms again includes them)');
+    assert.equal(coverAccounting({}), ''); assert.equal(coverAccounting(null), '');
+    const line = coverageLine({ generated: '2026-12-23T00:00:00Z', records: [], coverage: { functions: 316, inGroups: 316, files: 13, filesRepresented: 13, short: 130, classDecls: 58, bareClasses: 0 } });
+    assert.match(line, /^a cover of 316 of 316 functions \(100%\), 13 of 13 files; 130 of the functions are under 4 lines .*; 58 class declarations counted through their methods; built 2026-12-23 by --build-mechanisms$/, line);
+  });
+
+  it('a member keeps its class when the index marks it a second definition, and a rebuild that only adds short members keeps the sentence', () => {
+    assert.equal(memberName({ name: 'Tensor::__init__@27' }), 'Tensor::__init__');
+    assert.equal(memberName({ name: 'poll@4' }), 'poll');
+    assert.equal(memberName({ name: 'Tensor::__add__' }), 'Tensor::__add__');
+    const m = (name, start, extra = {}) => ({ file: 'a.py', name, start, end: start + 5, ...extra });
+    const prev = { generated: 'g0', described: { engine: 'stub', records: 2 }, records: [
+      { label: '[file] a.py', members: [m('__init__', 27), m('run', 40)], description: 'a.py runs things.' },
+      { label: '[file] b.py', members: [m('go', 1)], description: 'b.py goes.' }] };
+    const next = { records: [
+      { label: '[file] a.py', members: [m('Tensor::__init__', 27), m('run', 40), m('tiny', 60, { short: true })] },   // renamed and one short member added
+      { label: '[file] b.py', members: [m('go', 1), m('went', 20)] },                                                  // a long member added: not the same record
+      { label: '[file] c.py', members: [m('only', 5, { short: true })] }] };                                           // short members only: nothing to match by
+    assert.equal(carryDescriptions(prev, next), 1);
+    assert.deepEqual(next.records.map((r) => r.description || null), ['a.py runs things.', null, null]);
   });
 });
