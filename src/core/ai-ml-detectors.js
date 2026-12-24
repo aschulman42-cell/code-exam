@@ -42,6 +42,48 @@ const MODEL_BASE_CONFIDENT = {
 };
 const MODEL_BASE_AMBIG = { 'Model': 'Keras' };
 
+// ai-ml-corrections-labels-prose-datasets-renames, part A (2026-12-23). A framework's name on
+// a row says the code uses that framework. A bare name proves less: `Layer`, `Model` and
+// `BaseEstimator` are names anyone may give a class, and `.backward()` is a method anyone may
+// write. On an index of the Grokking Deep Learning notebooks (deep learning written on NumPy,
+// no framework) every model class read "Keras" because it extends the notebooks' own `Layer`,
+// and every training site read "PyTorch" for the notebooks' own `backward`. The label now
+// follows the evidence:
+//   - the base class (or the method) is defined in the index itself: OWN_CODE;
+//   - else the framework is imported somewhere in the index: the framework, as before;
+//   - else the framework with `ambiguous` set (shown `Keras?`, `PyTorch?`): the name alone.
+// A qualified base (`nn.Module`, `keras.layers.Layer`) carries its own evidence and is untouched.
+export const OWN_CODE = 'own code';
+/**
+ * Files whose lines are prose or data and never code, which the concept-word listings
+ * (listMultimodal, listPostTraining) do not read: documentation and config by extension, plain
+ * text and logs (part B: 41 of the 42 multimodal sites on the Grokking notebooks were lines of
+ * reviews.txt, movie reviews saying "latent" and "diffusion"), and the prose files with no
+ * extension (the other site was "LATENT OR OTHER DEFECTS" in a LICENSE).
+ */
+export const PROSE_OR_DATA_FILE = /\.(?:md|markdown|mdx|rst|txt|log|ya?ml|json|jsonl|csv|tsv|lock)$|(?:^|[\\/!])(?:LICEN[CS]E|COPYING|NOTICE|README|AUTHORS|CHANGELOG|CONTRIBUTING)(?:-[\w-]+)?$/i;
+/** A plain-text data file too large to be code or documentation: .txt, .log, .csv, .tsv, .jsonl or .dat holding over `limit` characters. The AI/ML listings do not read these. */
+export function isBulkTextData(filepath, lines, limit = 1e6) {
+  if (!/\.(?:txt|log|csv|tsv|jsonl|dat)$/i.test(filepath || '')) return false;
+  let chars = 0;
+  for (const l of lines || []) { chars += l ? l.length : 0; if (chars > limit) return true; }
+  return false;
+}
+
+/** Whether a line imports the framework a label names (Python import/from, JS import/require). The Python forms must start the line: "we purchased the gas from torch" in a data file of e-mail text passed for an import (ham.txt in the Grokking zip, 2026-12-23). */
+export const FRAMEWORK_IMPORT = {
+  Keras: /^\s*(?:import|from)\s+(?:keras|tensorflow|tf_keras|tf)\b|(?:require\(|from\s+)['"](?:@tensorflow\/|tfjs|keras)/,
+  'scikit-learn': /^\s*(?:import|from)\s+(?:sklearn|skl2onnx|imblearn)\b/,
+  PyTorch: /^\s*(?:import|from)\s+(?:torch|torchvision|torchaudio|lightning|pytorch_lightning|fastai|timm)\b/,
+};
+/** True when any line of `lines` imports `framework` (a key of FRAMEWORK_IMPORT); an unknown framework is taken as imported, so nothing is downgraded by this table's gaps. */
+export function linesImport(lines, framework) {
+  const re = FRAMEWORK_IMPORT[framework];
+  if (!re) return true;
+  for (const l of lines || []) if (l && re.test(l)) return true;
+  return false;
+}
+
 // Given an ordered list of (qualified-where-known) ancestor names, return
 // { framework, base, ambiguous } for the first confident hit, else the first
 // ambiguous hit, else null.
@@ -81,6 +123,13 @@ class _AIMLMethods {
     if (this._scanLinesCache && this._scanLinesSrc === this.fileLines) return this._scanLinesCache;
     const masked = new Map();
     for (const [filepath, lines] of this.fileLines) {
+      // A plain-text file of over a million characters is data, not code or documentation, and no
+      // listing reads it: it is given to them with no lines. The Grokking zip holds three
+      // (reviews.txt, ham.txt, spam.txt: 66 of the index's 78 million characters), and every
+      // listing ran its patterns over them: Models Used took 18 s and Pipelines 30 s to say
+      // "none". Measured 2026-12-23 on five indexes: only that one has such files, and no row of
+      // any listing came from one.
+      if (isBulkTextData(filepath, lines)) { masked.set(filepath, []); continue; }
       let out = lines;
       for (let i = 0; i < lines.length; i++) {
         if (_RE_REGEX_WORD_BOUNDARY.test(lines[i])) {
@@ -131,7 +180,8 @@ class _AIMLMethods {
           hasClass = true;
           const bare = name.includes('::') ? name.split('::').pop() : name;
           const k = fkey(fpath, bare);
-          if (!classInfo[k]) classInfo[k] = { name: bare, filepath: fpath, methodCount: 0, methods: [] };
+          // `line`: where the class starts, so a row leads to the definition and not to the top of its file
+          if (!classInfo[k]) classInfo[k] = { name: bare, filepath: fpath, line: Number.isFinite(info.start) ? info.start : undefined, methodCount: 0, methods: [] };
         }
       }
       if (hasClass) classFiles.add(fpath);
@@ -159,12 +209,33 @@ class _AIMLMethods {
     // another file; resolving imports statically is out of scope — disclosed).
     const qmapFile = new Map();   // `${file}|${child}` -> [qualified parents]
     const qmapBare = new Map();   // child(bare)        -> [qualified parents]
+    // part A: what the label of a bare base is decided by
+    const definedHere = new Set(Object.values(classInfo).map((c) => c.name));   // classes the index defines
+    const fileImports = new Map();   // file -> Set of frameworks its lines import
+    let indexImports = null;         // framework -> bool, over every file; filled on first need
+    const importedInIndex = (fw) => {
+      if (!indexImports) indexImports = new Map();
+      if (!indexImports.has(fw)) { let hit = false; for (const [, ls] of this._scanLines()) if (linesImport(ls, fw)) { hit = true; break; } indexImports.set(fw, hit); }
+      return indexImports.get(fw);
+    };
+    // A bare base the index defines: with parents of its own it is a step on the way (keep
+    // walking); with none it is this code's own root class.
+    const ownRoot = (p) => !p.includes('.') && definedHere.has(p) && !(qmapBare.get(p) || []).length;
+    const ownStep = (p) => !p.includes('.') && definedHere.has(p) && (qmapBare.get(p) || []).length > 0;
+    const baseHit = (p) => {
+      if (ownStep(p)) return null;
+      if ((CONFIDENT[p] || AMBIG[p]) && ownRoot(p)) return { framework: OWN_CODE, ambiguous: false, own: true };
+      if (CONFIDENT[p]) return { framework: CONFIDENT[p], ambiguous: false };
+      if (AMBIG[p]) return { framework: AMBIG[p], ambiguous: true };
+      return null;
+    };
     const decl = [
       /^\s*class\s+(\w+)\s*\(\s*([^)]+)\s*\)\s*:/,             // Python
       /^\s*(?:export\s+)?class\s+(\w+)\s+extends\s+([\w.]+)/,  // JS/TS
     ];
     for (const [filepath, lines] of this._scanLines()) {
       if (classFiles.size && !classFiles.has(filepath)) continue;
+      fileImports.set(filepath, new Set(Object.keys(FRAMEWORK_IMPORT).filter((fw) => linesImport(lines, fw))));
       for (const line of lines) {
         for (const pat of decl) {
           const mm = pat.exec(line);
@@ -202,22 +273,31 @@ class _AIMLMethods {
       const stack = [];
       for (const p of firstParents) {
         const chainToP = [p];
-        if (CONFIDENT[p]) { best = { base: p, framework: CONFIDENT[p], ambiguous: false, chain: chainToP }; break; }
-        if (!best && AMBIG[p]) best = { base: p, framework: AMBIG[p], ambiguous: true, chain: chainToP };
+        const h = baseHit(p);
+        if (h && !h.ambiguous) { best = { base: p, ...h, chain: chainToP }; break; }
+        if (!best && h) best = { base: p, ...h, chain: chainToP };
         if (!seen.has(p)) { seen.add(p); stack.push([p, chainToP]); }
       }
       while (stack.length && (!best || best.ambiguous)) {
         const [cur, pathToCur] = stack.pop();
         for (const p of (qmapBare.get(cur) || [])) {
           const chainToP = [...pathToCur, p];
-          if (CONFIDENT[p]) { best = { base: p, framework: CONFIDENT[p], ambiguous: false, chain: chainToP }; break; }
-          if (!best && AMBIG[p]) best = { base: p, framework: AMBIG[p], ambiguous: true, chain: chainToP };
+          const h = baseHit(p);
+          if (h && !h.ambiguous) { best = { base: p, ...h, chain: chainToP }; break; }
+          if (!best && h) best = { base: p, ...h, chain: chainToP };
           if (!seen.has(p)) { seen.add(p); stack.push([p, chainToP]); }
         }
         if (best && !best.ambiguous) break;  // confident hit — stop early
       }
       if (best) {
-        out.push({ name: cname, filepath: info.filepath, framework: best.framework, base: best.base, ambiguous: best.ambiguous, chain: best.chain, method_count: info.methodCount, methods: info.methods });
+        // A bare framework base the index does not define: the framework's name needs an
+        // import, in this file or anywhere in the index; without one it is the name alone.
+        let unimported = false;
+        if (!best.own && !best.base.includes('.') && !best.ambiguous) {
+          const here = fileImports.get(info.filepath);
+          if (!(here && here.has(best.framework)) && !importedInIndex(best.framework)) { best.ambiguous = true; unimported = true; }
+        }
+        out.push({ name: cname, filepath: info.filepath, line: info.line, framework: best.framework, base: best.base, ambiguous: best.ambiguous, ...(best.own ? { own: true } : {}), ...(unimported ? { unimported: true } : {}), chain: best.chain, method_count: info.methodCount, methods: info.methods });
       }
     }
 
@@ -698,7 +778,10 @@ class _AIMLMethods {
     // false positives — a `"token_str": " dalle"` BPE entry matches DALL·E, and
     // "diffusion"/"latent"/etc. tokens match too. Mirrors the data-file skip in
     // listPostTraining / listReasoning. Markers must come from source, not data.
-    const reSkipFile = /\.(?:md|markdown|mdx|rst|ya?ml|json|jsonl|csv|tsv|lock)$/i;
+    // Not plain text either (PROSE_OR_DATA_FILE, part B of ai-ml-corrections-labels-prose-datasets-renames):
+    // 41 of the 42 sites on the Grokking notebooks were lines of reviews.txt, a data file of movie
+    // reviews ("latent", "diffusion", "DALL-E"). listReasoning and listExplainability already skipped .txt.
+    const reSkipFile = PROSE_OR_DATA_FILE;
     const reComment = (t) => t.startsWith('//') || t.startsWith('#') || t.startsWith('*') || t.startsWith('/*');
 
     // Ambiguous markers that collide with non-vision usage: YOLO (pop-culture
@@ -821,7 +904,8 @@ class _AIMLMethods {
     // (a) #140 precision: skip doc + DATA/fixture files. Markdown/rst is prose;
     // YAML/JSON/JSONL/CSV/lock are configs and recorded test cassettes where
     // concept words ("RLHF", "distillation") appear as prose, not code.
-    const reSkipFile = /\.(?:md|markdown|mdx|rst|ya?ml|json|jsonl|csv|lock)$/i;
+    // `.txt`, `.log` and `.tsv` since 2026-12-23, as listMultimodal: plain text is prose or data.
+    const reSkipFile = PROSE_OR_DATA_FILE;
     const reComment = (t) => t.startsWith('//') || t.startsWith('#') || t.startsWith('*') || t.startsWith('/*');
 
     const out = [];
@@ -992,9 +1076,10 @@ class _AIMLMethods {
       // of arg form (was: required a quoted literal, so variable args were missed
       // entirely), then extract+resolve the id below. `not` skips a `def`.
       { re: /\bload_dataset\s*\(/, not: /\bdef\s+load_dataset/,          fam: HF, fmt: 'load_dataset', argId: true },
-      { re: /\bsklearn\.datasets\.(\w+)|(?:^|[^.\w])datasets\.((?:load|fetch|make)_\w+)\s*\(/, fam: SK, fmt: 'sklearn.datasets' },
-      { re: /\b(?:tf\.)?keras\.datasets\.(\w+)/,                         fam: TF, fmt: 'keras.datasets' },
-      { re: /\btorch(?:vision|audio|text)\.datasets\.(\w+)/,             fam: TV, fmt: 'torchvision.datasets' },
+      // The import form too (part C of ai-ml-corrections-labels-prose-datasets-renames): five Grokking notebooks have `from keras.datasets import mnist` and then `mnist.load_data()`, which no attribute-path rule sees. The first name imported is the id.
+      { re: /\bsklearn\.datasets\.(\w+)|(?:^|[^.\w])datasets\.((?:load|fetch|make)_\w+)\s*\(|^\s*from\s+sklearn\.datasets\s+import\s+\(?\s*(\w+)/, fam: SK, fmt: 'sklearn.datasets' },
+      { re: /\b(?:tf\.)?keras\.datasets\.(\w+)|^\s*from\s+(?:tensorflow\.|tf\.)?keras\.datasets\s+import\s+\(?\s*(\w+)/, fam: TF, fmt: 'keras.datasets' },
+      { re: /\btorch(?:vision|audio|text)\.datasets\.(\w+)|^\s*from\s+torch(?:vision|audio|text)\.datasets\s+import\s+\(?\s*(\w+)/, fam: TV, fmt: 'torchvision.datasets' },
       { re: /\btfds\.load\s*\(/,                                         fam: TF, fmt: 'tfds.load', argId: true },
       // DVC (data versioning, MLOps) — distinctive dvc.api / DVCFileSystem
       // access; surfaced in Datasets as a versioned-data loader.
@@ -1145,6 +1230,17 @@ class _AIMLMethods {
     // dropped one heuristic .fit site from a plain --training on .sr_gh, a change with no option given.
     const reTestPath = /(?:^|[\\/])(?:tests?|conftest)(?:[\\/]|\.)|(?:^|[\\/])test_[^\\/]*$|_test\.[A-Za-z0-9]+$/i;
     const out = [];
+    // part A: `.backward()`, `zero_grad()` and `optimizer.step()` are PyTorch's names and also
+    // anyone's. With a PyTorch import anywhere in the index the family is PyTorch, as before.
+    // With none: OWN_CODE when the index defines a function of that name, else `PyTorch?`.
+    let torchInIndex = null;
+    const hasTorch = () => { if (torchInIndex == null) { torchInIndex = false; for (const [, ls] of this._scanLines()) if (linesImport(ls, 'PyTorch')) { torchInIndex = true; break; } } return torchInIndex; };
+    let ownNames = null;
+    const definesFn = (leaf) => {
+      if (!ownNames) { ownNames = new Set(); this._ensureFunctionIndex(); for (const fns of Object.values(this.functionIndex || {})) for (const n of Object.keys(fns)) ownNames.add(n.replace(/@\d+$/, '').split(/::|\./).pop()); }
+      return ownNames.has(leaf);
+    };
+    const torchFamily = (leaf) => (hasTorch() ? PT : definesFn(leaf) ? OWN_CODE : `${PT}?`);
     for (const [filepath, lines] of this._scanLines()) {
       const isTest = reTestPath.test(filepath);
       const fileHasML = lines.some(l => /\b(?:import|from)\s+(?:sklearn|keras|tensorflow|tf|torch|xgboost|lightgbm)\b/.test(l));
@@ -1164,9 +1260,9 @@ class _AIMLMethods {
           out.push({ name: name || marker, filepath, line: i + 1, kind, family, tier, marker, tag, snippet: trimmed.slice(0, 200) });
 
         // Tier A loop [mechanical] — most specific first.
-        if (reBackward.test(line)) { push('training-loop', PT, 'A', 'backward', 'mechanical'); continue; }
-        if (reZeroGrad.test(line)) { push('training-loop', PT, 'A', 'zero_grad', 'mechanical'); continue; }
-        if (reOptStep.test(line))  { push('training-loop', PT, 'A', 'optimizer.step', 'mechanical'); continue; }
+        if (reBackward.test(line)) { push('training-loop', torchFamily('backward'), 'A', 'backward', 'mechanical'); continue; }
+        if (reZeroGrad.test(line)) { push('training-loop', torchFamily('zero_grad'), 'A', 'zero_grad', 'mechanical'); continue; }
+        if (reOptStep.test(line))  { push('training-loop', torchFamily('step'), 'A', 'optimizer.step', 'mechanical'); continue; }
         if (reGradTape.test(line)) { push('training-loop', KT, 'A', 'GradientTape', 'mechanical'); continue; }
         if (reTrainerTrain.test(line)) { push('training-loop', HF, 'A', 'trainer.train', 'mechanical'); continue; }
         if (reTrainer.test(line))  { push('training-loop', HF, 'A', 'Trainer', 'mechanical'); continue; }
@@ -2947,7 +3043,7 @@ export const REASONING_DRILLDOWN = {
 export const MODELS_DRILLDOWN = {
   keyFn: m => `${m.framework}|${m.name}`,
   pick:  m => ({ name: m.name, filepath: m.filepath, line: m.line, base: m.base, method_count: m.method_count }),
-  row:   m => ({ framework: m.framework, base: m.base, name: m.name, ambiguous: m.ambiguous, method_count: m.method_count }),
+  row:   m => ({ framework: m.framework, base: m.base, name: m.name, ambiguous: m.ambiguous, ...(m.own ? { own: true } : {}), ...(m.unimported ? { unimported: true } : {}), method_count: m.method_count }),
   sort:  (a, b) => b.method_count - a.method_count,   // biggest classes first (parity with the old route)
 };
 // Basename of a model-artifact path (./models/foo.gguf -> foo.gguf) so the same

@@ -68,6 +68,7 @@ This file is the canonical reference for every CodeExam command-line flag.
 
 - **Does**: (Re)infers descriptive names for an existing index — writes `rename_map.json` + `import_map.json` without rebuilding the index itself.
 - **Good for**: Retro-fitting the rename overlays (_KW_, _CMD_, _IMPORT_, _NAME_) onto an existing index, e.g. after improving the inference code or after upgrading from a CodeExam version that didn't have a particular rename tier.
+- **Changed 2026-12-23**: fewer readable names are renamed. A name holding a capitalised word of four letters or more (`MSELoss`, `LSTMCell`, `isChild`, `onCreate`) is left alone, and so is an all-capitals acronym of three to six letters (`SGD`, `AES`) in any file that is not JavaScript or TypeScript, where a minifier writes names of that shape. Before, a class `LSTMCell` in a Python notebook was shown as `LSTMCell_KW_N_HIDDEN_GET_PARAMETERS_PREV_HIDDEN_2`. Run this option on an index built earlier to drop such names from it. Still renamed: Python's double-underscore methods (`Tensor::__init__` gets a suffix that tells its many definitions apart) and short names with no four-letter word (`w_sum`).
 - **Couples with**: `--index-path`, `--rename-min-lines`. The `--no-rename` flag is independent — it disables display-time renames, not their generation.
 - **Naming**: matches `--build-index` family. *(rationale unknown — investigate)* whether the asymmetry with the noun-only flags like `--digest` is intentional.
 - **Verified against**: `src/argparse.js:202`

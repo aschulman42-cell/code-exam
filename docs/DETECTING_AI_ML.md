@@ -94,10 +94,10 @@ Pipelines view above is synthesized from their co-occurrence.
 | Embeddings / Vectors | `--embeddings` (`--vectors`) | embedding + vector-search sites: cloud SDKs and frameworks (`OpenAIEmbeddings`, `embeddings.create`, `SentenceTransformer`), local runtimes (node-llama-cpp `createEmbeddingContext`, llama.cpp `llama_get_embeddings`, Ollama `/api/embed`, an OpenAI-compatible `/v1/embeddings`), an embedding model named by file or id (`nomic-embed-text-v1.5.Q8_0.gguf`, `BAAI/bge-small-en-v1.5`), vector stores (FAISS / Chroma), similarity search |
 | Structured Output | `--structured-output` | schema-constrained output (`with_structured_output`, `response_format`) and grammar-constrained output of the local runtimes (`createGrammarForJsonSchema`, `LlamaGrammar`, `json_schema_to_grammar`) |
 | Inference | `--inference` | local generation / prediction (`generate`, `no_grad`, `.predict`; the llama.cpp C API `llama_decode` / `llama_sampler_sample`; MLX and ctranslate2 in a file that imports them) |
-| Training | `--training` | training sites (PyTorch loops, HF `Trainer`, `.fit`) |
+| Training | `--training` | training sites (PyTorch loops, HF `Trainer`, `.fit`); a loop over the code's own `backward` reads `own code` |
 | Datasets | `--datasets` | dataset defs and loaders (`Dataset` / `IterableDataset`, `tf.data`) |
 | Artifacts | `--artifacts` | model load/save (`from_pretrained`, GGUF, safetensors, llama.cpp's `llama_model_load_from_file`) + quantization (BitsAndBytes / GPTQ / AWQ) |
-| Models (defined) | `--models` | model classes by inheritance (`nn.Module` / Keras / scikit-learn) |
+| Models (defined) | `--models` | model classes by inheritance (`nn.Module` / Keras / scikit-learn; `own code` when the base class is defined in the index) |
 | Kernels | `--kernels` | GPU kernels (CUDA `__global__`, Triton `@triton.jit`, numba) |
 | Multimodal / Vision | `--multimodal` (`--vision`) | vision encoders (CLIP/ViT), CNNs (ResNet), detection/segmentation (YOLO/U-Net), generative (diffusion/VAE) |
 | Post-training | `--post-training` (`--finetuning`) | fine-tuning / alignment (LoRA/PEFT, SFT/DPO/PPO/GRPO, distillation) |
@@ -296,6 +296,52 @@ other way when `--models` has rows. The GUI's empty Models section says the same
 the count. Other pairs a reader could confuse are not cross-pointed (`--embeddings` and
 `--models-used`; `--inference` and `--llm-calls`; `--artifacts` and `--models-used`); the
 general answer is the command of issue #304.
+
+**A framework is named only on evidence (since 2026-12-23).** A model class is found by what it
+extends, and a bare base name (`Layer`, `Model`, `Module`, `BaseEstimator`) is a name anyone
+may give a class; `.backward()`, `zero_grad()` and `optimizer.step()` are methods anyone may
+write. On an index of the *Grokking Deep Learning* notebooks, which build deep learning on
+NumPy with no framework, `--models` said "27 model classes (Keras 27)" because each extends
+the notebooks' own `Layer`, and `--training` said "PyTorch 140" for the notebooks' own
+`backward`. The label now follows what the index shows:
+
+- **`own code`**: the base class (for `--training`, the method called) is defined in the index
+  itself, and for `--training` no file imports PyTorch. The row stays: the class is a model and
+  the site is a training loop, whoever wrote the framework. The digest's `Model:` line says the
+  same (`own code (via Layer)`).
+- **the framework's name**: the base is qualified (`nn.Module`, `keras.layers.Layer`), or it is
+  a bare name and some file in the index imports that framework. As before.
+- **the framework's name with `?`** (`Keras?`, `PyTorch?`): a bare name, not defined in the
+  index, and no import of the framework anywhere in it. Named for the name alone.
+
+An import is read from a line that starts with `import` or `from`; the index is searched as a
+whole, so a model file that gets `Layer` through a project module still reads Keras when Keras
+is imported elsewhere. Not covered: a class the index defines that itself extends a framework
+class is followed to the framework, but a from-scratch class with no base class at all
+(`Tensor`, an optimizer, a loss) is not a model row yet.
+
+**Plain text is not read for concept words (since 2026-12-23).** `--multimodal` and
+`--post-training` match words (`latent`, `diffusion`, `DALL-E`, `distillation`), so they skip
+files that hold prose or data: Markdown and reStructuredText, YAML, JSON, CSV and TSV, and now
+`.txt` and `.log` and the prose files with no extension (`LICENSE`, `README`, `NOTICE`,
+`COPYING`, `AUTHORS`, `CHANGELOG`, `CONTRIBUTING`). On the same notebooks index 41 of the 42
+multimodal sites were lines of `reviews.txt`, a data file of movie reviews, and the other was "LATENT OR OTHER DEFECTS" in a licence. A concept named only in a README is
+therefore not listed here; `--reasoning` and `--explainability` already worked this way.
+
+**Bulk data files are not read at all (since 2026-12-23).** A plain-text file (`.txt`, `.log`,
+`.csv`, `.tsv`, `.jsonl`, `.dat`) of over a million characters is data, and no AI/ML listing
+reads it. The notebooks index holds three (`reviews.txt`, `ham.txt`, `spam.txt`: 66 of its 78
+million characters), and Models Used took 18 seconds, and Pipelines 30, to say "none"; they now
+take about 2. A model id or a library call that appears only inside such a file is not listed.
+
+**A Models row leads to its class (since 2026-12-23).** Each row carries the line the class
+starts on, so the GUI opens the definition and not the top of the file. A class defined more
+than once in one file is one row, at its first definition.
+
+**`--datasets` reads the import form (since 2026-12-23).** `from keras.datasets import mnist`,
+`from sklearn.datasets import load_iris` and `from torchvision.datasets import CIFAR10` are
+loader rows, named for the first name imported; before, only the attribute path
+(`keras.datasets.mnist`) was. Later names on the same import line are not listed.
 
 ## Infrastructure and DevOps
 

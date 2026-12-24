@@ -20,7 +20,7 @@ import { extractConcepts, conceptLabel } from '../core/vocabulary.js';
 import { extractDataStructures } from '../core/data-structs.js';
 import { extractClientServer } from '../core/client-server.js';
 import { isTestPath, leavesTestsOut, optionTestsTip, printTip } from '../core/test-paths.js';
-import { groupSites, groupPipelines, KERNELS_DRILLDOWN, MULTIMODAL_DRILLDOWN, POSTTRAINING_DRILLDOWN, REASONING_DRILLDOWN, MODELS_DRILLDOWN, ARTIFACTS_DRILLDOWN, DATASETS_DRILLDOWN, TOOLS_DRILLDOWN, TRAINING_DRILLDOWN, INFERENCE_DRILLDOWN, LLMCALLS_DRILLDOWN, CHAINS_DRILLDOWN, EMBEDDINGS_DRILLDOWN, STRUCTURED_OUTPUT_DRILLDOWN, EXPLAINABILITY_DRILLDOWN } from '../core/ai-ml-detectors.js';
+import { OWN_CODE, groupSites, groupPipelines, KERNELS_DRILLDOWN, MULTIMODAL_DRILLDOWN, POSTTRAINING_DRILLDOWN, REASONING_DRILLDOWN, MODELS_DRILLDOWN, ARTIFACTS_DRILLDOWN, DATASETS_DRILLDOWN, TOOLS_DRILLDOWN, TRAINING_DRILLDOWN, INFERENCE_DRILLDOWN, LLMCALLS_DRILLDOWN, CHAINS_DRILLDOWN, EMBEDDINGS_DRILLDOWN, STRUCTURED_OUTPUT_DRILLDOWN, EXPLAINABILITY_DRILLDOWN } from '../core/ai-ml-detectors.js';
 
 
 // ========================================================================
@@ -471,6 +471,7 @@ export function doListTraining(index, args) {
   }
   console.log(`\n${groups.length} unique training site${groups.length === 1 ? '' : 's'} (${training.length} instance${training.length === 1 ? '' : 's'}); use -v for every site + snippet.`);
   if (tierB) console.log(`  (~ = heuristic .fit() call — gated on ML imports, def-fit excluded)`);
+  for (const l of frameworkLegend(training.map((t) => ({ framework: t.family, own: t.family === OWN_CODE, unimported: /\?$/.test(t.family || '') })), 'training')) console.log(l);
   noTestsTip(training, args);
 }
 
@@ -1358,6 +1359,7 @@ export function doListModels(index, args) {
       }
     }
     if (usedAmb) console.log(`\n  (inst: ~N = bare-name count — same-named classes exist, sites may mix them; #85)`);
+    for (const l of frameworkLegend(models)) console.log(l);
     console.log(`\n  Tip: --class-tree renders the full class hierarchy as a tree.`);
     console.log(`  Tip: --digest <Class> lists every instantiation with callers + source. Its`);
     console.log(`       "Instantiation sites" section counts ALL references (imports, isinstance,`);
@@ -1379,8 +1381,28 @@ export function doListModels(index, args) {
     console.log(`${fw.padEnd(14)}  ${String(m.method_count).padStart(5)}  ${name.padEnd(34)}  ${base.padEnd(22)}  ${cnt}`);
   }
   console.log(`\n${groups.length} unique model${groups.length === 1 ? '' : 's'} (${models.length} instance${models.length === 1 ? '' : 's'}); use -v for inheritance chains, methods, and instantiation sites.`);
+  for (const l of frameworkLegend(models)) console.log(l);
   console.log(`  Tip: --class-tree renders the full class hierarchy as a tree.`);
   noTestsTip(models, args, 'model classes');
+}
+
+/**
+ * The lines under --models and --training that say what "own code" and a trailing "?" mean,
+ * printed only when a row carries one (ai-ml-corrections-labels-prose-datasets-renames, part A).
+ */
+export function frameworkLegend(rows, what = 'models') {
+  const out = [];
+  if (rows.some((r) => r.own)) {
+    out.push(what === 'training'
+      ? `  (${OWN_CODE} = the index defines the method called (backward, zero_grad, step) and imports no PyTorch: a training loop this code implements itself)`
+      : `  (${OWN_CODE} = the base class is defined in this index, not imported from a framework: a model this code implements itself)`);
+  }
+  if (rows.some((r) => r.unimported)) {
+    out.push(what === 'training'
+      ? '  (PyTorch? = named for the method alone: no PyTorch import in the index, and no definition of the method either)'
+      : '  (a framework with ? and no import of it anywhere in the index = named for the base class\'s bare name alone; verify)');
+  }
+  return out;
 }
 
 // #194: data structures (struct/enum/union/typedef/trait/interface/record),

@@ -296,8 +296,10 @@ const _REAL_SHORT_NAMES = new Set([
 /**
  * Determine if a function name is "opaque" (obfuscated or too short to be meaningful).
  * Returns true if the name should be a candidate for renaming.
+ *
+ * `filepath`, when given, lets the rule for all-capitals acronyms know the language (below).
  */
-export function isOpaqueName(name) {
+export function isOpaqueName(name, filepath = null) {
   if (!name || name.length === 0) return false;
   // Strip class qualifier for analysis
   const bare = name.includes('::') ? name.split('::').pop() : name;
@@ -317,6 +319,19 @@ export function isOpaqueName(name) {
   if (/^[a-z]{3,}_[a-z]{3,}/.test(clean)) return false;
   // ALL_CAPS with underscores — likely a constant (SOME_CONSTANT)
   if (/^[A-Z][A-Z0-9_]{3,}$/.test(clean)) return false;
+  // A capitalised word of four letters or more anywhere in the name is a word someone wrote:
+  // MSELoss, LSTMCell, RNNCell, GELUTanh, isChild, onCreate, rmSync. Before 2026-12-23 only a
+  // name that STARTED with such a word was readable, so an acronym-led class name or a
+  // two-letter verb prefix made the whole name opaque, and readable code was renamed
+  // (LSTMCell_KW_N_HIDDEN_...; 12,852 names in the Android 1.5 Java index). Measured on the
+  // minified .cli_js_from_claude_exe index: the 138 distinct names this releases are all real
+  // names the bundle kept (getToken, toString, isEmoji); none is under six characters.
+  if (/[A-Z][a-z]{3,}/.test(clean)) return false;
+  // An all-capitals acronym of three to six letters (SGD, RNN, MLP, AES, UTC) is a name, except
+  // in JavaScript and TypeScript, where a minifier writes names of exactly this shape (DCH,
+  // UKH: 693 on the same minified index). Decided by the file's language, so it needs the path;
+  // without one the name stays a candidate, as before.
+  if (filepath && /^[A-Z]{3,6}\d{0,2}$/.test(clean) && !/\.(?:[cm]?jsx?|tsx?)$/i.test(filepath)) return false;
   // Long name (>8 chars) that contains lowercase — probably meaningful enough
   if (clean.length > 8 && /[a-z]/.test(clean)) return false;
   // All lowercase 3+ chars — could be a real word not in our list, be conservative
@@ -543,7 +558,7 @@ export function inferAllNames(idx, { minFuncLines = 0 } = {}) {
   let totalRenamableFns = 0;
   for (const [filepath, funcs] of Object.entries(idx.functionIndex)) {
     for (const [funcName, info] of Object.entries(funcs)) {
-      if (!isOpaqueName(funcName)) continue;
+      if (!isOpaqueName(funcName, filepath)) continue;
       const lines = idx.fileLines.get(filepath);
       if (!lines) continue;
       // #4: skip short functions below --rename-min-lines threshold
@@ -567,7 +582,7 @@ export function inferAllNames(idx, { minFuncLines = 0 } = {}) {
   // ----------------------------------------------------------------------
   for (const [filepath, funcs] of Object.entries(idx.functionIndex)) {
     for (const [funcName, info] of Object.entries(funcs)) {
-      if (!isOpaqueName(funcName)) continue;
+      if (!isOpaqueName(funcName, filepath)) continue;
 
       const lines = idx.fileLines.get(filepath);
       if (!lines) continue;

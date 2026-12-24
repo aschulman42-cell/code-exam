@@ -105,7 +105,18 @@ A fallback used when the detector couldn't assign a family, framework, or groupi
 
 Both surfaces. Example: a heuristic hit with no family renders as `~?` (the heuristic tilde plus an
 unknown family). A trailing `?` appended to a framework name additionally flags that the framework
-attribution is ambiguous.
+attribution is ambiguous: the class extends a bare name (`Layer`, `Model`, `Module`) that more than
+one framework uses, or (since 2026-12-23) a bare name whose framework no file in the index imports,
+and in `--training` a `backward` / `zero_grad` / `optimizer.step` call in an index that neither
+imports PyTorch nor defines that method (`PyTorch?`).
+
+## `own code` — implemented here, not a framework's
+
+In the Framework column of `--models` (and the GUI's Models section, and the digest's `Model:`
+line) and the Family column of `--training`: the base class a model extends, or the method a
+training loop calls, is defined in the index itself. The code implements the thing; it does not
+use Keras or PyTorch for it. Both listings print a one-line legend when a row carries the label.
+See [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md).
 
 ## Test / example / demo code
 

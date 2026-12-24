@@ -301,7 +301,8 @@ async function loadSectionData(sectionId, filter = '') {
           ],
           countOf: m => m.count,
           onItemClick: m => drilldownGroupClick(m, `Model: ${m.name}`, { columns: FILEPATH_SITE_COLS }),
-          title: m => `${m.framework} · ${m.name}${m.base ? ' ◂ ' + m.base : ''}\n${m.method_count} method${m.method_count === 1 ? '' : 's'}`,
+          title: m => `${m.framework} · ${m.name}${m.base ? ' ◂ ' + m.base : ''}\n${m.method_count} method${m.method_count === 1 ? '' : 's'}`
+            + (m.own ? '\nown code: the base class is defined in this index, not imported from a framework' : m.unimported ? '\nnamed for the base class name alone: no import of this framework anywhere in the index' : ''),
           footer: data.total > data.models.length ? `${data.models.length} of ${data.total} shown` : '',
         });
         badge.textContent = data.instances != null ? data.instances : data.total;

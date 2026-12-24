@@ -58,7 +58,12 @@ applied at display time by default — `--no-rename` shows the raw tokens, and i
 display toggle is **View → Show Inferred Name Suffixes** — and are included in search.
 (`--rename-min-lines <n>` skips functions shorter than *n* when building the map.) The renaming
 isn't specific to quasi-source — CodeExam infers names wherever they're short or obscured — but
-minified and stripped artifacts are where it matters most. It does a reasonable job: the minified `jy8` becomes
+minified and stripped artifacts are where it matters most. (A name is left alone when it reads as
+one: since 2026-12-23 that includes any name holding a capitalised word of four letters or more,
+such as `MSELoss`, `LSTMCell`, `isChild` or `onCreate`, and, outside JavaScript and TypeScript, an
+all-capitals acronym of three to six letters such as `SGD` or `AES`. Before, those were renamed in
+ordinary readable code. An index built earlier keeps its old names until `--build-rename-map` is
+run on it again.) It does a reasonable job: the minified `jy8` becomes
 `jy8_KW_STRICT_MCP_CONFIG_PLUGIN_DIR` — the raw token kept, a descriptor appended from the
 distinctive strings it references — so a search for `MCP` or `PLUGIN` now reaches it. But
 this is *inference, not recovery*: the author's original name is unrecoverable. For

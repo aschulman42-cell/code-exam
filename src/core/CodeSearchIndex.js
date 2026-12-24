@@ -960,9 +960,21 @@ export class CodeSearchIndex {
       // AI/ML model classification (#84): framework + qualifying base, or null.
       // ancestorChain entries can carry a " [external]" suffix (e.g.
       // "nn.Module [external]") — strip any trailing [..] before matching.
-      model: classifyModelBase(
-        [...(hierarchy.extends || []), ...ancestorChain.flat()]
-          .map(s => String(s).replace(/\s*\[[^\]]*\]\s*$/, '').trim())),
+      // The label is --models' own row for this class when there is one, so the digest and the
+      // listing cannot disagree: a base the index defines reads "own code", and a bare name with
+      // no import of its framework carries the ? (2026-12-23; the digest said "Keras (via Layer)"
+      // for a class extending a Layer written in the same notebook).
+      model: (() => {
+        const byName = classifyModelBase(
+          [...(hierarchy.extends || []), ...ancestorChain.flat()]
+            .map(s => String(s).replace(/\s*\[[^\]]*\]\s*$/, '').trim()));
+        if (!byName) return null;
+        try {
+          const row = this.listModels().find((r) => r.name === bareClassName && r.filepath === filepath);
+          if (row) return { framework: row.framework, base: row.base, ambiguous: row.ambiguous, ...(row.own ? { own: true } : {}), ...(row.unimported ? { unimported: true } : {}) };
+        } catch { /* the name-only answer below */ }
+        return byName;
+      })(),
       methodCount: methodEntries.length,
       bareUnique: bareCount === 1,
       bareDuplicateCount: bareCount,

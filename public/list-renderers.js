@@ -1625,7 +1625,7 @@ export function renderModelList(container, models, total) {
     const fullChain = `${m.name} → ${chain.join(' → ')}`;
     const item = h('div', {
       className: 'list-item',
-      title: `${m.filepath || ''}\n${fullChain}${m.ambiguous ? '  (ambiguous base name — verify)' : ''}`,
+      title: `${m.filepath || ''}\n${fullChain}${m.own ? '  (own code: the base class is defined in this index, not imported from a framework)' : m.unimported ? '  (named for the base class name alone: no import of this framework anywhere in the index; verify)' : m.ambiguous ? '  (ambiguous base name — verify)' : ''}`,
     }, [
       h('span', { className: 'metric', text: fwLabel, style: 'min-width:72px;color:var(--accent,#6cf)' }),
       h('span', { className: 'name clickable', html: displayNameHtml(m.name), style: 'flex:2 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text-bright)' }),
