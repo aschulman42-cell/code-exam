@@ -144,12 +144,12 @@ const TOOLS = [
   },
   {
     name: 'multisect_search',
-    description: 'Find functions containing ALL specified terms (intersection search). Best for finding code that implements a specific concept described by multiple keywords.',
+    description: 'Find functions containing several terms together (intersection search). By default a function must hold at least 80% of the terms, which is every term when there are four or fewer; min_terms: 100 always requires every term. Best for finding code that implements a specific concept described by multiple keywords.',
     inputSchema: {
       type: 'object',
       properties: {
         terms: { type: 'string', description: 'Semicolon-separated search terms, e.g. "encrypt;certificate;validate". Prefix with NOT to exclude, e.g. "encrypt;NOT test". Use /regex/ for patterns.' },
-        min_terms: { type: 'number', description: 'Minimum percentage of terms that must match (0-100, default 80)' },
+        min_terms: { type: 'number', description: 'Minimum PERCENT of the terms a function must contain (1-100, default 80; rounded up to a whole number of terms, at least one). 100 requires every term. Not the same unit as the command line\'s --min-terms, which is a count and defaults to every term. The result says how many terms were required.' },
         max: { type: 'number', description: 'Max results (default 25)' },
         exclude_tests: EXCLUDE_TESTS_PROP,
       },
@@ -245,7 +245,8 @@ const TOOLS = [
       properties: {
         n: { type: 'number', description: 'How many tokens (default 50)' },
         with_sites: { type: 'boolean', description: 'Include 1-2 example file paths per term (default false — omit for a compact terms-only list; use search to locate a term)' },
-        filter: { type: 'string', description: 'Filter vocabulary to files matching this path substring' },
+        filter: { type: 'string', description: 'Keep only tokens containing this substring, or matching /regex/ (a filter on the token, not on file paths; use "in" for paths)' },
+        in: { type: 'string', description: 'Take the vocabulary only from files whose path contains this substring (the command line\'s --in). Scores and counts are then within those files.' },
       },
     },
   },
@@ -720,7 +721,7 @@ function _capabilitiesText() {
     'CodeExam examines an indexed codebase deterministically; you supply the judgment. Which tool to reach for:',
     '',
     '- Orientation: overview (start here), concepts (the words the code seems to be about: what to look for next), stats, vocabulary, list_files, list_functions, list_classes, list_mechanisms (what the codebase is made of, between a function and a file; built once by --build-mechanisms), data_structures, command_catalog, models_used, client_server, referenced_resources; list_indexes / load_index to switch indexes.',
-    '- Find code: search (literal text), regex_search, multisect_search (functions holding ALL of several terms).',
+    '- Find code: search (literal text), regex_search, multisect_search (functions holding several terms together: at least 80% of them by default, min_terms: 100 for every one).',
     '- Read code: extract <file@func>, show_file, digest (callers, callees, strings and structure in one view).',
     '- Cross-reference: callers, callees, call_tree, most_called, hotspots, entry_points, struct_dupes.',
     '- Patent claim to code, the claim workflow:',
@@ -787,7 +788,11 @@ function handleToolRaw(name, args) {
         return `No functions match terms: ${args.terms}` + tip;
       }
       const fnCount = results.function_matches.length;
-      const lines = [`Found ${fnCount} function matches` + (fnCount > max ? ` (showing top ${max}):` : ':')];
+      // The quorum in the unit it was applied in, so a reader comparing this with
+      // a command-line run (where --min-terms is a count, default all) can see
+      // why the two differ.
+      const quorum = `at least ${minTerms} of ${positiveCount} term${positiveCount === 1 ? '' : 's'} (min_terms ${Math.round(minPct * 100)}%${args.min_terms ? '' : ', the default'})`;
+      const lines = [`Found ${fnCount} function matches, each holding ${quorum}` + (fnCount > max ? ` (showing top ${max}):` : ':')];
       for (const f of results.function_matches.slice(0, max)) {
         lines.push(`  ${clipLine(f.function, 80)}  ${f.filepath}  (${f.terms_matched}/${positiveCount} terms, ${f.lines}L)`);
       }
@@ -1043,12 +1048,29 @@ function handleToolRaw(name, args) {
       // never had those tokens, which is how a bound stops being auditable.
       let withheld = 0;
       let withheldDetails = [];
-      const allVocab = index.getTopVocabulary(Number.MAX_SAFE_INTEGER, args.filter || null, null,
+      // mcp-tool-contracts-vocab-multisect: `filter` is the TOKEN filter and `in`
+      // the PATH filter, the command line's --filter / --in pair. The schema
+      // used to describe `filter` as a path filter while this passed it as the
+      // token filter, so an agent asking for one got the other.
+      const tokenFilter = args.filter ? String(args.filter) : null;
+      const pathFilter = args.in ? String(args.in) : null;
+      const allVocab = index.getTopVocabulary(Number.MAX_SAFE_INTEGER, tokenFilter, pathFilter,
         { onFiltered: (k, details) => { withheld += k; withheldDetails = details || []; } });
       const vocab = allVocab ? allVocab.slice(0, n) : allVocab;
-      if (!vocab || vocab.length === 0) return 'No vocabulary available (run --discover-vocabulary first or rebuild index)';
+      const scope = (tokenFilter ? ` matching "${tokenFilter}"` : '')
+        + (pathFilter ? ` in files whose path contains "${pathFilter}"` : '');
+      if (!vocab || vocab.length === 0) {
+        // A filter that matched nothing is not a missing vocabulary: say which.
+        if (pathFilter && !index.getTopVocabulary(1, null, pathFilter).length) {
+          return `No vocabulary in files whose path contains "${pathFilter}": no indexed code file has that in its path, or those files hold no vocabulary. list_files (filter: "${pathFilter}") shows which files match.`;
+        }
+        if (tokenFilter) {
+          return `No vocabulary tokens match "${tokenFilter}"${pathFilter ? ` in files whose path contains "${pathFilter}"` : ''}. "filter" is matched against the token itself (substring, or /regex/); search finds a word anywhere in the code.`;
+        }
+        return 'No vocabulary available (run --discover-vocabulary first or rebuild index)';
+      }
       const lines = [_rankedHeader(vocab.length, allVocab.length,
-        'domain vocabulary tokens' + (withSites ? '' : ' (terms only; pass with_sites:true for example paths)'),
+        'domain vocabulary tokens' + scope + (withSites ? '' : ' (terms only; pass with_sites:true for example paths)'),
         'Raise "n" to see more.')];
       if (withheld) {
         lines.push(`(${withheld} high-entropy token(s) withheld — random strings such as keys,`
@@ -1068,7 +1090,8 @@ function handleToolRaw(name, args) {
         }
       }
       const concepts = extractConcepts(index);
-      if (concepts.length) lines.push(`Potentially important concepts (with examples): ${concepts.map(conceptLabel).join(', ')}`, '');
+      // The concepts are the whole index's; say so when the list under them is narrowed.
+      if (concepts.length) lines.push(`Potentially important concepts${scope ? ' of the whole index, not narrowed' : ''} (with examples): ${concepts.map(conceptLabel).join(', ')}`, '');
       for (const v of vocab) {
         let line = `  ${v.score.toFixed(0)}\t${v.token}\t(${v.doc_freq} files, ${v.total_count} hits)`;
         if (withSites && v.top_files && v.top_files.length) {

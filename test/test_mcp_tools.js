@@ -175,6 +175,66 @@ describe('MCP tool-ergonomics fixes (#184)', () => {
     }
   });
 
+  // mcp-tool-contracts-vocab-multisect: each tool's schema says what its handler does.
+  const vocabTokens = (out) => out.split('\n').map((l) => /^\s+\d+\t(\S+)\t\(/.exec(l)).filter(Boolean).map((m) => m[1]);
+
+  it('vocabulary: "filter" narrows the tokens, as the schema says', () => {
+    const schema = TOOLS.find((t) => t.name === 'vocabulary').inputSchema.properties;
+    assert.match(schema.filter.description, /token/i);
+    assert.doesNotMatch(schema.filter.description, /path substring/i, 'filter is not a path filter');
+    const all = vocabTokens(handleTool('vocabulary', { n: 500 }));
+    assert.ok(all.some((t) => !/helper/i.test(t)), 'the fixture has tokens without "helper": ' + all.join(' '));
+    const out = handleTool('vocabulary', { n: 500, filter: 'helper' });
+    const got = vocabTokens(out);
+    assert.ok(got.length > 0, out);
+    assert.ok(got.every((t) => /helper/i.test(t)), 'only tokens containing the filter: ' + got.join(' '));
+    assert.match(out, /tokens matching "helper"/);
+  });
+
+  it('vocabulary: "in" narrows to files whose path contains the fragment', () => {
+    const schema = TOOLS.find((t) => t.name === 'vocabulary').inputSchema.properties;
+    assert.ok(schema.in, 'the schema has an "in" parameter');
+    assert.match(schema.in.description, /path/i);
+    // The vocabulary is taken from app.py alone, so what is distinctive is judged
+    // within it: its own names appear, which the three-file list does not carry.
+    const all = vocabTokens(handleTool('vocabulary', { n: 500 }));
+    const out = handleTool('vocabulary', { n: 500, in: 'app' });
+    const got = vocabTokens(out);
+    assert.ok(got.includes('Application') && got.includes('load_model'), out);
+    assert.ok(!all.includes('Application'), 'the whole-index list differs: ' + all.join(' '));
+    assert.match(out, /domain vocabulary tokens in files whose path contains "app"/);
+    // both together: the path picks the files, the filter picks among their tokens
+    const both = handleTool('vocabulary', { n: 500, in: 'app', filter: 'model' });
+    assert.deepEqual(vocabTokens(both), ['load_model'], both);
+    assert.match(both, /tokens matching "model" in files whose path contains "app"/);
+    // the old behaviour: "filter" given a path fragment must NOT act as a path filter
+    assert.match(handleTool('vocabulary', { filter: 'app.py' }), /No vocabulary tokens match "app\.py"/);
+  });
+
+  it('vocabulary: a filter or path that matches nothing says so, and does not say to rebuild', () => {
+    const a = handleTool('vocabulary', { filter: 'zzqqxx' });
+    assert.match(a, /No vocabulary tokens match "zzqqxx"/);
+    assert.doesNotMatch(a, /rebuild index/);
+    const b = handleTool('vocabulary', { in: 'no/such/dir' });
+    assert.match(b, /No vocabulary in files whose path contains "no\/such\/dir"/);
+    assert.doesNotMatch(b, /rebuild index/);
+  });
+
+  it('multisect_search: the schema names the unit of min_terms and that the command line differs', () => {
+    const d = TOOLS.find((t) => t.name === 'multisect_search').inputSchema.properties.min_terms.description;
+    assert.match(d, /percent/i);
+    assert.match(d, /default 80/);
+    assert.match(d, /--min-terms/);
+    assert.match(d, /count/i);
+  });
+
+  it('multisect_search: the result says how many terms a match needed', () => {
+    const out = handleTool('multisect_search', { terms: 'config;run', min_terms: 50 });
+    if (/function matches/.test(out)) assert.match(out, /at least 1 of 2 terms \(min_terms 50%\)/);
+    const dflt = handleTool('multisect_search', { terms: 'config;run' });
+    if (/function matches/.test(dflt)) assert.match(dflt, /at least 2 of 2 terms \(min_terms 80%, the default\)/);
+  });
+
   it('extract interim points at the assignment site, not an incidental mention (#184 item 4 interim)', () => {
     const out = handleTool('extract', { function_name: 'Widget' });
     assert.match(out, /not indexed as a function/);
