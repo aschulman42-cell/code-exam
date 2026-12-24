@@ -816,6 +816,7 @@ These modify how query results are rendered. They don't affect index state.
 #### `--claim-search <text>`
 
 - **Does**: Extract search terms from patent claim text (or `@file.txt`). LLM-based.
+- **Where it sits**: the earlier whole-claim path, one search for the whole claim over file bodies, kept as the quick screen across indexes and as the GUI's claim surface. To find where each element is implemented, use `--claim-locate`. The commands are compared in [`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md) ("How the claim commands fit together").
 - **Good for**: Patent-litigation use case — turn a claim's natural language into multisect-ready terms.
 - **Couples with**: `--llm`, `--model`, `--api-key`, `--temperature`, `--vocab-tight`, `--no-vocabulary`, `--show-prompt`, `--exclude-tests` / `--no-tests` (since 2026-11-23: the TIGHT and BROAD searches leave test, benchmark, mock and example files out, and the closing Tip says how many of the index's files that is). (`--use-claude` and `--claim-model` are deprecated aliases for `--llm claude` and `--model` respectively.)
 - **Naming**: noun-noun.
@@ -929,6 +930,98 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Naming**: verb-noun, like `--build-index`; "AI" names the engine family, as `--overview-by-ai` does.
 - **Verified against**: `src/argparse.js:494`
 
+#### `--claim-locate <claim>`
+
+- **Does**: Finds the code a claim reads on and reports each place as `file@symbol` with its line range. Takes inline text or `@file.txt` (`#` lines in the file are provenance and are not read as claim text). The default path, which the run labels `symbol-table discovery`, works one claim element at a time:
+  1. **Split.** The claim is split into elements (`--granularity`).
+  2. **Words.** One model call, shown the elements and nothing of the codebase, predicts the code words a programmer would use for each element.
+  3. **Candidates.** For each element CodeExam searches the index's function and class names for those words and for the element's own words, by stem as well as exactly, and keeps up to 25. A search of function bodies adds up to 8 more, for code whose name says nothing. With `--embed-candidates`, the functions nearest the element's wording are added as a third source. Test, mock, benchmark and example code is held back unless `--include-tests` is given.
+  4. **Pick.** One model call, shown every element's candidates together, picks the implementers among those real names (`--per-element-select` makes it one call per element).
+  5. **Verify.** Every pick is checked against the index and printed VERIFIED with its location or NOT FOUND. A name that does not exist is reported, never dropped silently.
+  6. **Navigate.** The callees of verified picks are promoted to rows of their own, up to two hops down and bounded, marked as reached by navigation (`--no-navigate` skips this).
+  7. **Refine.** Names that did not verify get one more round, in which the model is shown real nearby names (`--no-refine` skips this).
+
+  The run ends with what was held back as test code, a note when the targets are scattered across the call graph, and the model fees. `--targets-out <file>` writes the targets with a provenance block for `--claim-chart --targets @file`. If the model picks nothing, the run says so and writes no targets: the index may not hold the claimed mechanism, or its names may say too little.
+- **Good for**: Step 2 of the recommended path in [`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md): locate, then chart the targets file. Use it when the question is where a claim's elements are implemented, and when every cited place must be one the index confirms exists. It differs from `--claim-search` and `--claim-analyze`, which run one search for the whole claim over file bodies; the comparison table is under "How the claim commands fit together" in that page.
+- **One run is one sample**: on a cloud model two identical runs can return different targets. `--runs <n>` repeats the cycle and keeps everything any run found, with a count per target.
+- **Needs**: `--llm <provider>` or `--model <gguf>`. A projected cost above the claims guard stops the run before any call unless `--force` is given. `--show-prompt` prints the prompts and calls nothing.
+- **Couples with**: `--targets-out`, `--runs`, `--blind`, `--include-tests`, `--include-op`, `--granularity`, `--embed-candidates`, `--per-element-select`, `--no-navigate`, `--no-refine`, `--hunt`, `--propose-from-priors`, `--show-prompt`, `-v`, all LLM flags; `--claim-chart --targets` reads its output; `--hof` runs it on every drafted claim.
+- **Naming**: noun-verb, as `--claim-analyze`; "locate" because the output is places in the code and not a judgement about them.
+- **Verified against**: `src/commands/claim-locate.js` (`_doClaimLocate`, `retrievePerElement`, `candidatesForElement`, `contentCandidatesForWords`, `LOCATE_DEFAULTS`), `src/argparse.js` (`claim_locate`)
+
+#### `--targets-out <file>`
+
+- **Does**: With `--claim-locate`, writes the located targets to `<file>`, one `file@symbol` per line under a `#` line naming the element it answers. The file opens with a `#` provenance block: engine, model, index, the claim and a checksum of its text, the command, and a checksum of the targets. Under `--runs` each target carries `Runs-found: N/n`; under `--embed-candidates` each carries which search surfaced it. Nothing is written when no target was found.
+- **Good for**: Handing the targets to `--claim-chart --targets @<file>` with no hand-copying. The chart reports the provenance and says whether the file came from the same index and claim, and whether the targets were edited after the run.
+- **Couples with**: `--claim-locate`, `--claim-chart --targets`, `--runs`, `--embed-candidates`, `--hof`.
+- **Naming**: the `--targets` noun plus `-out`, as `--verdicts-out`.
+- **Verified against**: `src/commands/claim-locate.js` (`buildTargetsFileBody`, `buildTargetsProvenance`, `targetsChecksum`)
+
+#### `--runs <n>`
+
+- **Does**: With `--claim-locate`, repeats the words-candidates-pick cycle `n` times and keeps every target any run proposed, never only those all runs agree on. Each target is tallied `Runs-found: N/n` in the targets file. The fees are `n` times one run's and are stated before any call. Above one run the cap of 24 targets binds: the least-voted are cut and the run says how many.
+- **Good for**: Seeing which targets are firm and which appeared once. A single cloud run is one sample; in the measurement behind this option, identical runs lost one element's targets in 3 of 7.
+- **Refused**: with `--hunt` and `--propose-from-priors`, which run a different cycle. On a local model it runs but warns: all runs share one process, so the counts show warm-up and not run-to-run variation.
+- **Couples with**: `--claim-locate`, `--targets-out`, `--per-element-select`, `--embed-candidates` (the embedding is computed once), `--hof`.
+- **Naming**: plain count noun.
+- **Verified against**: `src/commands/claim-locate.js` (`_doClaimLocate`, `samplingLine`)
+
+#### `--blind`
+
+- **Does**: With `--claim-locate`, hides file paths and the codebase's identity from the model in the pick step, so the model chooses among bare symbol names. The words step never shows the codebase, with or without this option.
+- **Good for**: Showing that a result was found from the claim and the index and not recalled, when the codebase is a public one the model may have memorised.
+- **Couples with**: `--claim-locate`, `--hunt`, `--hof`.
+- **Naming**: bare adjective, the experimental-design term.
+- **Verified against**: `src/commands/claim-locate.js` (`buildSelectPrompt`, `compactNameList`)
+
+#### `--per-element-select`
+
+- **Does**: With `--claim-locate`, makes the pick step one model call per element in place of one call that sees every element's candidates together.
+- **Good for**: Measurement, and local runs where a shorter target list is worth more than recall. Pooled is the default because it measured better at finding the decisive function: on one claim, per-element picking gave fewer and denser targets (on-crux share 25% to 53%) and found the decisive function in 3 of 6 runs against 5 of 5.
+- **Couples with**: `--claim-locate`, `--runs`.
+- **Naming**: says what changes (the selection) and its unit.
+- **Verified against**: `src/commands/claim-locate.js` (`_doClaimLocate`, the measurement table in its comments)
+
+#### `--no-navigate` and `--no-refine`
+
+- **Does**: With `--claim-locate`, `--no-navigate` skips promoting the callees of verified picks to rows of their own, and `--no-refine` skips the one extra round offered for names that did not verify.
+- **Good for**: Reading what the model's picks alone amount to, and comparing a run with and without what the index adds.
+- **Couples with**: `--claim-locate`.
+- **Naming**: `--no-X` negation form.
+- **Verified against**: `src/commands/claim-locate.js` (`_doClaimLocate`, `LOCATE_DEFAULTS`), `src/argparse.js` (`no_navigate`, `no_refine`)
+
+#### `--hunt`, `--no-hunt`, `--hunt-rounds <n>`, `--hunt-calls <n>`
+
+- **Does**: With `--claim-locate`, replaces the fixed words-and-candidates search with one the model drives itself over several rounds: it may search the symbol table, list a class's members, ask for callers and callees, and read a function. At most `--hunt-rounds` model turns (default 8) and `--hunt-calls` tool calls (default 24). The report states the tool-call count and how the hunt ended, and a symbol the model names that appeared in none of its search results is rejected. `--no-hunt` turns the hunt off even when `--hunt` is given.
+- **Good for**: Trying whether a model that can look around finds what one fixed search misses. Off by default: it has not been measured to be better.
+- **Couples with**: `--claim-locate`, `--blind`, `--include-tests`. Refused with `--runs` above 1 and with `--embed-candidates`.
+- **Naming**: the informal name the work went by ("scavenger hunt"), kept short.
+- **Verified against**: `src/commands/claim-locate.js` (`runSymbolHunt`, `makeHuntTools`, `partitionSelections`, `HUNT_DEFAULTS`)
+
+#### `--propose-from-priors`
+
+- **Does**: With `--claim-locate`, the earlier path: the model is shown a profile of the codebase and names, from its own knowledge, the classes and methods it expects; CodeExam then verifies and navigates as on the default path.
+- **Good for**: Comparison only. It works on a codebase the model has seen in training and has nothing to recall on confidential code.
+- **Couples with**: `--claim-locate`. Refused with `--runs` above 1 and with `--embed-candidates`.
+- **Naming**: says where the proposals come from.
+- **Verified against**: `src/commands/claim-locate.js` (`buildProposePrompt`, `buildIndexProfile`)
+
+#### `--include-op`
+
+- **Does**: With `--claim-locate`, `--claim-chart` and `--claim-analyze`, admits pseudo-source (`.op` files, the strings dumped from binaries) as candidates. Left out by default.
+- **Good for**: An index that is mostly or wholly extracted from binaries, where the pseudo-source is the only code there is.
+- **Couples with**: `--claim-locate`, `--claim-chart`, `--claim-analyze`, `--embed-candidates`.
+- **Naming**: `--include-X`, as `--include-tests`.
+- **Verified against**: `src/argparse.js` (`include_op`), `src/commands/claim-locate.js` (`isPseudoSource` filter)
+
+#### `--granularity <fine|coarse>`
+
+- **Does**: Sets how the claim commands split a claim into elements when no `--elements` file is given: `fine` (default) or `coarse`. Any other value is refused.
+- **Good for**: Matching the rows of a chart to the way a claim is being argued; `coarse` gives fewer, longer elements.
+- **Couples with**: `--claim-locate`, `--claim-chart`, `--claim-analyze`, `--elements` (which supplies the split verbatim and overrides this).
+- **Naming**: plain noun with an enumerated value.
+- **Verified against**: `src/argparse.js` (`granularity`), `src/commands/claim-locate.js` (`splitClaimElements`)
+
 #### `--embed-candidates [n]`
 
 - **Does**: With `--claim-locate`, experimental and off by default (since 2026-11-29). For each claim element as written, also offers the model's pick the `n` functions (default 8, at most 25) that `--semantic-search` lists first for that element: rows in order, from each the function it shows and then the next ones it prints under that row, three a row at most (since 2026-12-04; before that, one a row, which on 212 self-test claims left 35% of the functions the claims were written from behind another function of their group). They are added after the candidates found by name, never in place of them; a function both searches found appears once. The per-element lines say how many came from each search, the targets file marks each target with the search that surfaced it (`# Found-by: embedding only (rank 1 for this element; in m185 [file] air-gapped.js)`, `# Found-by: name and embedding (...)`), and the run ends with what the embedding added, how many of the model's picks came only from it, and how many of its functions were offered to half or more of the elements. No extra model call: the embedding model is local.
@@ -943,6 +1036,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 #### `--claim-analyze <claim>`
 
 - **Does**: End-to-end patent claim analysis: extract terms → search → analyze top matches.
+- **Where it sits**: the end-to-end form of the `--claim-search` path: the same whole-claim search, then a model's analysis of the top matches. The commands are compared in [`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md) ("How the claim commands fit together").
 - **Good for**: The full claim-search-and-explain pipeline in one command.
 - **Couples with**: all LLM flags, all multisect flags, `--exclude-tests` / `--no-tests` (since 2026-11-23: the TIGHT, BROAD and neighbourhood searches leave test, benchmark, mock and example files out; the per-element arm already holds tests back unless `--include-tests` is given).
 - **Naming**: noun-verb.
@@ -952,7 +1046,8 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 
 - **Does**: Build one claim chart: a row per claim element with a PRESENT / PARTIAL / ASSUMED / ABSENT finding and the cited code, from `--targets` or its own per-element retrieval. The chart prints as Markdown; `--chart-html <file>` writes the self-contained printable page, `--chart-md <file>` the chart as a Markdown file (one section per element, wrapped, no wide table; `--chart-md-layout table` writes the stdout table instead), `--verdicts-out <file>` the per-target verdicts either form re-renders from with `--chart-html-from <sidecar>` and no model.
 - **Good for**: Reading a claim against a codebase element by element, with a citation per row a reader can check with `--extract`.
-- **Couples with**: `--targets`, `--elements`, `--claim-family`, `--chart-notes`, `--chart-title`, `--chart-subtitle`, `--chart-format`, `--chart-md-layout`, `--include-tests`, `--include-op`, all LLM flags.
+- **Where it sits**: step 3 of the recommended path when given `--targets @file` from `--claim-locate --targets-out`; without `--targets` it is the one-command form, which finds its own targets and is wider and less exact. The commands are compared in [`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md) ("How the claim commands fit together").
+- **Couples with**: `--claim-locate` (which writes the `--targets` file), `--targets`, `--elements`, `--claim-family`, `--chart-notes`, `--chart-title`, `--chart-subtitle`, `--chart-format`, `--chart-md-layout`, `--include-tests`, `--include-op`, all LLM flags.
 - **Naming**: noun-noun.
 - **Verified against**: `src/argparse.js:666`
 

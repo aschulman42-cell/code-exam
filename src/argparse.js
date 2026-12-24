@@ -2526,15 +2526,23 @@ LLM ANALYSIS:
                               a larger claimed system) instead of the model
                               re-deriving it on every element. Does not change
                               any verdict.
-  --claim-locate <claim>     Locate the code implementing a claim by asking the
-                              model to NAME the classes/methods it expects, then
-                              VERIFYING each name against the index and
-                              NAVIGATING callers/callees, promoting callees up
-                              to two hops down (bounded). Every proposal is
-                              reported verified (with file@symbol and line
-                              range) or NOT FOUND. Symbol names come from the
-                              model's domain knowledge; existence and location
-                              come from the index. Takes @file.txt or inline text.
+  --claim-locate <claim>     Locate the code implementing a claim, one element at
+                              a time. The model, shown the claim and nothing of
+                              the codebase, predicts code words for each element;
+                              CodeExam searches the index's function and class
+                              names (and function bodies) for them; the model
+                              then PICKS implementers among those real names.
+                              Each pick is VERIFIED against the index and its
+                              callees are NAVIGATED, promoted up to two hops
+                              down (bounded). Every pick is reported verified
+                              (with file@symbol and line range) or NOT FOUND.
+                              The words come from the model; the names,
+                              existence and location come from the index. Takes
+                              @file.txt or inline text. One cloud run is one
+                              sample (--runs); --targets-out writes the file
+                              --claim-chart --targets reads.
+  --no-navigate              --claim-locate: do not promote the callees of
+                              verified picks to rows of their own.
   --no-refine                --claim-locate: skip the one refine round that feeds
                               real nearby symbol names back for NOT FOUND guesses.
   --blind                    --claim-locate: hide file paths and codebase identity
