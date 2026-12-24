@@ -131,6 +131,28 @@ reads; CodeExam splits the claim and ranks real symbols. The audited chart with 
 verdicts stays a CLI command (`--claim-chart`), because a tool that runs a model from inside a
 model's tool call is the recursion this design avoids.
 
+## A recipe over the tools: seed search
+
+Some questions take a loop of tool calls, not one. "Find all the permission prompts" is one: you
+know a single label, and the others share no words with it. **Seed search** is the loop for that.
+Start from a known string or name, `digest` the function that holds it, collect the strings that
+are rare across the index, follow its callers and callees, search the rare strings again, and
+repeat until a round finds nothing new. Members are found because they sit beside a seed or behind
+the same dispatcher, not because they resemble it.
+
+The recipe, its rules and three worked examples are in
+[`skills/seed-search/SKILL.md`](skills/seed-search/SKILL.md). It is written as a Claude Code skill
+and reads as plain instructions for any agent:
+
+- **Claude Code**: copy the folder `docs/skills/seed-search/` to `.claude/skills/seed-search/` in
+  the project you are examining (or to `~/.claude/skills/seed-search/` for every project). Then
+  ask for a "seed search" from a string, or name the skill.
+- **Any other agent**: give it the file's text as instructions.
+
+It is a recipe, not a tool: there is no `seed_search` tool, and the agent makes every call and
+every judgment about what belongs. A mechanical version is proposed in issue #185. The loop takes
+many calls, and a small local model driving the tools has not been tried with it.
+
 ## Driving a local model through the tools
 
 A local GGUF model can drive the tool surface too. CodeExam's own **GUI Chat** was measured on
