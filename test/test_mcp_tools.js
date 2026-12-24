@@ -326,6 +326,38 @@ describe('#306 feedback at the point of failure', () => {
     assert.match(out, /REGULAR-EXPRESSION search/);
   });
 
+  // In minified code Tg7, TG7 and tg7 are three symbols. Both tools ignore case unless told not to
+  // (found 2026-12-24: a search for one three-letter name returned nine hits, two of them the name).
+  it('search ignores case by default and says how many hits differ only in case', () => {
+    const out = handleTool('search', { query: 'widget' });
+    assert.match(out, /const Widget = createComponent/);
+    assert.match(out, /3 of these match only when letter case is ignored/);
+    assert.match(out, /case_sensitive: true/);
+  });
+
+  it('search with case_sensitive leaves out the hits that differ in case', () => {
+    const miss = handleTool('search', { query: 'widget', case_sensitive: true });
+    assert.match(miss, /No results/);
+    assert.match(miss, /There are matches when letter case is ignored/);
+    assert.doesNotMatch(handleTool('search', { query: 'zzz_nothing_zzz', case_sensitive: true }), /letter case/);
+    const out = handleTool('search', { query: 'Widget', case_sensitive: true });
+    assert.match(out, /const Widget = createComponent/);
+    assert.doesNotMatch(out, /letter case/);
+  });
+
+  it('regex_search takes case_sensitive too', () => {
+    assert.match(handleTool('regex_search', { pattern: '^const widget\\b' }), /const Widget/);
+    assert.match(handleTool('regex_search', { pattern: '^const widget\\b' }), /1 of these match only when letter case is ignored/);
+    assert.match(handleTool('regex_search', { pattern: '^const widget\\b', case_sensitive: true }), /No results/);
+    assert.match(handleTool('regex_search', { pattern: '^const Widget\\b', case_sensitive: true }), /const Widget/);
+  });
+
+  it('both search tools list case_sensitive in their schemas', () => {
+    for (const n of ['search', 'regex_search']) {
+      assert.equal(TOOLS.find((t) => t.name === n).inputSchema.properties.case_sensitive.type, 'boolean');
+    }
+  });
+
   it('a successful search is NOT changed by any of this', () => {
     // These are failure-branch strings. A passing call must be untouched, or the
     // sweep measuring them cannot attribute anything.

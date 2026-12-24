@@ -118,7 +118,7 @@ directory:
 - `literal_index.json` — raw per-file line/content store *(required)*.
 - `inverted_index.json` — token → locations map powering search *(required)*.
 - `function_index.json` — per-file function / class / symbol structure *(required)*.
-- `string_table.json` — deduplicated distinctive long strings (≥8 chars), shared by funcstrings and search.
+- `string_table.json` — deduplicated distinctive long strings (≥8 chars), shared by funcstrings and search. Since 2026-12-24 it includes backtick strings that run over several lines, in JavaScript and TypeScript files; before that only strings that fit on one line were collected. A table built earlier is not updated on its own: delete `string_table.json` (it is rebuilt on next use) or rebuild the index. Until then a digest shows such a string with no count beside it.
 - `func_hashes.json` — cached per-function hashes for exact / near / structural dedup and funcstring intersection.
 - `rename_map.json` — inferred readable names (`_KW_`, `_NAME_`, `_IMPORT_`, `_CMD_`, `_FP_`; see [`STRUCTURAL_SEARCH.md`](STRUCTURAL_SEARCH.md)).
 - `import_map.json` — extracted import/export data feeding the import census and cross-index joins.

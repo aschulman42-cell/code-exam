@@ -47,6 +47,138 @@ import {
   _classifyCommandGate,
   escapeRegex, _computeTokenRelevance,
 } from './CSI-helpers.js';
+
+// ---------------------------------------------------------------------------
+// Backtick strings that run over more than one line.
+//
+// The digest's STRINGS IN BODY and the string table read one line at a time, so a prompt written
+// as one backtick string over many lines was in neither (found 2026-12-24: a 111-line prompt
+// builder listed a single string). This walks the lines once and returns each such string whole.
+// A one-line backtick string is left to the per-line scans, so nothing is counted twice.
+//
+// Limits, so that one stray backtick cannot swallow a file: only files of the JavaScript and
+// TypeScript family are read this way (isTemplateLiteralFile), and a string still open after
+// maxLines lines is dropped and the scan resumes on the line after the one that opened it.
+// A regular-expression literal is stepped over (a backtick or quote inside one opens nothing); whether
+// a slash starts one is judged from what precedes it, the usual approximation without a parser.
+// ---------------------------------------------------------------------------
+const TEMPLATE_LITERAL_EXT_RE = /\.(?:[cm]?jsx?|[cm]?tsx?)$/i;
+// 5000 lines: a program's help text can be one backtick string of well over a thousand lines (CodeExam's
+// own is 1,690), and a dropped string costs only a second pass over those lines.
+export const MULTILINE_TEMPLATE_MAX_LINES = 5000;
+const MULTILINE_TEMPLATE_MAX_CHARS = 4000;
+export function isTemplateLiteralFile(filepath) { return TEMPLATE_LITERAL_EXT_RE.test(String(filepath || '')); }
+
+/**
+ * @param {string[]} lines
+ * @param {{maxLines?: number}} [opts]
+ * @returns {{val: string, line: number, endLine: number}[]} val is the text between the backticks as
+ *   written (escapes and ${...} kept), cut at 4000 characters; line and endLine are 0-based.
+ */
+export function multiLineTemplateLiterals(lines, { maxLines = MULTILINE_TEMPLATE_MAX_LINES } = {}) {
+  const out = [];
+  // Open constructs, innermost last: 't' for a backtick string, or a number, the brace depth of a ${ }.
+  // Empty means ordinary code. Inside a ${ } the text is code again, and may open another string.
+  const stack = [];
+  let q = '';            // "'" or '"' inside a quoted string (never past its line), 'bc' in a block comment
+  let buf = '', openLine = -1;
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li] || '';
+    if (stack.length === 0 && q === '' && line.indexOf('`') === -1 && line.indexOf('/*') === -1) continue;
+    if (stack.length > 0 && li - openLine >= maxLines) {
+      stack.length = 0; q = ''; buf = '';
+      li = openLine;     // resume on the line after the one that opened it
+      continue;
+    }
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      const next = i + 1 < line.length ? line[i + 1] : '';
+      const open = stack.length > 0;
+      const top = open ? stack[stack.length - 1] : null;
+      if (q === 'bc') {
+        if (open) buf += ch;
+        if (ch === '*' && next === '/') { if (open) buf += next; q = ''; i++; }
+      } else if (q) {                       // quoted string
+        if (open) buf += ch;
+        if (ch === '\\') { if (open) buf += next; i++; }
+        else if (ch === q) q = '';
+      } else if (top === 't') {             // text of a backtick string
+        if (ch === '\\') { buf += ch + next; i++; }
+        else if (ch === '`') {
+          stack.pop();
+          if (stack.length > 0) buf += ch;
+          else {
+            if (li > openLine) {
+              out.push({
+                val: buf.length > MULTILINE_TEMPLATE_MAX_CHARS ? buf.slice(0, MULTILINE_TEMPLATE_MAX_CHARS) + '...' : buf,
+                line: openLine, endLine: li,
+              });
+            }
+            buf = '';
+          }
+        } else if (ch === '$' && next === '{') { buf += '${'; stack.push(1); i++; }
+        else buf += ch;
+      } else {                              // code: top level, or inside a ${ }
+        if (ch === '/' && next === '/') { if (open) buf += line.slice(i); break; }
+        if (ch === '`') {
+          if (open) buf += ch; else { buf = ''; openLine = li; }
+          stack.push('t');
+          continue;
+        }
+        if (open) buf += ch;
+        if (ch === '/' && next === '*') { if (open) buf += next; q = 'bc'; i++; }
+        else if (ch === '/' && _slashStartsRegex(line, i)) {
+          const end = _regexLiteralEnd(line, i);
+          if (end > i) { if (open) buf += line.slice(i + 1, end + 1); i = end; }
+        }
+        else if (ch === "'" || ch === '"') q = ch;
+        else if (open && ch === '{') stack[stack.length - 1]++;
+        else if (open && ch === '}') { if (--stack[stack.length - 1] === 0) stack.pop(); }
+      }
+    }
+    if (q === "'" || q === '"') q = '';     // a quoted string does not run past its line
+    if (stack.length > 0) buf += '\n';
+  }
+  return out;
+}
+
+// Does the slash at line[i] start a regular-expression literal, or is it a division? Judged from the
+// last thing before it on the line: an operator, an opening bracket, a keyword such as return, or nothing.
+const _REGEX_AFTER_WORD = new Set(['return', 'typeof', 'case', 'in', 'of', 'do', 'else', 'void', 'delete', 'throw', 'new', 'yield', 'await', 'instanceof']);
+function _slashStartsRegex(line, i) {
+  let j = i - 1;
+  while (j >= 0 && (line[j] === ' ' || line[j] === '\t')) j--;
+  if (j < 0) return true;
+  const p = line[j];
+  if ('(,=:[!&|?{};+-*%<>~^'.includes(p)) return true;
+  if (/[\w$]/.test(p)) {
+    let k = j;
+    while (k >= 0 && /[\w$]/.test(line[k])) k--;
+    return _REGEX_AFTER_WORD.has(line.slice(k + 1, j + 1));
+  }
+  return false;
+}
+// Index of the slash that closes the regular-expression literal opened at line[i], or -1 if the line
+// ends first (then it was not one).
+function _regexLiteralEnd(line, i) {
+  let inClass = false;
+  for (let k = i + 1; k < line.length; k++) {
+    const c = line[k];
+    if (c === '\\') k++;
+    else if (inClass) { if (c === ']') inClass = false; }
+    else if (c === '[') inClass = true;
+    else if (c === '/') return k;
+  }
+  return -1;
+}
+
+// The string table stores a quoted string with its basic escapes resolved; the digest reads the
+// string as written. Looking a digest string up both ways gives "\nDone." its count.
+function _unescapeBasic(raw) {
+  return raw.replace(/\\(.)/g, (m, c) =>
+    c === 'n' ? '\n' : c === 't' ? '\t' :
+    c === '"' ? '"' : c === "'" ? "'" : c === '\\' ? '\\' : m);
+}
 import {
   _funcNameTokens, _jaccardDistance, _pathDistance, _fileExt,
 } from './distance-helpers.js';
@@ -1085,6 +1217,9 @@ export class CodeSearchIndex {
         perClassStringCounts.set(val, (perClassStringCounts.get(val) || 0) + 1);
       }
     }
+    if (isTemplateLiteralFile(filepath)) {
+      for (const t of multiLineTemplateLiterals(bodyLines)) perClassStringCounts.set(t.val, (perClassStringCounts.get(t.val) || 0) + 1);
+    }
     let strTableMap = null;
     try {
       const strTable = (!commentsOnly && this.ensureStringTable) ? this.ensureStringTable(2, false) : null;
@@ -1095,7 +1230,7 @@ export class CodeSearchIndex {
         }
       }
     } catch { /* ignore */ }
-    const getGlobalCount = (val) => strTableMap ? strTableMap.get(val) ?? null : null;
+    const getGlobalCount = (val) => strTableMap ? strTableMap.get(val) ?? strTableMap.get(_unescapeBasic(val)) ?? null : null;
     const distinctiveStrings = [...perClassStringCounts.entries()]
       .map(([val, localCount]) => ({ val, localCount, globalCount: getGlobalCount(val) }))
       .sort((a, b) => {
@@ -1619,6 +1754,9 @@ export class CodeSearchIndex {
         perFileStringCounts.set(val, (perFileStringCounts.get(val) || 0) + 1);
       }
     }
+    if (isTemplateLiteralFile(filepath)) {
+      for (const t of multiLineTemplateLiterals(lines)) perFileStringCounts.set(t.val, (perFileStringCounts.get(t.val) || 0) + 1);
+    }
     let strTableMap = null;
     try {
       const strTable = (!commentsOnly && this.ensureStringTable) ? this.ensureStringTable(2, false) : null;
@@ -1629,7 +1767,7 @@ export class CodeSearchIndex {
         }
       }
     } catch { /* ignore */ }
-    const getGlobalCount = (val) => strTableMap ? strTableMap.get(val) ?? null : null;
+    const getGlobalCount = (val) => strTableMap ? strTableMap.get(val) ?? strTableMap.get(_unescapeBasic(val)) ?? null : null;
     const distinctiveStrings = [...perFileStringCounts.entries()]
       .map(([val, localCount]) => ({ val, localCount, globalCount: getGlobalCount(val) }))
       .sort((a, b) => {
@@ -1972,6 +2110,9 @@ export class CodeSearchIndex {
         perFuncStringCounts.set(val, (perFuncStringCounts.get(val) || 0) + 1);
       }
     }
+    if (isTemplateLiteralFile(filepath)) {
+      for (const t of multiLineTemplateLiterals(bodyLines)) perFuncStringCounts.set(t.val, (perFuncStringCounts.get(t.val) || 0) + 1);
+    }
     // Look up global frequency in string table (if available).
     // Build a value→count Map once for O(1) lookup instead of per-string linear scan.
     let strTableMap = null;
@@ -1984,7 +2125,7 @@ export class CodeSearchIndex {
         }
       }
     } catch { /* ignore */ }
-    const getGlobalCount = (val) => strTableMap ? strTableMap.get(val) ?? null : null;
+    const getGlobalCount = (val) => strTableMap ? strTableMap.get(val) ?? strTableMap.get(_unescapeBasic(val)) ?? null : null;
     const distinctiveStrings = [...perFuncStringCounts.entries()]
       .map(([val, localCount]) => ({ val, localCount, globalCount: getGlobalCount(val) }))
       // Sort by global count ascending (rarer first); nulls treated as rare
@@ -2232,13 +2373,22 @@ export class CodeSearchIndex {
           totalFound++;
         }
 
-        // Extract backtick template literals that start and end on the same line
-        // (Multi-line template literal tracking is deferred — fragile across 500K+ lines)
+        // Extract backtick template literals that start and end on the same line.
+        // Those that run over several lines are added after this loop.
         const btRe = /`([^`]{8,})`/g;
         while ((m = btRe.exec(line)) !== null) {
           const val = m[1].length > 4000 ? m[1].slice(0, 4000) + '...' : m[1];
           const func = this._findContainingFunctionFromBounds(funcBounds, lineNum);
           _addString(strings, val, filepath, lineNum, func);
+          totalFound++;
+        }
+      }
+
+      if (isTemplateLiteralFile(filepath)) {
+        for (const t of multiLineTemplateLiterals(lines)) {
+          if (t.val.trim().length < minLength) continue;
+          const func = this._findContainingFunctionFromBounds(funcBounds, t.line + 1);
+          _addString(strings, t.val, filepath, t.line + 1, func);
           totalFound++;
         }
       }

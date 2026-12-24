@@ -115,15 +115,33 @@ const EXCLUDE_TESTS_PROP = { type: 'boolean', description: 'Leave out results in
 const _tipTail = (n, noun, o = {}) => { const t = testsTip(n, noun, { option: 'exclude_tests', ...o }); return t ? `\n\n${t}` : ''; };
 const _tipTailInclude = (n, noun) => { const t = testsTip(n, noun, { include: 'include_tests: true' }); return t ? `\n\n${t}` : ''; };
 
+// search and regex_search ignore letter case unless asked not to. In minified code Tg7, TG7 and tg7 are three
+// symbols, so both tools take this option, and a default search says how many of its hits differ only in case.
+const CASE_SENSITIVE_PROP = { type: 'boolean', description: 'Match letter case exactly (default false). Use it for a minified name, where Tg7 and tG7 are different symbols.' };
+function _caseNote(hits, args, test) {
+  if (args.case_sensitive) return '';
+  let n = 0;
+  for (const r of hits) { try { if (!test(r.lineText || '')) n++; } catch { return ''; } }
+  if (n === 0) return '';
+  return `\n${n} of these match only when letter case is ignored. Pass case_sensitive: true to leave them out.`;
+}
+// A case-sensitive search that finds nothing says so when ignoring case would have found something.
+function _caseMiss(args, pattern, useRegex) {
+  if (!args.case_sensitive || !index) return '';
+  const any = index.searchLiteral(pattern, { useRegex, maxResults: 1, contextLines: 0 });
+  return any.length > 0 ? '\nThere are matches when letter case is ignored (case_sensitive: false).' : '';
+}
+
 const TOOLS = [
   {
     name: 'search',
-    description: 'Search the indexed codebase for a literal string. Returns matching lines with file paths, line numbers, and function context.',
+    description: 'Search the indexed codebase for a literal string. Returns matching lines with file paths, line numbers, and function context. Letter case is ignored unless case_sensitive is true.',
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Search string' },
         max: { type: 'number', description: 'Max results (default 25)' },
+        case_sensitive: CASE_SENSITIVE_PROP,
         exclude_tests: EXCLUDE_TESTS_PROP,
       },
       required: ['query'],
@@ -131,12 +149,13 @@ const TOOLS = [
   },
   {
     name: 'regex_search',
-    description: 'Search the indexed codebase with a regular expression. Returns matching lines with context.',
+    description: 'Search the indexed codebase with a regular expression. Returns matching lines with context. Letter case is ignored unless case_sensitive is true.',
     inputSchema: {
       type: 'object',
       properties: {
         pattern: { type: 'string', description: 'Regex pattern' },
         max: { type: 'number', description: 'Max results (default 25)' },
+        case_sensitive: CASE_SENSITIVE_PROP,
         exclude_tests: EXCLUDE_TESTS_PROP,
       },
       required: ['pattern'],
@@ -745,33 +764,35 @@ function handleToolRaw(name, args) {
       const query = args.query;
       const max = args.max || 25;
       const probe = Math.max(max * 5, args.exclude_tests ? 2000 : 200);  // look past `max` to report the true total (#272); further when test files will be dropped
-      const raw = index.searchLiteral(query, { maxResults: probe, contextLines: 0 });
+      const raw = index.searchLiteral(query, { maxResults: probe, contextLines: 0, caseSensitive: !!args.case_sensitive });
       const { kept: all, left } = withoutTests(raw, { exclude_tests: !!args.exclude_tests }, (r) => r.filePath);
       const tip = _tipTail(left, 'matches', { atLeast: raw.length >= probe });
-      if (all.length === 0) return _noSearchHits(`"${query}"`) + tip;
+      if (all.length === 0) return _noSearchHits(`"${query}"`) + _caseMiss(args, query, false) + tip;
       const shown = all.slice(0, max);
       const header = _capNote(shown.length, all.length, raw.length >= probe, 'matches', `Raise "max" or refine the query to see the rest.`);
       return header + '\n' + shown.map(r =>
         `${r.filePath}:${r.lineNumber}  ${clipLine(r.lineText)}` +
         (r.functionName ? `  (in ${clipLine(r.functionName, 80)})` : '')
       ).join('\n')
-        + _capFooter(shown.length, all.length, raw.length >= probe, 'Raise "max" or refine the query.') + tip;
+        + _capFooter(shown.length, all.length, raw.length >= probe, 'Raise "max" or refine the query.')
+        + _caseNote(shown, args, (t) => t.includes(query)) + tip;
     }
 
     case 'regex_search': {
       const max = args.max || 25;
       const probe = Math.max(max * 5, args.exclude_tests ? 2000 : 200);
-      const raw = index.searchLiteral(args.pattern, { useRegex: true, maxResults: probe, contextLines: 0 });
+      const raw = index.searchLiteral(args.pattern, { useRegex: true, maxResults: probe, contextLines: 0, caseSensitive: !!args.case_sensitive });
       const { kept: all, left } = withoutTests(raw, { exclude_tests: !!args.exclude_tests }, (r) => r.filePath);
       const tip = _tipTail(left, 'matches', { atLeast: raw.length >= probe });
-      if (all.length === 0) return _noSearchHits(`/${args.pattern}/`, true) + tip;
+      if (all.length === 0) return _noSearchHits(`/${args.pattern}/`, true) + _caseMiss(args, args.pattern, true) + tip;
       const shown = all.slice(0, max);
       const header = _capNote(shown.length, all.length, raw.length >= probe, 'matches', `Raise "max" or refine the pattern to see the rest.`);
       return header + '\n' + shown.map(r =>
         `${r.filePath}:${r.lineNumber}  ${clipLine(r.lineText)}` +
         (r.functionName ? `  (in ${clipLine(r.functionName, 80)})` : '')
       ).join('\n')
-        + _capFooter(shown.length, all.length, raw.length >= probe, 'Raise "max" or refine the pattern.') + tip;
+        + _capFooter(shown.length, all.length, raw.length >= probe, 'Raise "max" or refine the pattern.')
+        + _caseNote(shown, args, ((re) => (t) => re.test(t))(new RegExp(args.pattern))) + tip;
     }
 
     case 'multisect_search': {
