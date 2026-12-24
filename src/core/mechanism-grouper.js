@@ -539,9 +539,10 @@ function multiSeedGroups(index, funcs, o) {
   // classes out of a drafting list, not out of a cover.
   for (const [cls, ids] of [...classMethods.entries()].filter(([, m]) => m.length >= o.minComm).sort((a, b) => b[1].length - a[1].length).slice(0, cover ? Infinity : o.classes)) for (const id of [...ids, ...(classShort.get(cls) || [])]) join(id, `[class] ${cls}`);
 
-  // 3) CATALOG seed (OPT-IN --catalog-seed, #284 signal-rich gather) — each
-  // command-catalog CLI option with a resolved handler join seeds
-  // `[cmd] <flag>` = the handler function + its direct callees, on the
+  // 3) CATALOG seed (ON BY DEFAULT; --no-catalog-seed turns it off; #284
+  // signal-rich gather) — each command-catalog CLI option with a resolved
+  // handler join seeds `[cmd] <flag>` = the handler function + its callees to
+  // catalogDepth (default 2), capped at catalogClosureMax members, on the
   // UNASSIGNED residue only (after token/class, so the coverage gain is
   // isolated and attributable; a function already claimed stays put).
   // Cross-file by construction — the seed shape token/class can't express
@@ -727,11 +728,12 @@ function multiSeedGroups(index, funcs, o) {
     }
   }
 
-  // 6) FILE seed (OPT-IN) — a SMALL file whose leftover (unassigned) functions are
-  // its MAJORITY is one cohesive mechanism (scattered names token+class miss).
-  // FILE seed. Residual file-cohesion can't tell a distinctive mechanism from
-  // an ordinary module or a codec kernel file by itself, so as an ALL-files
-  // seed it firehoses on C++ (~50 file-groups) and stayed opt-in. What it
+  // 6) FILE seed (ON BY DEFAULT in 'doc-header' mode; --no-file-seed turns it
+  // off, --file-seed selects 'all') — a file whose leftover (unassigned)
+  // functions are one cohesive mechanism (scattered names token+class miss).
+  // Residual file-cohesion can't tell a distinctive mechanism from an ordinary
+  // module or a codec kernel file by itself, so as an ALL-files seed it
+  // firehoses on C++ (~50 file-groups); that mode is not the default. What it
   // finds where a codebase is organised one-mechanism-per-module is exactly
   // what the name-token seeds cannot (candidate-file-seed-doc-header,
   // 2026-08-29: air-gapped.js, llm-runner.js, ai-overview-local.js on CE; one

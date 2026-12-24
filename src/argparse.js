@@ -2150,9 +2150,11 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
                              claims). Each anchor must resolve to a real function
                              in the index; unresolved/ambiguous anchors are
                              dropped with a message. Anchors may be supplied
-                             explicitly OR auto-discovered with --candidates
-                             (below); worthiness ranking (--auto) is still
-                             deferred. Output carries a non-removable PSEUDO /
+                             explicitly OR identified with --candidates (below).
+                             --rank annotates candidates with a priority and a
+                             signal; --min-rank (default P2) selects at draft
+                             time; the one-command --auto form is not built.
+                             Output carries a non-removable PSEUDO /
                              non-admission caveat: it is NOT legal advice and NOT
                              an admission that any code practices any claim.
                              Drafts one claim per group via --llm
@@ -2172,8 +2174,8 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
   --dry-run                  With --pseudo-claims: emit the caveat + evidence
                              packs only, skipping the model draft even when one
                              is configured.
-  --candidates <file>        With --pseudo-claims: AUTO-DISCOVER unranked candidate
-                             mechanism groups (deterministic, no LLM) and write
+  --candidates <file>        With --pseudo-claims: identify candidate mechanisms
+                             as unranked groups (deterministic, no LLM) and write
                              them to <file>. <file> is an OUTPUT FILENAME, not a
                              count. The written file IS an anchors list: hand-prune
                              it, then draft with --pseudo-claims @<file> --llm

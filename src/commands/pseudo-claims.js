@@ -6,11 +6,12 @@
 // pseudo-claims.js — `--pseudo-claims`: draft illustrative patent-style
 // "pseudo-claims" from evidence packs of explicit anchor functions.
 //
-// v1 is EXPLICIT-ANCHOR ONLY: the user supplies "file@func" anchors; CE does
-// NOT auto-discover them. Auto-discovery ("point it at a codebase") is deferred
-// and gated on #280 (connected multi-scope matching) — see issue #281. The
-// distractor test showed a noisy pack makes a model draft confident, coherent
-// claims about the WRONG functions (precision ~29%), so v1 stays anchor-driven.
+// Drafting is ANCHOR-DRIVEN: every claim is drafted from "file@func" anchors.
+// The anchors are supplied by the user, or identified by `--candidates` (the
+// deterministic grouper, no model), which writes an anchors file to prune and
+// draft from. The distractor test showed a noisy pack makes a model draft
+// confident, coherent claims about the WRONG functions (precision ~29%), which
+// is why drafting takes named anchors and never a bare codebase (issue #281).
 //
 // One anchor GROUP == one pseudo-claim: the functions in a group are the ones
 // that jointly embody a single mechanism. The inline form "a@f;b@g" is one
@@ -2500,10 +2501,15 @@ export function formatClaimChart(prose, grounded) {
  * `--pseudo-claims --candidates <path>` (#284 B1): emit an UNRANKED mechanism
  * candidate anchors.lst via the deterministic grouper (mechanism-grouper.js),
  * instead of drafting. `--group-by concept` selects the token-only baseline;
- * `--file-seed` enables the opt-in residual file seed. `--ground-truth <gt.lst>`
+ * the file seed is on by default for files that open with a doc comment
+ * (`--no-file-seed` turns it off, `--file-seed` seeds every file under the size
+ * cap), and the command-catalog seed is on by default (`--no-catalog-seed`
+ * turns it off). `--ground-truth <gt.lst>`
  * scores the candidates' recall/precision against a hand-authored anchor set (a
  * dev path) instead of writing candidates. This is the front half of the pipeline
- * whose ranked one-command form is the future `--pseudo-claims --auto` (B2).
+ * (`--rank` annotates the candidates with a priority and a signal; `--min-rank`,
+ * default P2, selects at draft time). The one-command `--pseudo-claims --auto`
+ * form (B2) is not built.
  */
 export async function doEmitCandidates(index, args) {
   const indexName = String(args.index_path || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '?';
