@@ -135,6 +135,12 @@ export function dependentSignal(claimOneStems, dep) {
 }
 
 const keyOf = (c) => c.label || `#${c.n}`;
+/** The group a class-labelled claim was drafted from (`shard [crm]` -> `shard`), or null when the
+ * label carries no class suffix matching the claim's own class. */
+export function mirrorSource(c) {
+  const m = /^(.*?)\s*\[(method|system|apparatus|crm)\]$/.exec(String((c && c.label) || ''));
+  return m && c.class === m[2] ? m[1] : null;
+}
 // `/ other` is a split's leftover; `/ rest` is a doc-headed file's leftover
 // after other seeds took part of it (file-seed-residue-groups). Same reason,
 // same points: the members no sub-group or other seed claimed.
@@ -168,7 +174,11 @@ export function triageClaims(sidecar, { shapeReport = null, thresholds = {} } = 
 
   // Echoes, computed from the grounded anchors' files exactly as the grouper
   // computes them for candidate groups (dominant file shared, smaller loses).
-  const groups = rows.map((r) => ({ label: r.key, members: (r.c.grounded || []).map((a) => ({ file: a.file })) }));
+  // A mirror set (--claim-class both / all: one group drafted as a method, a
+  // machine and a medium claim, labelled `<group> [method]`, `<group> [system]`,
+  // ...) shares every anchor on purpose and is not an echo of itself, so its
+  // members carry the group's label as their source.
+  const groups = rows.map((r) => ({ label: r.key, source: mirrorSource(r.c), members: (r.c.grounded || []).map((a) => ({ file: a.file })) }));
   const hostOf = new Map();
   for (const p of echoPairs(groups)) hostOf.set(p.echo.label, p.host.label);
   const byKey = new Map(rows.map((r) => [r.key, r]));

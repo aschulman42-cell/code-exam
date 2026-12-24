@@ -552,9 +552,16 @@ sample per cell.
   apparatus, one class whose methods are what it does says system, handlers and
   free functions say method. `both` drafts method and system (the measurement
   mode); `all` drafts the mirror set real software patents carry, method, the
-  machine form `auto` would choose, and crm, labelled. The run footer prints the
+  machine form `auto` would choose, and crm, labelled. The members of one such set
+  share every anchor on purpose, so neither the artifact's "Likely echo" note nor
+  `--triage` treats one as an echo of another (since 2026-12-24; before that the
+  second and third were flagged against the first). The run footer prints the
   class mix beside the litigated claim 1s' (method 49%, machine-class 18%, where
   the population files system, apparatus and device claims together; medium 4%),
+  and how many of those claim 1s contain the words "means for": 8%, 32 of 380,
+  of which 13 are filed under other, 12 machine-class, 4 Jepson and 3 method. That
+  is a count of the text and not a finding that any limitation is read under
+  112(f); nothing in CodeExam reasons about 112(f). The mix is
   a measurement rather than a quota: in those filings apparatus
   and device claims are a minority, a third the size of system claims, and only
   5% of patents are method-only. The flag affects pseudo-claims only — not the

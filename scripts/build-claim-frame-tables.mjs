@@ -236,9 +236,18 @@ export function claim1Tables(rows, minCount = 2) {
     return { patent: r.patent, cls, preamble, transition, tail, opener, head: headNoun(preamble), template: preambleTemplate(preamble, transition), skeleton: preambleSkeleton(preamble, transition, tail), elements: elementOpeners(r.lines || []) };
   });
   const cls = (it) => it.cls;
+  // Claim 1s whose text contains a phrase, across all classes and by class. A count of the
+  // text: whether a limitation is read under 112(f) is not decided by the words alone.
+  const proxy = (re) => {
+    const hit = rows.map((r, i) => (re.test(r.text || (r.lines || []).join(' ')) ? items[i].cls : null)).filter(Boolean);
+    const byClass = {};
+    for (const c of hit) byClass[c] = (byClass[c] || 0) + 1;
+    return { count: hit.length, share: +(hit.length / Math.max(1, rows.length)).toFixed(3), byClass };
+  };
   return {
     rows: items.length,
     classes: tally(items.map(cls)),
+    textProxies: { meansFor: proxy(/\bmeans for\b/i), stepFor: proxy(/\bsteps? for\b/i) },
     preambles: {
       openers: byClass(items, cls, (it) => [it.opener], minCount),
       headNouns: byClass(items, cls, (it) => [it.head], minCount),

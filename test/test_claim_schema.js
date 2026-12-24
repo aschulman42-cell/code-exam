@@ -445,3 +445,24 @@ describe('the apparatus class', () => {
     assert.ok(mix.system > 0.1 && mix.crm > 0 && mix.crm < 0.1);
   });
 });
+
+// class-mix-112f-share-and-mirror-echo (2026-12-24): the tables carry how many claim 1s contain
+// "means for" and "step(s) for", counted from the fixture the tables are built from.
+import { populationTextProxies as _ptp } from '../src/core/claim-schema.js';
+import _fs2 from 'node:fs';
+describe('the population\'s text proxies', () => {
+  it('match a count of the fixture, and the classes sum to the total', () => {
+    const rows = _fs2.readFileSync(new URL('./fixtures/litigated-claim1-structure.jsonl', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    const n = (re) => rows.filter((r) => re.test(r.text || (r.lines || []).join(' '))).length;
+    const p = _ptp();
+    assert.ok(p, 'the shipped tables carry textProxies');
+    assert.equal(p.meansFor.count, n(/\bmeans for\b/i));
+    assert.equal(p.stepFor.count, n(/\bsteps? for\b/i));
+    assert.equal(p.meansFor.share, +(p.meansFor.count / rows.length).toFixed(3));
+    assert.equal(Object.values(p.meansFor.byClass).reduce((a, b) => a + b, 0), p.meansFor.count);
+    assert.ok(p.meansFor.count > 0 && p.meansFor.share < 0.2, JSON.stringify(p.meansFor));
+  });
+  it('tables built before the count return null, and the footer line simply omits it', () => {
+    assert.equal(_ptp({ claim1: {} }), null);
+  });
+});

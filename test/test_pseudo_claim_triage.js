@@ -277,3 +277,36 @@ describe('"/ rest" residues read as split residues', () => {
     assert.ok(!byN(r, 1).reasons.some((x) => /split residue/.test(x)));
   });
 });
+
+// class-mix-112f-share-and-mirror-echo (2026-12-24): a --claim-class all run saves three claims
+// per group, labelled `<group> [method]`, `[system]`, `[crm]`, each grounded on the same anchors.
+// Triage scored the second and third as echoes of the first.
+import { mirrorSource } from '../src/core/pseudo-claim-triage.js';
+describe('triage: a mirror set is not an echo of itself', () => {
+  const text = {
+    method: 'A method for indexing a corpus of source files, comprising: partitioning the corpus into overlapping shards according to a hash of each identifier; assigning each shard a rarity weight; and merging shards whose weights fall below a threshold.',
+    system: 'A system for indexing a corpus of source files, comprising: a processor; and a memory storing instructions that cause the processor to partition the corpus into overlapping shards according to a hash of each identifier, assign each shard a rarity weight, and merge shards whose weights fall below a threshold.',
+    crm: 'A non-transitory computer-readable medium storing instructions that, when executed, cause a processor to: partition a corpus of source files into overlapping shards according to a hash of each identifier; assign each shard a rarity weight; and merge shards whose weights fall below a threshold.',
+  };
+  const g = () => [anchor('src/shard.js', 'partitionShards'), anchor('src/shard.js', 'rarityWeight'), anchor('src/shard.js', 'mergeShards')];
+  const mirrors = (label) => ['method', 'system', 'crm'].map((cls, i) => ({ n: i + 1, label: `${label} [${cls}]`, class: cls, claim: text[cls], grounded: g(), dropped: [] }));
+
+  it('mirrorSource reads the group from a class-labelled claim, and only from one', () => {
+    assert.equal(mirrorSource({ label: 'shard (partitionShards) [crm]', class: 'crm' }), 'shard (partitionShards)');
+    assert.equal(mirrorSource({ label: 'shard (partitionShards)', class: 'method' }), null);
+    assert.equal(mirrorSource({ label: 'notes [method]' }), null, 'a label that merely ends in [method], with no class recorded');
+  });
+  it('no member of the set is an echo of another', () => {
+    const res = triageClaims({ claims: mirrors('shard (partitionShards)') }, { shapeReport: shape });
+    for (const c of res.claims) {
+      assert.equal(c.signals.echoOf, null, `${c.label}: ${c.reasons.join('; ')}`);
+      assert.ok(!c.reasons.some((x) => /^echo of/.test(x)), c.reasons.join('; '));
+    }
+  });
+  it('a second group over the same file is still an echo of the first', () => {
+    const second = { n: 4, label: 'shard ~ merge', class: 'method', claim: 'A method comprising: selecting shards whose rarity weights fall below a threshold; and merging the selected shards into a single shard.', grounded: [anchor('src/shard.js', 'mergeShards'), anchor('src/shard.js', 'pickShards')], dropped: [] };
+    const res = triageClaims({ claims: [...mirrors('shard (partitionShards)'), second] }, { shapeReport: shape });
+    const c = res.claims.find((x) => x.n === 4);
+    assert.equal(c.signals.echoOf, 'shard (partitionShards) [method]');
+  });
+});

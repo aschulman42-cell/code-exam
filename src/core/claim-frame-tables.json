@@ -1,5 +1,5 @@
 {
- "builtAt": "2026-10-19",
+ "builtAt": "2026-12-24",
  "note": "frame words of litigated software claims, with counts; see scripts/build-claim-frame-tables.mjs (#322)",
  "minCount": 2,
  "rules": {
@@ -120,6 +120,26 @@
      "share": 0.039
     }
    ]
+  },
+  "textProxies": {
+   "meansFor": {
+    "count": 32,
+    "share": 0.084,
+    "byClass": {
+     "jepson": 4,
+     "method": 3,
+     "other": 13,
+     "system": 12
+    }
+   },
+   "stepFor": {
+    "count": 3,
+    "share": 0.008,
+    "byClass": {
+     "other": 2,
+     "method": 1
+    }
+   }
   },
   "preambles": {
    "openers": {

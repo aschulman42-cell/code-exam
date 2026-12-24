@@ -1954,3 +1954,49 @@ describe('harvestPurpose reads the stored lines: module and class docstrings, me
     assert.equal(_hp2(noHeader, '[file] mod.py', [plain], null, { calls: false }), '');
   });
 });
+
+// class-mix-112f-share-and-mirror-echo (2026-12-24). --claim-class all drafts a method, a machine
+// and a medium claim from ONE group; the three share every anchor, so the chart's echo detection
+// flagged the second and third as probable echoes of the first: a mirror set told it duplicates
+// itself. And the run footer's class mix now carries the "means for" count of the population.
+import { expandClassMirrors as _ecm, chartEchoes as _ce, classMixLine as _cml } from '../src/commands/pseudo-claims.js';
+describe('a mirror set is not an echo of itself', () => {
+  const r = (file, name) => ({ filepath: file, name });
+  const big = { label: '[file] render.js', resolved: [r('src/render.js', 'a'), r('src/render.js', 'b'), r('src/render.js', 'c')] };
+  const small = { label: 'render ~ paint', resolved: [r('src/render.js', 'd'), r('src/render.js', 'e')] };
+  const other = { label: 'parse', resolved: [r('src/parse.js', 'f'), r('src/parse.js', 'g')] };
+
+  it('one group under --claim-class all: three sections, no echo flag', () => {
+    const sections = _ecm([big], 'all');
+    assert.deepEqual(sections.map((s) => s.label), ['[file] render.js [method]', '[file] render.js [system]', '[file] render.js [crm]']);
+    assert.deepEqual(sections.map((s) => s._group), [0, 0, 0]);
+    assert.equal(_ce(sections).size, 0);
+    // the defect, shown: without the group mark the second and third are flagged
+    assert.equal(_ce(sections.map(({ _group, ...s }) => s)).size, 2);
+  });
+  it('under --claim-class both as well', () => {
+    assert.equal(_ce(_ecm([big, other], 'both')).size, 0);
+  });
+  it('two groups sharing a dominant file are still flagged, in the default mode and in all mode', () => {
+    const one = _ce(_ecm([big, small, other], 'method'));
+    assert.deepEqual([...one.keys()], [1]);
+    assert.equal(one.get(1).hostN, 1);
+    assert.equal(one.get(1).file, 'src/render.js');
+    // all mode: sections 0-2 are big's mirrors, 3-5 small's, 6-8 parse's. Each of small's
+    // three is an echo of big's first; none of big's own, and none of parse's.
+    const all = _ce(_ecm([big, small, other], 'all'));
+    assert.deepEqual([...all.keys()].sort(), [3, 4, 5]);
+    for (const k of [3, 4, 5]) assert.equal(all.get(k).hostN, 1);
+  });
+});
+
+describe('the class-mix line carries the population\'s "means for" count as a text proxy', () => {
+  it('names the share and says what it is not', () => {
+    const line = _cml([{ class: 'method' }, { class: 'system' }, {}], 'auto');
+    assert.match(line, /^_Statutory classes drafted: method 2, system 1 \(--claim-class auto\)\./);
+    assert.match(line, /machine-class 18%/);
+    assert.match(line, /8% of them contain the words "means for"/);
+    assert.match(line, /not a finding that a limitation is read under 112\(f\)/);
+    assert.match(line, /A run far from that mix is worth a second look, not a correction\._$/);
+  });
+});

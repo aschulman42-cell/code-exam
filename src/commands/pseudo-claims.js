@@ -45,7 +45,7 @@ import { groupMechanisms, formatAnchors, scoreGrouping, parseAnchorHeader, docAn
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { triageClaims, formatTriage, keepSidecar, formatKeepFile, dependentFacetCount } from '../core/pseudo-claim-triage.js';
 import { pickClaimClass } from '../core/claim-class.js';
-import { claimSchema, strictSchema, renderClaim, checkClaim, reviseLine, SCHEMA_RESAMPLE_CAP, populationClassMix } from '../core/claim-schema.js';
+import { claimSchema, strictSchema, renderClaim, checkClaim, reviseLine, SCHEMA_RESAMPLE_CAP, populationClassMix, populationTextProxies } from '../core/claim-schema.js';
 
 // --- Canonical caveat blocks -------------------------------------------------
 // Ported verbatim from pseudo_claim_selftest/CAVEAT.md so the shipped command
@@ -526,6 +526,46 @@ export function classesForMode(mode, section) {
   }
   if (m === 'auto') { const pick = pickClaimClass(section); return [{ class: pick.class, reason: pick.reason, suffix: null }]; }
   return [{ class: m, reason: `--claim-class ${m}`, suffix: null }];
+}
+
+// One section per class the mode drafts for each group. `_group` is the index of
+// the group a section came from, so later steps can tell a mirror set (one group,
+// several classes) from two groups.
+export function expandClassMirrors(sections, mode) {
+  return (sections || []).flatMap((s, gi) => classesForMode(mode, s).map((p) => ({
+    ...s, _group: gi, _class: p.class, _classReason: p.reason,
+    ...(p.suffix ? { label: s.label ? `${s.label} [${p.suffix}]` : `[${p.suffix}]` } : {}),
+  })));
+}
+
+// grouper-echo-flag-fold Phase 1: echo pairs across the chart's sections by
+// shared dominant file (resolved anchors carry filepath; doc anchors never
+// count). Map: section index -> {hostN, hostLabel, file} for the SMALLER
+// section of each pair; flags point at the larger. Sections of one group
+// (`_group`, a mirror set) are never flagged against each other.
+export function chartEchoes(sections) {
+  const byIdx = new Map();
+  const wrapped = (sections || []).map((s, i) => ({ __i: i, label: s.label, members: s.resolved, source: s._group }));
+  for (const p of echoPairs(wrapped)) {
+    byIdx.set(p.echo.__i, { hostN: p.host.__i + 1, hostLabel: p.host.label, file: String(p.file).split('!').pop() });
+  }
+  return byIdx;
+}
+
+// The run footer's class mix beside the litigated population's. The "means for"
+// share is a count of claim 1s whose TEXT contains the phrase: a proxy, since
+// whether a limitation is read under 112(f) is a legal question the text only
+// raises a presumption on, either way.
+export function classMixLine(drafts, mode) {
+  const mix = new Map();
+  for (const d of drafts || []) { const k = (d && d.class) || 'method'; mix.set(k, (mix.get(k) || 0) + 1); }
+  const pop = populationClassMix();
+  const pct = (k) => (pop[k] != null ? `${Math.round(100 * pop[k])}%` : 'n/a');
+  const mf = (populationTextProxies() || {}).meansFor;
+  const meansFor = mf
+    ? ` Across all classes, ${Math.round(100 * mf.share)}% of them contain the words "means for" (a count of the text, not a finding that a limitation is read under 112(f)).`
+    : '';
+  return `_Statutory classes drafted: ${[...mix.entries()].map(([k, n]) => `${k} ${n}`).join(', ')} (--claim-class ${mode}). The litigated claim 1s are method ${pct('method')}, machine-class ${pct('system')} (system, apparatus and device claims, which the population files together), computer-readable medium ${pct('crm')}, Jepson ${pct('jepson')}, other ${pct('other')}.${meansFor} A run far from that mix is worth a second look, not a correction._`;
 }
 
 // pseudo-claims-grounder-scorer-antecedent-preamble, Parts 3 and 4 (2026-10-31),
@@ -2953,10 +2993,7 @@ export async function doPseudoClaims(index, args) {
     const clsMode = args.claim_class || 'method';
     clsModeForFooter = clsMode;
     {
-      const expanded = withAnchors.flatMap((s) => classesForMode(clsMode, s).map((p) => ({
-        ...s, _class: p.class, _classReason: p.reason,
-        ...(p.suffix ? { label: s.label ? `${s.label} [${p.suffix}]` : `[${p.suffix}]` } : {}),
-      })));
+      const expanded = expandClassMirrors(withAnchors, clsMode);
       withAnchors.length = 0;
       withAnchors.push(...expanded);
     }
@@ -3105,11 +3142,7 @@ export async function doPseudoClaims(index, args) {
   // pseudo-claim-class-apparatus: the class mix beside the litigated population's, so a run
   // far from it is visible; a measurement, not a quota -- no group gets its class by lottery.
   if (!dryRun && drafts.length > 1) {
-    const mix = new Map();
-    for (const d of drafts) { const k = (d && d.class) || 'method'; mix.set(k, (mix.get(k) || 0) + 1); }
-    const pop = populationClassMix();
-    const pct = (k) => (pop[k] != null ? `${Math.round(100 * pop[k])}%` : 'n/a');
-    out.push(`_Statutory classes drafted: ${[...mix.entries()].map(([k, n]) => `${k} ${n}`).join(', ')} (--claim-class ${clsModeForFooter}). The litigated claim 1s are method ${pct('method')}, machine-class ${pct('system')} (system, apparatus and device claims, which the population files together), computer-readable medium ${pct('crm')}, Jepson ${pct('jepson')}, other ${pct('other')}; a run far from that mix is worth a second look, not a correction._`);
+    out.push(classMixLine(drafts, clsModeForFooter));
     out.push('');
   }
 
@@ -3244,14 +3277,9 @@ export async function doPseudoClaims(index, args) {
   // grouper-echo-flag-fold Phase 1: detect echo pairs across the chart's
   // groups by shared dominant file (resolved anchors carry filepath; doc
   // anchors never count). echoByIdx: section index -> {hostN, hostLabel, file}
-  // for the SMALLER group of each pair — flags point at the larger.
-  const echoByIdx = new Map();
-  {
-    const wrapped = withAnchors.map((s, i) => ({ __i: i, label: s.label, members: s.resolved }));
-    for (const p of echoPairs(wrapped)) {
-      echoByIdx.set(p.echo.__i, { hostN: p.host.__i + 1, hostLabel: p.host.label, file: String(p.file).split('!').pop() });
-    }
-  }
+  // for the SMALLER group of each pair — flags point at the larger. A mirror
+  // set (one group drafted in several classes) is not flagged against itself.
+  const echoByIdx = chartEchoes(withAnchors);
 
   // chart-toc-rank-display: a multi-claim chart opens with a rank-and-name
   // contents table (drafted preambles as names; labels alone in dry-run).

@@ -1620,6 +1620,11 @@ export function dominantFile(group, threshold = 0.6) {
 // LARGER group of a same-dominant-file pair (ties keep list order). A 3+
 // cluster yields one pair per non-host group; hosts never re-echo, so a
 // future fold is bounded and non-transitive by construction.
+//
+// `source` (optional, on a group): two groups with the same source are one
+// group seen twice on purpose, and are never paired. --claim-class all drafts
+// a method, a machine and a medium claim from one group; the three share every
+// anchor, so without this the second and third read as echoes of the first.
 export function echoPairs(groups) {
   const byFile = new Map();
   for (const g of groups || []) {
@@ -1632,7 +1637,10 @@ export function echoPairs(groups) {
   for (const [file, gs] of byFile) {
     if (gs.length < 2) continue;
     const sorted = [...gs].sort((a, b) => ((b.members || []).length) - ((a.members || []).length));
-    for (let i = 1; i < sorted.length; i++) out.push({ host: sorted[0], echo: sorted[i], file });
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[0].source != null && sorted[i].source === sorted[0].source) continue;
+      out.push({ host: sorted[0], echo: sorted[i], file });
+    }
   }
   return out;
 }

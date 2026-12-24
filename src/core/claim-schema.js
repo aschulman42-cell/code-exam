@@ -108,6 +108,16 @@ export function populationClassMix(tables = frameTables()) {
 }
 
 /**
+ * Counts of claim 1s in the litigated population whose TEXT contains a phrase, across all
+ * classes: `{ meansFor: { count, share, byClass }, stepFor: {...} }`, or null when the tables
+ * predate them. A proxy and no more: "means for" in the text raises a presumption that a
+ * limitation is read under 112(f), rebuttable both ways, and nothing here decides it.
+ */
+export function populationTextProxies(tables = frameTables()) {
+  return tables?.claim1?.textProxies || null;
+}
+
+/**
  * The claim object schema for a class and a shape profile's axes. JSON-schema subset every engine
  * accepts: object/properties, enum, string min/maxLength, array min/maxItems, integer. For
  * node-llama-cpp every property is required and additionalProperties is false by default; the cloud
