@@ -25,7 +25,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 
 ## src — entry points and shared plumbing
 
-- `src/index.js` — CLI entry point: parses argv, loads the index, dispatches every command; handles --gui/--mcp/--multi-index
+- `src/index.js` — CLI entry point: parses argv, loads the index, dispatches every command; handles --gui/--multi-index
 - `src/argparse.js` — declarative CLI flag table plus parser, deprecation and typo hints; sole source of --help text
 - `src/server.js` — GUI HTTP server: /api JSON routes over loaded indexes, index building, LLM chat and Overview by AI
 - `src/mcp-server.js` — MCP stdio server exposing CodeExam's index-query tools (search, callers, digest, overview, claim candidates) to MCP clients

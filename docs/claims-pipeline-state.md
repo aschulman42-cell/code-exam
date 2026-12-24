@@ -30,7 +30,7 @@ variant as the "local hero".
 |---|---|---|---|---|
 | `--multisect` | whole-claim terms | **file bodies** | — | base search; IDF ranking in `commands/`, not `core/` |
 | `--claim-search` | whole-claim | **file bodies** | — | same quorum problem as `--claim-analyze` |
-| `--claim-analyze` | whole-claim, quorum | **file bodies** | top-N (default 6) | **the quorum arithmetic (§2) is why CE misses the known answers** — `SecureChannel::sendMessage` on `.demo`, `AdaptiveTrackSelection::updateSelectedTrack` on '101×ExoPlayer3 |
+| `--claim-analyze` | whole-claim, quorum; since then also a **per-element** search arm, on by default (`--no-per-element` turns it off), whose hits join the whole-claim ones; the GUI also runs a one-function form, mapping one function to the claim (`--claim-text`) (row updated 2026-12-24) | **file bodies** | top-N (default 6) | **the quorum arithmetic (§2) is why CE misses the known answers** — `SecureChannel::sendMessage` on `.demo`, `AdaptiveTrackSelection::updateSelectedTrack` on '101×ExoPlayer3 |
 | `--claims-loop` | whole-claim + **sponge suppression** | **file bodies** | per claim | **not a claim-charting command** — the #290 self-test harness and our **GT-ish source of claims + code references**, §4. `minTermsFrac 0.75` counts dead terms → 0/8 agreement (#306) |
 | `--claim-locate` | **per-element**, no quorum | **symbol names** (§2) | — | works. Run-to-run variance is **cloud-only** — two local models are bit-stable; cloud runs need >1 run + merge (§3c) |
 | `--claim-chart` | `--targets` given → none; else **per-element** | **symbol names** | per target × all elements | rows from `splitClaimElements`; per-element path added `e17e40d` |

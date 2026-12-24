@@ -56,7 +56,8 @@ and issues #357 and #358.
 ```
 
 - **CLI** — `src/index.js` parses argv, loads the index, dispatches one command, and exits; it also
-  handles `--gui`, `--mcp`, and `--multi-index`.
+  handles `--gui` and `--multi-index`. (There is no `--mcp` option: the MCP server is
+  `src/mcp-server.js`, started by the client that uses it.)
 - **Interactive REPL** — `src/commands/interactive.js` keeps the index resident and routes
   slash-commands to the same `do*()` handlers the CLI uses.
 - **GUI server** — `src/server.js` serves `/api` JSON routes over loaded indexes (plus index
@@ -144,7 +145,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 
 ### `src/` — entry points and shared plumbing
 
-- `src/index.js` — CLI entry point: parses argv, loads the index, dispatches every command; handles `--gui`/`--mcp`/`--multi-index`
+- `src/index.js` — CLI entry point: parses argv, loads the index, dispatches every command; handles `--gui`/`--multi-index`
 - `src/argparse.js` — declarative CLI flag table plus parser, deprecation and typo hints; sole source of `--help` text
 - `src/server.js` — GUI HTTP server: `/api` JSON routes over loaded indexes, index building, LLM chat and Overview by AI
 - `src/mcp-server.js` — MCP stdio server exposing the index-query tools to MCP clients (see [`CODEEXAM_MCP.md`](CODEEXAM_MCP.md) for the full table)

@@ -18,8 +18,13 @@ In every mode below, CodeExam gives a hit fuller context than a filename and lin
   the whole word use `--regex "\brust\b"`. A hit on a very long line (over 300 characters;
   a minified bundle's line can be hundreds of thousands) is shown as a window around the
   first match with the line's length; `--full-lines` prints it whole.
-- **`--fast`** — inverted-index search: the same query resolved through the token index, for speed
-  on large codebases.
+- **`--fast`** — inverted-index search, for speed on large codebases: the same query matched
+  against the index's keys, which are whole normalized lines and not tokens. Lines under 4
+  characters and lines that occur in more than 50 files are not in that index, so `--fast` can
+  miss what `--search` finds. Use it to find things quickly; to say something is absent, use
+  `--search` or `--regex`, which scan every indexed file. The GUI's **Fast** and **Regex**
+  searches both go through this index and share the limit
+  ([`CODEEXAM_GUI.md`](CODEEXAM_GUI.md)).
 - **`--regex`** — regular-expression search, with the matched line and its context. Importantly,
   regex includes **alternation** (`|`, i.e. "OR"), which is how you search for a set of synonyms at
   once — `buffer|cache|pool` finds any of the three.

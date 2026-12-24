@@ -31,7 +31,7 @@ The GUI is organized into a menu bar and several panes:
 - **Menu bar** (top) — the **Index**, **Search**, **View**, **Window**, and **Help** dropdowns,
   with the build number and a summary of the loaded index on the right. The menus open the main
   dialogs and options: **Index** → **Load Index** and **Build Index** (and lists the indexes it
-  finds); **Search** → the search dialog and its match options; **View** and **Window** → which
+  finds); **Search** → the search dialog and its match options (**Literal** scans every indexed file; **Fast** and **Regex** both go through the inverted index, whose keys are whole lines and which leaves out lines under 4 characters and lines found in more than 50 files, so either can miss a hit: before concluding something is absent, check with **Literal** or with `ce --regex` on the command line, which scans the files); **View** and **Window** → which
   panes are shown and how they're arranged (including pop-outs, **View → Exclude Tests**, and **View → Max Results**, which caps how many rows a pane returns);
   **Help** → the README and the guided tour. The GGUF-model browser (for choosing a local model)
   is reachable from the Workspace and the menus.

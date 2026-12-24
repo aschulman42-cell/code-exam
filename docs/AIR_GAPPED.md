@@ -22,9 +22,24 @@ Pass `--air-gapped` (CLI) or `ce --gui --air-gapped` (GUI), and CodeExam makes
   To run deliberately on a connected machine with cloud calls still blocked, add
   `--allow-connected`.
 
-Enforcement is two-layer: the keys are scrubbed at startup, and every outbound
-cloud-AI call site is guarded immediately before it reaches the network — so a
-single missed guard can't leak a call, and a stray key can't re-arm one.
+Enforcement, in the order the promise rests on it:
+
+1. **Every cloud-AI call site is guarded immediately before it reaches the
+   network.** This is the layer that keeps a call from leaving. A request to a
+   cloud engine is refused there whatever key is present.
+2. **Under `--air-gapped` the key lookups load no cloud key**: the command
+   line's model runner, `--analyze` and the GUI server skip `--api-key`, the
+   environment and the key files (`claude.txt`, `openai.txt`, `gemini.txt`), so
+   those engines read as unavailable. Not every lookup does this
+   (`--claim-search` still resolves a key and is stopped by its guard).
+3. **The environment variables are deleted at startup**, so a provider SDK
+   cannot pick one up by itself.
+
+What the scrub does not do: it removes the three environment variables from
+CodeExam's own process only. A key file on disk stays on disk, a key typed as
+`--api-key` stays in the shell's history and the process list, and the variable
+is still set in the shell that launched CodeExam. Layers 2 and 3 are there so a
+missed guard has no key to use; they are not what blocks the call.
 
 ## You still get AI — locally
 
@@ -75,7 +90,26 @@ responsible for:
   sync anything written in the meantime.
 - **The connectivity probe is not authoritative.** A clean result does **not**
   prove the machine is isolated; it only catches the obvious case of a live
-  network.
+  network. The probe is one TCP connection to `api.anthropic.com` on port 443,
+  with a 1.5-second timeout. A network that reaches the internet only through
+  a proxy, or that blocks that one host and nothing else, passes it.
+- **The MCP server's clients.** `src/mcp-server.js`, started by an agent or
+  another MCP client, has no air-gap code: it makes no model call of its own,
+  and it hands the index's contents to whatever client attached. If that client
+  is a cloud agent, the code goes to its provider. `--air-gapped` on `ce` does
+  not reach it.
+- **Remote images in the GUI.** The Chat and README panes turn a Markdown
+  image with an `https` address into an image the browser fetches, and the GUI
+  sets no Content-Security-Policy. A model's answer that contains such an
+  image makes the browser contact that address, outside CodeExam's guards.
+  Not fixed yet; tracked in issue #357. On a machine with no network the
+  fetch simply fails.
+- **A mistyped option on a direct server launch.** `ce --gui --air-gapped`
+  is checked by the command line's parser. `node src/server.js` started
+  directly reads its own options and does not refuse a misspelling such as
+  `--air_gapped`, so the server starts unprotected and says nothing. Not
+  fixed yet; tracked in issue #357. Start the GUI with `ce --gui`, and check
+  for the air-gapped notice in the server's startup lines.
 
 In a protective-order setting the producing party is responsible for the
 isolated environment; `--air-gapped` is CodeExam doing *its* part (and flagging a
