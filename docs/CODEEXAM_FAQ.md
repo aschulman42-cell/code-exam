@@ -360,7 +360,10 @@ does not do today. With a **cloud engine** (Claude API, OpenAI, Gemini) the mate
 the provider, and whether that is permitted is a question about your account's terms, not
 about CodeExam, which cannot see them. The 2025 and 2026 orders, the definitions, and what
 CodeExam writes to disk that a close-of-case clause must cover are in
-[`SOURCE_CODE_PROTECTIVE_ORDERS.md`](SOURCE_CODE_PROTECTIVE_ORDERS.md).
+[`SOURCE_CODE_PROTECTIVE_ORDERS.md`](SOURCE_CODE_PROTECTIVE_ORDERS.md). Two things a reader
+of such an order will also ask are open work and not yet features: the tool printing and
+purging that inventory itself (#361), and showing that an index is unchanged between the
+parties (#360, and #54 for a checksum at build).
 
 ## GUI-only rough edges
 

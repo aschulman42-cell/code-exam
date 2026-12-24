@@ -93,7 +93,13 @@ replacement. Two optional
 files join the index's own after later steps: `mechanisms.json`, the cover of the index's
 functions in mechanism records that `--build-mechanisms` writes and `--describe` adds sentences
 to, and `embeddings/`, the vectors `--build-embeddings` writes and `--embed-distance` caches (and, since 2026-11-23, the tree `--carve clusters` builds from those vectors, one `<model>_carve-tree.json` per model); both are explained on
-[`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md) and both go with the directory. The fuller
+[`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md) and both go with the directory. Two more
+things can appear there: `fingerprints/`, which `--build-fp-renames` writes (a copy of each
+fingerprint file it applied and a `manifest.json` saying when and from where), and `hof/`,
+one folder per `--hof` self-test run. The `hof/` runs are not temporary and are kept inside
+the index on purpose, since they are derived from that index's code and should be moved or
+destroyed with it; [`SOURCE_CODE_PROTECTIVE_ORDERS.md`](SOURCE_CODE_PROTECTIVE_ORDERS.md)
+lists what each holds. The fuller
 argument is in
 [`STRUCTURAL_SEARCH.md`](STRUCTURAL_SEARCH.md). And a vector store useful *here* is a tall order:
 it would need a **joint embedding space of text and code**. Models trained on docstring↔code
@@ -106,7 +112,8 @@ joint-embedding point in STRUCTURAL_SEARCH.md too.]]
 The first three files listed below are always present; a standard `--build-index` normally writes the next
 four; `vocabulary.json` appears only after `--vocabulary` has run — so most indexes hold 7–8 files
 (a lighter build can omit some, e.g. no `func_hashes.json` if the dedup/funcstring pass didn't
-run):
+run). The build writes those; the rest of the list is what later commands add to the same
+directory:
 
 - `literal_index.json` — raw per-file line/content store *(required)*.
 - `inverted_index.json` — token → locations map powering search *(required)*.
@@ -116,6 +123,10 @@ run):
 - `rename_map.json` — inferred readable names (`_KW_`, `_NAME_`, `_IMPORT_`, `_CMD_`, `_FP_`; see [`STRUCTURAL_SEARCH.md`](STRUCTURAL_SEARCH.md)).
 - `import_map.json` — extracted import/export data feeding the import census and cross-index joins.
 - `vocabulary.json` — cached TF-IDF vocabulary (written once `--vocabulary` has run; see [`UNCOVER_KEY_CODE.md`](UNCOVER_KEY_CODE.md)).
+- `mechanisms.json` — written by `--build-mechanisms` or the GUI's Build button; `--describe` adds a model-written sentence per record, and a describe run that stops resumes from this file ([`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md)).
+- `embeddings/` — written by `--build-embeddings`, `--embed-distance` and `--carve clusters`; one file per model and text.
+- `fingerprints/` — written by `--build-fp-renames`: the applied fingerprint files and `manifest.json`; the same command adds `_FP_` names to `rename_map.json`.
+- `hof/<yymmdd-HHMM>/` — written by `--hof`, one folder per run.
 
 **Loading a shipped index from a zip.** `--index-path` also accepts a `.zip` that *contains* a
 built index (like the bundled `FIRST_RUN_INDEX.zip`), which CodeExam extracts to a temp cache on
