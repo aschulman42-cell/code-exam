@@ -97,7 +97,7 @@ Pipelines view above is synthesized from their co-occurrence.
 | Training | `--training` | training sites (PyTorch loops, HF `Trainer`, `.fit`); a loop over the code's own `backward` reads `own code` |
 | Datasets | `--datasets` | dataset defs and loaders (`Dataset` / `IterableDataset`, `tf.data`) |
 | Artifacts | `--artifacts` | model load/save (`from_pretrained`, GGUF, safetensors, llama.cpp's `llama_model_load_from_file`) + quantization (BitsAndBytes / GPTQ / AWQ) |
-| Models (defined) | `--models` | model classes by inheritance (`nn.Module` / Keras / scikit-learn; `own code` when the base class is defined in the index) |
+| Models (defined) | `--models` | model classes by inheritance (`nn.Module` / Keras / scikit-learn; `own code` when the base class is defined in the index), and `~` rows for a tensor, optimizer, loss or layer class read from its methods |
 | Kernels | `--kernels` | GPU kernels (CUDA `__global__`, Triton `@triton.jit`, numba) |
 | Multimodal / Vision | `--multimodal` (`--vision`) | vision encoders (CLIP/ViT), CNNs (ResNet), detection/segmentation (YOLO/U-Net), generative (diffusion/VAE) |
 | Post-training | `--post-training` (`--finetuning`) | fine-tuning / alignment (LoRA/PEFT, SFT/DPO/PPO/GRPO, distillation) |
@@ -316,9 +316,42 @@ the notebooks' own `Layer`, and `--training` said "PyTorch 140" for the notebook
 
 An import is read from a line that starts with `import` or `from`; the index is searched as a
 whole, so a model file that gets `Layer` through a project module still reads Keras when Keras
-is imported elsewhere. Not covered: a class the index defines that itself extends a framework
-class is followed to the framework, but a from-scratch class with no base class at all
-(`Tensor`, an optimizer, a loss) is not a model row yet.
+is imported elsewhere. A class the index defines that itself extends a framework class is
+followed to the framework.
+
+**Code written from scratch (since 2026-12-23).** The detectors are keyed to libraries and
+named APIs, so code that implements deep learning itself gave them little to match. Three
+things now show it:
+
+- **A model by what its class does.** A class that extends no known model base is still a
+  `--models` row when its methods say what it is, marked `~` (heuristic) with the kind in the
+  Extends column: `(tensor)` has `backward`; `(optimizer)` has `step` and `zero` or
+  `zero_grad`; `(loss)` is named `…Loss` and has `forward` or `__call__`; `(layer)` has
+  `forward` and `get_parameters` or `parameters`; `(autograd function)` has both `forward` and
+  `backward`; `(base class)` is the root that this code's own model classes extend. `-v` gives
+  the methods the kind was read from. On the notebooks index this adds Tensor, SGD,
+  CrossEntropyLoss and Layer (27 rows to 44). Counted before adoption: no class of the 14,901
+  in the Android 1.5 Java index matches, none in the CodeExam or Bram indexes; elsewhere the
+  matches were custom autograd functions in ML code (5 in `.AI_Manning_recent`, 9 in
+  `.sr_gh`, 23 and one optimizer in `.transformers`), labelled PyTorch because they extend its
+  `Function`. The digest's `Model:` line does not show these rows.
+- **Where the code constructs its own models.** `--models-used` lists model ids written as
+  literals, so a codebase that builds and runs its own models read "none". It now adds, below
+  its table or its "none": "Model classes this code defines and constructs itself: 11 classes at
+  386 sites (Tensor ×298, Linear ×38, SGD ×11, …)". A site is the class name followed by an open
+  parenthesis, outside its own declaration and not as a method of something else (`nn.Linear(`
+  is not a construction of a local `Linear`). Counted by bare name: two classes of one name
+  share their sites, and a function of the same name would be counted too. The GUI's Models
+  Used section and the MCP `models_used` tool say the same.
+- **"None" that may not mean absent.** When the index defines model classes of its own,
+  an empty `--embeddings`, `--inference`, `--artifacts`, `--multimodal`, `--post-training`,
+  `--explainability`, `--kernels` or `--llm-calls` adds: "This listing finds use of libraries
+  and named APIs. This index defines N model classes of its own … so it may implement this
+  itself, and that would not show here". `--embeddings` also names a class of the index whose
+  name holds "embed" ("this index defines Embedding itself"). These are pointers, not
+  detection: hand-written embeddings, softmax, convolution loops or dropout are still not
+  found line by line; `--vocabulary` and `--toc` are where they show. The GUI's empty sections
+  do not carry this note yet.
 
 **Plain text is not read for concept words (since 2026-12-23).** `--multimodal` and
 `--post-training` match words (`latent`, `diffusion`, `DALL-E`, `distillation`), so they skip

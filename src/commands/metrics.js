@@ -20,7 +20,7 @@ import { extractConcepts, conceptLabel } from '../core/vocabulary.js';
 import { extractDataStructures } from '../core/data-structs.js';
 import { extractClientServer } from '../core/client-server.js';
 import { isTestPath, leavesTestsOut, optionTestsTip, printTip } from '../core/test-paths.js';
-import { OWN_CODE, groupSites, groupPipelines, KERNELS_DRILLDOWN, MULTIMODAL_DRILLDOWN, POSTTRAINING_DRILLDOWN, REASONING_DRILLDOWN, MODELS_DRILLDOWN, ARTIFACTS_DRILLDOWN, DATASETS_DRILLDOWN, TOOLS_DRILLDOWN, TRAINING_DRILLDOWN, INFERENCE_DRILLDOWN, LLMCALLS_DRILLDOWN, CHAINS_DRILLDOWN, EMBEDDINGS_DRILLDOWN, STRUCTURED_OUTPUT_DRILLDOWN, EXPLAINABILITY_DRILLDOWN } from '../core/ai-ml-detectors.js';
+import { OWN_CODE, constructedModelsLines, ownImplementationNote, groupSites, groupPipelines, KERNELS_DRILLDOWN, MULTIMODAL_DRILLDOWN, POSTTRAINING_DRILLDOWN, REASONING_DRILLDOWN, MODELS_DRILLDOWN, ARTIFACTS_DRILLDOWN, DATASETS_DRILLDOWN, TOOLS_DRILLDOWN, TRAINING_DRILLDOWN, INFERENCE_DRILLDOWN, LLMCALLS_DRILLDOWN, CHAINS_DRILLDOWN, EMBEDDINGS_DRILLDOWN, STRUCTURED_OUTPUT_DRILLDOWN, EXPLAINABILITY_DRILLDOWN } from '../core/ai-ml-detectors.js';
 
 
 // ========================================================================
@@ -491,6 +491,7 @@ export function doListEmbeddings(index, args) {
       + 'FAISS/Chroma/Pinecone/VectorStore, similarity_search, text-splitters, or '
       + 'co-occurrence-gated distance). Embeddings/vectors here are RAG-agnostic; distance alone '
       + '(clustering/attention math) is intentionally excluded.');
+    { const own = ownImplementationNote(index, /embed/i); if (own) console.log(own); }
     return;
   }
   const byKind = {}; const byFw = {}; let heur = 0;
@@ -590,6 +591,7 @@ export function doListModelsUsed(index, args) {
     console.log(modelsUsedNegative(models.unresolved || 0));
     const ptr = modelsPointer(index, 'models-used');
     if (ptr) console.log(ptr);
+    for (const l of constructedModelsLines(index)) console.log(l);
     return;
   }
   const api = models.filter(m => m.access === 'api').length;
@@ -631,6 +633,7 @@ export function doListModelsUsed(index, args) {
     + ` Distinct from models DEFINED (--models, class inheritance).`
     + ` Non-model artifacts (optimizer/vocab/config, device strings) are filtered out.`
     + (models.unresolved ? ` ${models.unresolved} refs were unresolved <var> and excluded.` : '') + `)`);
+  if (!args.filter) for (const l of constructedModelsLines(index)) console.log('  ' + l);
   noTestsTip(models, args, 'models (every site in test/example code)');
 }
 
@@ -827,6 +830,7 @@ export function doListLlmCalls(index, args) {
     console.log('No LLM API calls found (no messages.create / chat.completions.create / '
       + 'ChatOpenAI / LlamaChatSession / .invoke, or api.anthropic.com·/v1/messages·Ollama localhost:11434 endpoints). '
       + 'A pure harness that spawns an agent CLI (e.g. Bram) correctly shows none.');
+    { const own = ownImplementationNote(index); if (own) console.log(own); }
     return;
   }
 
@@ -875,6 +879,7 @@ export function doListInference(index, args) {
       + 'GenerationConfig, no_grad/inference_mode/InferenceSession, gated .predict(), the '
       + 'llama.cpp C API llama_decode / llama_sampler_sample, or MLX / ctranslate2 generation). '
       + 'API-client LLM usage (remote calls) is a separate unit, not counted here.');
+    { const own = ownImplementationNote(index); if (own) console.log(own); }
     return;
   }
 
@@ -971,6 +976,7 @@ export function doListKernels(index, args) {
   if (!kernels.length) {
     console.log('No GPU kernels found (no CUDA __global__/<<<>>>, Triton @triton.jit, '
       + 'or numba @cuda.jit).');
+    { const own = ownImplementationNote(index); if (own) console.log(own); }
     return;
   }
 
@@ -1021,6 +1027,7 @@ export function doListMultimodal(index, args) {
   if (!items.length) {
     console.log('No multimodal/vision constructs found (no CLIP/ViT/ResNet/YOLO/'
       + 'diffusion/VLM markers).');
+    { const own = ownImplementationNote(index); if (own) console.log(own); }
     return;
   }
 
@@ -1068,6 +1075,7 @@ export function doListExplainability(index, args) {
     console.log('No analysis/explainability usage found (no SHAP/LIME/Captum/SAE/'
       + 'PCA/t-SNE/UMAP library use, and no PyTorch hook instrumentation). Library '
       + 'detection is import-gated; hooks are gated on an `import torch`.');
+    { const own = ownImplementationNote(index); if (own) console.log(own); }
     return;
   }
 
@@ -1110,6 +1118,7 @@ export function doListPostTraining(index, args) {
   if (!items.length) {
     console.log('No post-training/fine-tuning constructs found (no LoRA/PEFT, '
       + 'SFT/DPO/PPO/GRPO, or distillation markers).');
+    { const own = ownImplementationNote(index); if (own) console.log(own); }
     return;
   }
 
@@ -1220,6 +1229,7 @@ export function doListArtifacts(index, args) {
       + 'state_dict, torch.save/load, safetensors, node-llama-cpp GGUF, llama.cpp '
       + 'llama_model_load_from_file, or .gguf/'
       + '.safetensors/.onnx/.ckpt paths).');
+    { const own = ownImplementationNote(index); if (own) console.log(own); }
     return;
   }
 
@@ -1346,7 +1356,7 @@ export function doListModels(index, args) {
     for (const m of models) defsByBare.set(m.name, (defsByBare.get(m.name) || 0) + 1);
     let usedAmb = false;
     for (const m of shown) {
-      const fw = (m.framework || '?') + (m.ambiguous ? '?' : '');
+      const fw = (m.heuristic ? '~' : '') + (m.framework || '?') + (m.ambiguous ? '?' : '');
       const chain = (m.chain && m.chain.length) ? m.chain : [m.base];
       console.log(`${fw}  [${m.method_count}m]  ${m.name} → ${chain.join(' → ')}${testTag(m)}`);
       console.log(`        ${quotePathIfNeeded((m.filepath || '').replace(/\\/g, '/'))}`);
@@ -1374,7 +1384,7 @@ export function doListModels(index, args) {
   console.log('='.repeat(90));
   for (const g of groups) {
     const m = g.rep;
-    const fw = ((m.framework || '?') + (m.ambiguous ? '?' : '')).slice(0, 14);
+    const fw = ((m.heuristic ? '~' : '') + (m.framework || '?') + (m.ambiguous ? '?' : '')).slice(0, 14);
     const name = (m.name || '').slice(0, 33);
     const base = (m.base || '').slice(0, 21);
     const cnt = g.count > 1 ? `×${g.count}` : '';
@@ -1396,6 +1406,9 @@ export function frameworkLegend(rows, what = 'models') {
     out.push(what === 'training'
       ? `  (${OWN_CODE} = the index defines the method called (backward, zero_grad, step) and imports no PyTorch: a training loop this code implements itself)`
       : `  (${OWN_CODE} = the base class is defined in this index, not imported from a framework: a model this code implements itself)`);
+  }
+  if (what !== 'training' && rows.some((r) => r.heuristic)) {
+    out.push('  (~ = a model by what the class does, not by what it extends: the Extends column gives the kind and the methods it was read from; heuristic)');
   }
   if (rows.some((r) => r.unimported)) {
     out.push(what === 'training'

@@ -116,6 +116,9 @@ In the Framework column of `--models` (and the GUI's Models section, and the dig
 line) and the Family column of `--training`: the base class a model extends, or the method a
 training loop calls, is defined in the index itself. The code implements the thing; it does not
 use Keras or PyTorch for it. Both listings print a one-line legend when a row carries the label.
+A `~` before it in `--models` (`~own code`, with `(tensor)`, `(optimizer)`, `(loss)`, `(layer)`,
+`(autograd function)` or `(base class)` in the Extends column) marks a class read as a model from
+its methods and not from what it extends: heuristic, like every other `~`.
 See [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md).
 
 ## Test / example / demo code

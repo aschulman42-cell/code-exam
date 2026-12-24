@@ -62,6 +62,54 @@ export const OWN_CODE = 'own code';
  * extension (the other site was "LATENT OR OTHER DEFECTS" in a LICENSE).
  */
 export const PROSE_OR_DATA_FILE = /\.(?:md|markdown|mdx|rst|txt|log|ya?ml|json|jsonl|csv|tsv|lock)$|(?:^|[\\/!])(?:LICEN[CS]E|COPYING|NOTICE|README|AUTHORS|CHANGELOG|CONTRIBUTING)(?:-[\w-]+)?$/i;
+/**
+ * What a class is, by its methods, when it extends no known model base (part A of
+ * ai-ml-code-written-from-scratch): { kind, evidence } or null. `methods` is a Set of bare names.
+ */
+export function modelByBehaviour(name, methods, { isRootOfOwnModels = false } = {}) {
+  const has = (m) => methods.has(m);
+  if (isRootOfOwnModels) return { kind: 'base class', evidence: 'model classes here extend it' };
+  if (has('forward') && has('backward')) return { kind: 'autograd function', evidence: 'forward + backward' };
+  if (has('backward')) return { kind: 'tensor', evidence: 'backward' };
+  if (has('step') && (has('zero') || has('zero_grad'))) return { kind: 'optimizer', evidence: `step + ${has('zero_grad') ? 'zero_grad' : 'zero'}` };
+  if (/Loss$/.test(name) && (has('forward') || has('__call__'))) return { kind: 'loss', evidence: `named *Loss, ${has('forward') ? 'forward' : '__call__'}` };
+  if (has('forward') && (has('get_parameters') || has('parameters'))) return { kind: 'layer', evidence: `forward + ${has('get_parameters') ? 'get_parameters' : 'parameters'}` };
+  return null;
+}
+
+/**
+ * The lines that say where the code constructs the model classes it defines, for --models-used,
+ * the MCP models_used tool and the GUI's Models Used section; [] when it constructs none.
+ */
+export function constructedModelsLines(index, { max = 12 } = {}) {
+  let rows = [];
+  try { rows = index.listModelConstructions(); } catch { return []; }
+  if (!rows.length) return [];
+  const sites = rows.reduce((a, r) => a + r.count, 0);
+  const shown = rows.slice(0, max).map((r) => `${r.name} ×${r.count}`).join(', ');
+  return [
+    `Model classes this code defines and constructs itself: ${rows.length} class${rows.length === 1 ? '' : 'es'} at ${sites} site${sites === 1 ? '' : 's'} (${shown}${rows.length > max ? `, and ${rows.length - max} more` : ''}).`,
+    '  These are not model ids, so --models-used has no row for them. --models lists the classes; a search for the name with an open parenthesis, such as "' + rows[0].name + '(", finds the sites. Counted by bare name.',
+  ];
+}
+
+/**
+ * The line an empty library-keyed listing adds when the index implements models itself (part C):
+ * the listing looked for library calls, and this code may not make any. '' when the index
+ * defines no model class of its own.
+ */
+export function ownImplementationNote(index, named = null) {
+  let own = 0; let mine = [];
+  try {
+    const rows = index.listModels().filter((m) => m.own);
+    own = rows.length;
+    // `named`: a pattern for class names that are this listing's subject (an Embedding class under --embeddings)
+    if (named) mine = [...new Set(rows.filter((m) => named.test(m.name)).map((m) => m.name))];
+  } catch { return ''; }
+  if (!own) return '';
+  return (mine.length ? `Not listed here, because it is not a library call: this index defines ${mine.slice(0, 8).join(', ')} itself (--models; --digest <Class> shows it). ` : '') + `This listing finds use of libraries and named APIs. This index defines ${own} model class${own === 1 ? '' : 'es'} of its own with no framework behind ${own === 1 ? 'it' : 'them'} (--models), so it may implement this itself, and that would not show here: do not read "none" as absent. --vocabulary and --toc show what the code itself calls things.`;
+}
+
 /** A plain-text data file too large to be code or documentation: .txt, .log, .csv, .tsv, .jsonl or .dat holding over `limit` characters. The AI/ML listings do not read these. */
 export function isBulkTextData(filepath, lines, limit = 1e6) {
   if (!/\.(?:txt|log|csv|tsv|jsonl|dat)$/i.test(filepath || '')) return false;
@@ -301,11 +349,69 @@ class _AIMLMethods {
       }
     }
 
+    // ai-ml-code-written-from-scratch, part A (2026-12-23): a model defined by what it does. The
+    // pass above finds a class by what it EXTENDS, so a framework written by hand loses its
+    // roots: on the Grokking notebooks Tensor, SGD, CrossEntropyLoss and Layer itself extend
+    // nothing and were not rows. A class that is not a row yet becomes one, marked heuristic,
+    // when its methods say what it is. Counted before adoption on seven indexes: no hit among
+    // the 14,901 classes of the Android 1.5 Java index, nor in the CodeExam and Bram indexes;
+    // the hits elsewhere were custom autograd functions in ML code (37 over three indexes).
+    const rowKeys = new Set(out.map((r) => fkey(r.filepath, r.name)));
+    const ownRootsUsed = new Set(out.filter((r) => r.own).map((r) => r.base));
+    for (const [k, info] of Object.entries(classInfo)) {
+      if (rowKeys.has(k) || info.name.includes('@')) continue;
+      const ms = new Set(info.methods.map((m) => m.replace(/@\d+$/, '')));
+      const parents = qmapFile.get(k) || [];
+      const by = modelByBehaviour(info.name, ms, { isRootOfOwnModels: ownRootsUsed.has(info.name) && !parents.length });
+      if (!by) continue;
+      // A custom autograd function extends the framework's Function: the framework's row.
+      const fn = parents.find((p) => /(?:^|\.)Function$/.test(p));
+      const framework = fn ? 'PyTorch' : OWN_CODE;
+      const unimported = !!fn && !importedInIndex('PyTorch');
+      out.push({ name: info.name, filepath: info.filepath, line: info.line, framework, base: `(${by.kind})`, kind: by.kind, evidence: by.evidence, heuristic: true, tag: 'heuristic',
+        ambiguous: unimported, ...(fn ? {} : { own: true }), ...(unimported ? { unimported: true } : {}), chain: [`(${by.kind}: ${by.evidence})`], method_count: info.methodCount, methods: info.methods });
+    }
+
     if (filter) {
       const match = makeFilterMatcher(filter);
       return out.filter(m => match(m.name, m.filepath, m.framework));
     }
     return out;
+  }
+
+  /**
+   * listModelConstructions() — where the code constructs the model classes it defines
+   * (part B): [{ name, count, first: { filepath, line }, kind }], most sites first. A site is
+   * `Name(` on a line that is not the class's own declaration, a def or a comment, and not a
+   * method call (`nn.Linear(` is not a construction of a local `Linear`). By bare name: with two
+   * classes of one name the sites are theirs together. --models-used lists model ids written as
+   * literals, so code that builds and runs its own models showed "none" there.
+   */
+  listModelConstructions() {
+    const models = this.listModels();
+    const kindOf = new Map();
+    for (const m of models) if (m.name.length >= 3 && !kindOf.has(m.name)) kindOf.set(m.name, m.kind || null);
+    if (!kindOf.size) return [];
+    const names = [...kindOf.keys()].sort((a, b) => b.length - a.length);
+    const re = new RegExp(`(?<![.\\w])(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\s*\\(`, 'g');
+    const by = new Map();
+    for (const [filepath, lines] of this._scanLines()) {
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line) continue;
+        const t = line.trimStart();
+        if (/^(?:class|def|export\s+class|import|from)\s/.test(t) || t.startsWith('#') || t.startsWith('//') || t.startsWith('*') || t.startsWith('>>>') || t.startsWith('...')) continue;
+        re.lastIndex = 0;
+        let mm;
+        while ((mm = re.exec(line))) {
+          const e = by.get(mm[1]) || { name: mm[1], count: 0, first: null, kind: kindOf.get(mm[1]) };
+          e.count++;
+          if (!e.first) e.first = { filepath, line: i + 1 };
+          by.set(mm[1], e);
+        }
+      }
+    }
+    return [...by.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
 
   /**
@@ -3043,7 +3149,7 @@ export const REASONING_DRILLDOWN = {
 export const MODELS_DRILLDOWN = {
   keyFn: m => `${m.framework}|${m.name}`,
   pick:  m => ({ name: m.name, filepath: m.filepath, line: m.line, base: m.base, method_count: m.method_count }),
-  row:   m => ({ framework: m.framework, base: m.base, name: m.name, ambiguous: m.ambiguous, ...(m.own ? { own: true } : {}), ...(m.unimported ? { unimported: true } : {}), method_count: m.method_count }),
+  row:   m => ({ framework: m.framework, base: m.base, name: m.name, ambiguous: m.ambiguous, ...(m.heuristic ? { heuristic: true, kind: m.kind } : {}), ...(m.own ? { own: true } : {}), ...(m.unimported ? { unimported: true } : {}), method_count: m.method_count }),
   sort:  (a, b) => b.method_count - a.method_count,   // biggest classes first (parity with the old route)
 };
 // Basename of a model-artifact path (./models/foo.gguf -> foo.gguf) so the same

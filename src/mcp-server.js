@@ -18,6 +18,7 @@
  *   claude mcp add --transport stdio code-exam -- node src/mcp-server.js --index-path .my_index
  */
 
+import { constructedModelsLines } from './core/ai-ml-detectors.js';
 import fs from 'fs';
 import path from 'path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -1575,7 +1576,7 @@ function handleToolRaw(name, args) {
         const all = index.listModelsUsed();
         if (all.length) return filteredEmptyNotice('models', all.length, args.filter);
       }
-      if (!models.length) return modelsUsedNegative(models.unresolved || 0);
+      if (!models.length) return [modelsUsedNegative(models.unresolved || 0), ...constructedModelsLines(index)].join('\n');
       const api = models.filter(m => m.access === 'api').length;
       const local = models.filter(m => m.access === 'local').length;
       const mixed = models.filter(m => m.access === 'mixed').length;

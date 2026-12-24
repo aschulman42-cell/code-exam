@@ -295,14 +295,14 @@ async function loadSectionData(sectionId, filter = '') {
         state.sectionData[sectionId] = data.models;
         renderDrilldownList(content, data.models, {
           columns: [
-            { get: m => (m.ambiguous ? '~' : '') + (m.framework || '?'), style: 'min-width:96px;color:var(--accent,#6cf);font-size:10px;overflow:hidden;text-overflow:ellipsis' },
+            { get: m => (m.ambiguous || m.heuristic ? '~' : '') + (m.framework || '?'), style: 'min-width:96px;color:var(--accent,#6cf);font-size:10px;overflow:hidden;text-overflow:ellipsis' },
             { get: m => m.name || '', className: 'name clickable', style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis' },
             { get: m => m.base ? '◂ ' + m.base : '', style: 'flex-shrink:0;max-width:200px;color:var(--text-muted);font-size:10px;overflow:hidden;text-overflow:ellipsis;margin-right:8px' },
           ],
           countOf: m => m.count,
           onItemClick: m => drilldownGroupClick(m, `Model: ${m.name}`, { columns: FILEPATH_SITE_COLS }),
           title: m => `${m.framework} · ${m.name}${m.base ? ' ◂ ' + m.base : ''}\n${m.method_count} method${m.method_count === 1 ? '' : 's'}`
-            + (m.own ? '\nown code: the base class is defined in this index, not imported from a framework' : m.unimported ? '\nnamed for the base class name alone: no import of this framework anywhere in the index' : ''),
+            + (m.heuristic ? `\na model by what the class does (${m.kind}), not by what it extends; heuristic` : m.own ? '\nown code: the base class is defined in this index, not imported from a framework' : m.unimported ? '\nnamed for the base class name alone: no import of this framework anywhere in the index' : ''),
           footer: data.total > data.models.length ? `${data.models.length} of ${data.total} shown` : '',
         });
         badge.textContent = data.instances != null ? data.instances : data.total;
@@ -576,7 +576,7 @@ async function loadSectionData(sectionId, filter = '') {
       case 'models-used':
         data = await api.listModelsUsed({ filter, max: 500 });
         state.sectionData[sectionId] = data.models;
-        renderModelsUsedList(content, data.models, data.total, data.unresolved, onModelUsedClick);
+        renderModelsUsedList(content, data.models, data.total, data.unresolved, onModelUsedClick, data.constructed || '');
         badge.textContent = data.total;
         break;
       case 'pipelines':

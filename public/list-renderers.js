@@ -1619,7 +1619,7 @@ export function renderModelList(container, models, total) {
   }
   for (const m of models) {
     // ambiguous bare-name match (Module/Model/Layer) gets a trailing "?"
-    const fwLabel = (m.framework || '?') + (m.ambiguous ? '?' : '');
+    const fwLabel = (m.heuristic ? '~' : '') + (m.framework || '?') + (m.ambiguous ? '?' : '');
     // full inheritance chain: Class → parent → … → base (tooltip)
     const chain = (m.chain && m.chain.length) ? m.chain : [m.base];
     const fullChain = `${m.name} → ${chain.join(' → ')}`;
@@ -2088,7 +2088,7 @@ export function renderEmbeddingsList(container, items, total) {
 
 const _ACCESS_COLOR = { api: '#6cf', local: '#7c7', mixed: '#c79a4e' };
 
-export function renderModelsUsedList(container, models, total, unresolved, onModelClick) {
+export function renderModelsUsedList(container, models, total, unresolved, onModelClick, constructed = '') {
   container.innerHTML = '';
   // #132: a model is test-only when EVERY harvested site is a test path.
   const hiddenTests = hideTests() ? (models || []).filter(m => m.isTest).length : 0;
@@ -2099,8 +2099,10 @@ export function renderModelsUsedList(container, models, total, unresolved, onMod
       + 'model-shaped literal declared in code). '
       + 'Models USED (loaded/called) is distinct from models DEFINED (Models accordion).'
       + (unresolved ? ` ${unresolved} refs were unresolved &lt;var&gt;.` : '') + '</div>';
+    if (constructed) container.appendChild(h('div', { className: 'list-placeholder', text: constructed, style: 'white-space:pre-wrap;text-align:left' }));
     return;
   }
+  if (constructed) container.appendChild(h('div', { className: 'muted', text: constructed, style: 'white-space:pre-wrap;font-size:11px;padding:4px 8px' }));
   for (const m of models) {
     const accColor = _ACCESS_COLOR[m.access] || 'var(--text-muted)';
     const site0 = (m.sites && m.sites[0]) || {};

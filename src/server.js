@@ -29,7 +29,7 @@ import { CodeSearchIndex } from './core/CodeSearchIndex.js';
 import { IndexManager } from './core/index-manager.js';
 import { handleTool, TOOLS, setIndex } from './mcp-server.js';
 import { resolveIndexDir } from './archive.js';
-import { groupSites, groupPipelines, reTestExamplePath, KERNELS_DRILLDOWN, MULTIMODAL_DRILLDOWN, POSTTRAINING_DRILLDOWN, REASONING_DRILLDOWN, MODELS_DRILLDOWN, ARTIFACTS_DRILLDOWN, DATASETS_DRILLDOWN, TOOLS_DRILLDOWN, TRAINING_DRILLDOWN, INFERENCE_DRILLDOWN, LLMCALLS_DRILLDOWN, CHAINS_DRILLDOWN, EMBEDDINGS_DRILLDOWN, STRUCTURED_OUTPUT_DRILLDOWN, EXPLAINABILITY_DRILLDOWN } from './core/ai-ml-detectors.js';
+import { constructedModelsLines, groupSites, groupPipelines, reTestExamplePath, KERNELS_DRILLDOWN, MULTIMODAL_DRILLDOWN, POSTTRAINING_DRILLDOWN, REASONING_DRILLDOWN, MODELS_DRILLDOWN, ARTIFACTS_DRILLDOWN, DATASETS_DRILLDOWN, TOOLS_DRILLDOWN, TRAINING_DRILLDOWN, INFERENCE_DRILLDOWN, LLMCALLS_DRILLDOWN, CHAINS_DRILLDOWN, EMBEDDINGS_DRILLDOWN, STRUCTURED_OUTPUT_DRILLDOWN, EXPLAINABILITY_DRILLDOWN } from './core/ai-ml-detectors.js';
 import { makeFilterMatcher } from './core/filter-match.js';
 // F58: pin `Today Date:` so the GUI's local sessions do not inherit a live clock.
 import { chatSessionOptions, ggufContextOptions, stripLocalArtifacts, draftCloud, getLlamaShared, isNoBinaryError, NO_BINARY_MESSAGE } from './core/llm-runner.js';
@@ -3779,6 +3779,8 @@ routes['/api/list-models-used'] = (req, res) => {
   jsonResponse(res, {
     total: models.length,
     unresolved: models.unresolved || 0,
+    // where the code constructs the model classes it defines: not ids, so not rows
+    constructed: q.filter ? '' : constructedModelsLines(index).join('\n'),
     models: models.slice(0, max).map(m => ({
       model: m.model, access: m.access, cells: m.cells, count: m.count, isTest: m.isTest || false,
       sites: (m.sites || []).slice(0, 50),
