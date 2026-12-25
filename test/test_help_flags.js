@@ -12,6 +12,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -167,5 +168,58 @@ describe('the embed options each have a help entry, and --embed-model list', () 
     assert.match(r.stdout, /nomic\s.*\(default\)/);
     assert.match(r.stdout, /installed|not installed/);
     assert.doesNotMatch(r.stdout + r.stderr, /No index found/);
+  });
+});
+
+// help-entry-for-every-option (2026-12-25): the class, not the instance. An option that is registered in the
+// parser's table and has no entry of its own in --help is found only by someone who already knows its name.
+describe('every registered option has a --help entry of its own', () => {
+  const HERE = path.dirname(fileURLToPath(import.meta.url));
+  const src = readFileSync(path.join(HERE, '..', 'src', 'argparse.js'), 'utf8');
+  // A row of the table: ['key', 'type', ['--canonical', ...], ['--deprecated', ...]?]
+  const rows = [...src.matchAll(/^\s*\['([a-z0-9_]+)',\s*'([a-z_]+)',\s*\[([^\]]*)\]/gm)]
+    .map((m) => ({ key: m[1], aliases: [...m[3].matchAll(/'(--?[^']+)'/g)].map((a) => a[1]) }));
+  // The flags at the left margin: "  --a <x>", "  -v, --verbose", "  --cost / --no-cost".
+  const heads = new Set();
+  for (const l of run('--help').stdout.split(/\r?\n/)) {
+    const m = /^  (-{1,2}[A-Za-z0-9][A-Za-z0-9-]*(?:(?:, | \/ )-{1,2}[A-Za-z0-9][A-Za-z0-9-]*)*)/.exec(l);
+    if (m) for (const f of m[1].split(/, | \/ /)) heads.add(f);
+  }
+  // Kept out of --help on purpose. Each needs its reason here; silence is not a reason.
+  const HIDDEN = {
+    skip_semantic: 'does nothing; accepted so scripts from before the semantic index was removed still run (#322)',
+    use_tree_sitter: 'names the default parser; accepted for old recipes, and --regex-parser is the documented opt-out',
+  };
+
+  it('the table is read: several hundred rows, and the known ones are among them', () => {
+    assert.ok(rows.length > 250, `only ${rows.length} rows read; the table's shape changed and this test reads nothing`);
+    for (const k of ['build_index', 'multisect_search', 'claim_chart']) assert.ok(rows.some((r) => r.key === k), k);
+    assert.ok(heads.has('--verbose') && heads.has('--no-cost') && heads.has('--build-index'), 'the left margin is read, paired entries included');
+  });
+  it('each option with a current spelling is the head of an entry, or is in the hidden list with its reason', () => {
+    const missing = rows
+      .filter((r) => r.aliases.length)            // no current spelling: only a deprecated one, which warns and names its replacement
+      .filter((r) => !HIDDEN[r.key])
+      .filter((r) => !r.aliases.some((a) => heads.has(a)))
+      .map((r) => r.aliases[0]);
+    assert.deepEqual(missing, [], `no --help entry for: ${missing.join(', ')}. Add an entry under the command it modifies in src/argparse.js, or name it in HIDDEN with the reason.`);
+  });
+  it('the hidden list holds only options that are registered and are in fact not entries', () => {
+    for (const k of Object.keys(HIDDEN)) {
+      const r = rows.find((x) => x.key === k);
+      assert.ok(r, `${k} is in HIDDEN and is not registered`);
+      assert.ok(!r.aliases.some((a) => heads.has(a)), `${k} has a --help entry now; take it out of HIDDEN`);
+    }
+  });
+  it('the entries added for this say which command each option belongs to', () => {
+    const out = run('--help').stdout;
+    const after = (flag) => { const ls = out.split(/\r?\n/); const i = ls.findIndex((l) => l.startsWith('  ' + flag + ' ') || l === '  ' + flag); return i < 0 ? '' : ls.slice(i, i + 5).join(' '); };
+    assert.match(after('--min-terms'), /--multisect-search/);
+    assert.match(after('--bare'), /--vocabulary/);
+    assert.match(after('--top-n'), /--claim-analyze[\s\S]*default 6/);
+    assert.match(after('--neighbourhood'), /--claim-analyze[\s\S]*default 10/);
+    assert.match(after('--tour'), /guided tour/);
+    assert.match(after('--timeout'), /--overview-by-ai[\s\S]*default 20/);
+    assert.match(after('--fc-common-df'), /--funcstr-corpus[\s\S]*default 5/);
   });
 });

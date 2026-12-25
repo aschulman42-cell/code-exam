@@ -1546,6 +1546,13 @@ SEARCH:
                              "substantially all" terms. Default requires ALL positive terms;
                              use --min-terms N to require only N of them (partial matching).
                              Terms in /.../ are regex. Prefix with NOT or ! to negate.
+  --min-terms <n>            With --multisect-search, --multisect-analyze,
+                             --claim-search and --claim-analyze: report a scope
+                             that holds <n> of the positive terms, not all of them.
+  --match-renames            With --multisect-search: match the terms against the
+                             source as shown with the index's inferred names (its
+                             rename map), not as written. A line in the output
+                             says it is on.
   --in <pattern>             Universal path filter — restrict search, multisect &
                              vocabulary output to files whose path contains <pattern>
   --show-dupes               Show file duplicate paths in output
@@ -1600,6 +1607,8 @@ BROWSE:
                              --timeout <minutes> caps the run (default 20); reads
                              CE_AI_OVERVIEW_MODEL / CE_AI_OVERVIEW_TIMEOUT_MS as
                              fallbacks.
+  --timeout <minutes>        With --overview-by-ai: stop the run after <minutes>
+                             (default 20).
   --cpu                      Run local models (a GGUF given with --model, and the
                              embedding models) on the CPU, in system RAM, instead of
                              the GPU. The same as --gpu off. The default recovers
@@ -1721,6 +1730,10 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              <Class>_harness.py). "Seam" here = a model
                              instrumentation point — unrelated to
                              --bundle-seams (JS bundle boundaries).
+  --harness-template <name>  With --emit-harness: which harness to write. Only
+                             activation-hook exists, and it is the default.
+  --out <path>               With --emit-harness: the file to write (default
+                             <Class>_harness.py; also spelled --harness-out).
   --synthetic-loader         With --emit-harness: opt-in, mechanically fill
                              load_model() with a shrunk-config + random-weight
                              loader (STRUCTURE-validation only; activation
@@ -1810,6 +1823,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              overwrites). Consumed by --imports (#162). A
                              --multi-index emit also records who-uses
                              provenance (#162b).
+  --catalog-replace          With --emit-catalog: overwrite an existing catalog
+                             file, where the default merges into it.
   --used-by <catalog>        With --exports: annotate each export with the
                              corpus codebases that import it (the de facto
                              API), read from a who-uses catalog (--multi-index
@@ -1850,6 +1865,9 @@ MODE:
                              Ctrl-C in that terminal stops it; closing the
                              browser tab leaves the server (and its memory)
                              running.
+  --tour [name]              Launch the GUI and start a guided tour once the page
+                             loads: first-run (the default) or ce-source. Needs
+                             no --gui.
   --port <n>                 GUI server port (default 8080)
   --context-size <n>         Preferred local-model context size, for the GUI
                              server, --overview-by-ai, --ask-ai and --analyze
@@ -2060,6 +2078,9 @@ METRICS / DISCOVERY:
                              (short alias: --vocab; deprecated alias:
                              --discover-vocabulary). --concepts lists the
                              concepts these tokens are made of.
+  --bare                     With --vocabulary: print only the tokens, one per
+                             line, with no header, scores or statistics, for
+                             piping into another command.
   --hotspots [n]             Top N structurally important functions (calls x log2(lines), default 20)
   --hot-folders [n]          Top N directories by aggregated hotspot score (default 20)
   --class-hotspots [n]       Top N classes by aggregated method hotspot score (default 20)
@@ -2139,6 +2160,11 @@ CLAIM SEARCH (LLM-based patent claim analysis):
                               (default: vocabulary only influences BROAD terms)
   --no-vocabulary            Disable codebase vocabulary in term extraction prompts
                               (alias: --no-vocab) For A/B testing vocabulary guidance.
+  --no-claim-filter          With --claim-search and --claim-analyze: show the
+                              model the codebase's vocabulary as it is. By default
+                              only the part that shares a word with the claim is
+                              shown, which can leave out the code's own word for
+                              a thing the claim names differently.
 
 PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
   --pseudo-claims <anchors>  Draft illustrative "pseudo patent claims" from
@@ -2429,6 +2455,8 @@ LLM ANALYSIS:
                              ExoPlayer"); default derives from the index name.
                              --chart-subtitle <text> sets the serif subtitle;
                              default is the claim's first line
+  --chart-subtitle <text>    subtitle for --chart-html / --chart-html-from;
+                             default is the claim's first line.
   --claim-family             --claim-chart: chart claim 1 AND every dependent
                              claim beneath it (a claims file with numbered
                              claims). Claim 1 is charted as always; each
@@ -2526,6 +2554,10 @@ LLM ANALYSIS:
                               a larger claimed system) instead of the model
                               re-deriving it on every element. Does not change
                               any verdict.
+  --targets-note <text>      --claim-chart: a line of your own added under
+                              "Target provenance" in the chart's record of the
+                              run, saying where the targets came from. Does not
+                              change any verdict.
   --claim-locate <claim>     Locate the code implementing a claim, one element at
                               a time. The model, shown the claim and nothing of
                               the codebase, predicts code words for each element;
@@ -2686,6 +2718,13 @@ LLM ANALYSIS:
                               Direct-target mode: pass a FUNCTION (or FILE@FUNCTION)
                               plus --claim-text to element-map the claim against
                               that function, skipping retrieval.
+  --top-n <n>                With --claim-analyze and --multisect-analyze: how
+                              many of the top-ranked functions the model analyzes
+                              (default 6).
+  --neighbourhood <n>        With --claim-analyze: after the first search, the <n>
+                              top-ranked files are searched again for functions
+                              with fewer of the terms required (default 10; 0
+                              turns this off). Also spelled --neighborhood.
   --claims-loop <chart.md>   #290 harness: fill empty chart cells + measure
                               draft<->retrieve agreement. Needs --candidates
                               <cand.lst> (the list the chart was drafted from)
@@ -2774,6 +2813,12 @@ DEDUP / DUPLICATES:
                              Use --fingerprint-work / --fingerprint-ref to scope the two
                              sides; --fingerprint-min-tokens to reject tiny-fingerprint
                              functions; --show-tokens to display the shared tokens.
+  --fingerprint-min-tokens <n>
+                             With --cmp-string-call-dupes and --build-fp-renames:
+                             leave out functions whose fingerprint has fewer than
+                             <n> tokens (default 6).
+  --show-tokens              With --cmp-string-call-dupes: list the tokens each
+                             pair shares.
   --notable-funcstr-matches <n>
                              Top N "notable funcstring matches": groups of
                              functions sharing a structural funcstring whose
@@ -2785,6 +2830,15 @@ DEDUP / DUPLICATES:
                              0.5), --nf-sort <peak|mean|lines> (default peak),
                              --nf-tight (stricter structural hashing). Honors
                              --filter; -v lists each group's instances.
+  --nf-min-lines <n>         With --notable-funcstr-matches: shortest function
+                             counted (default 3, which is also the least).
+  --nf-min-surprise <f>      With --notable-funcstr-matches: least peak surprise
+                             for a group to be listed (default 0.5).
+  --nf-sort <peak|mean|lines>
+                             With --notable-funcstr-matches: order of the groups
+                             (default peak).
+  --nf-tight                 With --notable-funcstr-matches: the stricter
+                             structural hash.
   --funcstr-hashes <min-lines>
                              Dump one tab-separated row per function at least
                              <min-lines> long: struct_hash, body_hash, lines,
@@ -2794,6 +2848,7 @@ DEDUP / DUPLICATES:
                              min-lines value is required. --fh-tight uses the
                              stricter structural hash. Summary goes to stderr;
                              stdout stays pure data.
+  --fh-tight                 With --funcstr-hashes: the stricter structural hash.
   --funcstr-corpus <files>   Consume external funcstr-hashes file(s)
                              (comma-separated) as a reference corpus and
                              classify THIS index's functions by cross-product
@@ -2804,6 +2859,12 @@ DEDUP / DUPLICATES:
                              "=== .index ===" sections (each a product) and
                              headerless files (whole file = one product). Tune
                              with --fc-common-df / --fc-rare-df; -v lists COMMON.
+  --fc-common-df <n>         With --funcstr-corpus: a function is COMMON when its
+                             structure is in at least <n> other products
+                             (default 5).
+  --fc-rare-df <n>           With --funcstr-corpus: a function is RARE-SHARED
+                             when its structure is in at most <n> other products
+                             (default 2).
   --exclude-corpus <s>       With --funcstr-corpus: drop every corpus product
                              whose name contains <s> (case-sensitive) before
                              building the DF table. Use to exclude the target's

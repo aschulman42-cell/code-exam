@@ -623,6 +623,13 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Naming**: "concepts" is the word the Overview, the GUI's vocabulary view and the MCP tools already use for these.
 - **Verified against**: `src/argparse.js` (`concepts`), `src/commands/concepts.js` (`doConcepts`, `allConcepts`), `src/commands/metrics.js` (`computeTermFiles`), `src/core/vocabulary.js` (`extractConcepts`), `src/core/overview.js` (the Next lines)
 
+#### `--bare`
+
+- **Does**: With `--vocabulary`: print only the tokens, one per line, with no header, scores or statistics. Progress lines go to stderr, so redirecting stdout captures the tokens alone.
+- **Good for**: Piping the vocabulary into another command or a file of terms.
+- **Couples with**: `--vocabulary`, `--in`, `--filter`.
+- **Verified against**: `src/commands/metrics.js` (`doVocabulary`)
+
 #### `--multisect-search <terms>` (alias: `--multisect`)
 
 - **Does**: Multi-term intersection search — finds smallest scope (function / class / file / folder) containing the terms. Terms semicolon-separated; `/regex/` for regex; `NOT` / `!` to negate. Test, benchmark, mock and example files are searched like any other, and when the index holds any the header says how many and that `--exclude-tests` (or `--no-tests`) leaves them out; with either option they are not searched and the output ends with a Tip saying how many files were left out (since 2026-11-19; before that both options were accepted and ignored).
@@ -695,6 +702,18 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Couples with**: `--imports-from`, `--exports`, `--filter`.
 - **Naming**: bare noun, the mirror of `--exports`; the value is a catalog file, not a package.
 - **Verified against**: `src/argparse.js:544`
+
+#### `--harness-template <name>`
+
+- **Does**: With `--emit-harness <Class>` (which writes a runnable PyTorch forward-hook harness for a detected model class): which harness to write. Only `activation-hook` exists, and it is the default.
+- **Couples with**: `--emit-harness`, `--out`.
+- **Verified against**: `src/commands/harness.js`
+
+#### `--out <path>` (also spelled `--harness-out`)
+
+- **Does**: With `--emit-harness`: the file to write (default `<Class>_harness.py`). An existing file is not overwritten; the new one gets `_2`, `_3`.
+- **Couples with**: `--emit-harness`, `--harness-template`.
+- **Verified against**: `src/commands/harness.js`
 
 ---
 
@@ -809,6 +828,13 @@ These modify how query results are rendered. They don't affect index state.
 - **Naming**: `-i` short alias universal in shell tradition.
 - **Verified against**: `src/argparse.js:246`
 
+#### `--tour [name]`
+
+- **Does**: Launch the GUI and start a guided tour once the page loads: `first-run` (the default) or `ce-source`. A name that is not a tour is refused with the list of names.
+- **Good for**: A first look at the GUI. Needs no `--gui`.
+- **Couples with**: `--index-path`, `--port`.
+- **Verified against**: `src/index.js`, `public/tours.js`
+
 ---
 
 ## CLAIM SEARCH (LLM-based)
@@ -909,6 +935,13 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Couples with**: `--claim-search`, `--claim-analyze`.
 - **Naming**: `--no-X` negation form.
 - **Verified against**: `src/argparse.js:289`
+
+#### `--no-claim-filter`
+
+- **Does**: Show the model the codebase's vocabulary as it is. By default only the part that shares a word with the claim is shown.
+- **Good for**: A claim that names a thing differently from the code: the default filter can drop the code's own word for it. Off by default; the comparison behind it was one run per arm.
+- **Couples with**: `--claim-search`, `--claim-analyze`.
+- **Verified against**: `src/commands/claim.js` (`vocabConcordanceOptions`)
 
 ---
 
@@ -1059,6 +1092,19 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Naming**: the test's own name, as the pages call it; `--hof-out` rather than `--out`, which `--harness-out` holds.
 - **Verified against**: `src/argparse.js` (`hof`, `hof_out`, `synonymize_with`, `limit`, `hof_claims`), `src/index.js`, `src/commands/hof.js` (`doHof`, `hofOptions`, `synonymizeClaim`), `src/core/hof.js` (`runDirFor`, `preflightCalls`, `planLines`, `renderMarkdown`, `HOW_TO_READ`)
 
+#### `--top-n <n>`
+
+- **Does**: How many of the top-ranked functions the model analyzes (default 6).
+- **Couples with**: `--claim-analyze`, `--multisect-analyze`.
+- **Verified against**: `src/commands/analyze.js` (`claimAnalyzeTopN`)
+
+#### `--neighbourhood <n>` (also spelled `--neighborhood`)
+
+- **Does**: After the first search, the `<n>` top-ranked files are searched again for functions with fewer of the terms required (default 10; 0 turns this off).
+- **Good for**: A function that holds too few of the terms to be found across the whole index and is in a file that ranks well. The default is one measured point, not a tuned value.
+- **Couples with**: `--claim-analyze`.
+- **Verified against**: `src/commands/analyze.js` (`claimNeighbourhoodN`)
+
 #### `--multisect-analyze <terms>`
 
 - **Does**: Search for functions matching multisect terms, analyze top hits with LLM.
@@ -1120,6 +1166,19 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 - **Couples with**: `--analyze`, `--with`, `--mask-all`.
 - **Naming**: composer prefix `--with-X`.
 - **Verified against**: `src/argparse.js:301`
+
+#### `--timeout <minutes>`
+
+- **Does**: Stop an `--overview-by-ai` run after `<minutes>` (default 20). No other command reads it.
+- **Couples with**: `--overview-by-ai`.
+- **Verified against**: `src/index.js`
+
+#### `--targets-note <text>`
+
+- **Does**: Add a line of your own under "Target provenance" in a claim chart's record of the run, saying where the targets came from. Changes no verdict.
+- **Good for**: A chart whose targets were chosen by hand or by an earlier run, which CodeExam cannot know.
+- **Couples with**: `--claim-chart`, `--targets`.
+- **Verified against**: `src/commands/claim-chart.js`
 
 ---
 
@@ -1353,6 +1412,18 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Couples with**: `--build-fp-renames`.
 - **Naming**: abbreviated `fp` namespace.
 - **Verified against**: `src/argparse.js:337`
+
+#### `--fc-common-df <n>`
+
+- **Does**: With `--funcstr-corpus <files>` (which classifies this index's functions against `--funcstr-hashes` output from other products): a function is COMMON when its structure is in at least `<n>` other products (default 5).
+- **Couples with**: `--funcstr-corpus`, `--fc-rare-df`, `--exclude-corpus`.
+- **Verified against**: `src/commands/dedup.js`, `src/core/funcstr-corpus.js`
+
+#### `--fc-rare-df <n>`
+
+- **Does**: With `--funcstr-corpus`: a function is RARE-SHARED when its structure is in at most `<n>` other products (default 2). Between the two thresholds it is counted as "mid".
+- **Couples with**: `--funcstr-corpus`, `--fc-common-df`.
+- **Verified against**: `src/commands/dedup.js`, `src/core/funcstr-corpus.js`
 
 ---
 
