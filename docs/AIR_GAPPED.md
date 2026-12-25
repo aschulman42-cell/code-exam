@@ -38,7 +38,10 @@ Enforcement, in the order the promise rests on it:
 What the scrub does not do: it removes the three environment variables from
 CodeExam's own process only. A key file on disk stays on disk, a key typed as
 `--api-key` stays in the shell's history and the process list, and the variable
-is still set in the shell that launched CodeExam. Layers 2 and 3 are there so a
+is still set in the shell that launched CodeExam. (In the provenance header of
+saved output the command line is recorded with the value of every key option
+replaced by `***`: `--api-key`, `--key`, `--openai-key` and, since 2026-12-25,
+`--gemini-key`.) Layers 2 and 3 are there so a
 missed guard has no key to use; they are not what blocks the call.
 
 ## You still get AI — locally
@@ -98,17 +101,23 @@ responsible for:
   and it hands the index's contents to whatever client attached. If that client
   is a cloud agent, the code goes to its provider. `--air-gapped` on `ce` does
   not reach it.
-- **Remote images in the GUI.** The Chat and README panes turn a Markdown
-  image with an `https` address into an image the browser fetches, and the GUI
-  sets no Content-Security-Policy. A model's answer that contains such an
-  image makes the browser contact that address, outside CodeExam's guards.
-  Not fixed yet; tracked in issue #357. On a machine with no network the
-  fetch simply fails.
-- **A mistyped option on a direct server launch.** `ce --gui --air-gapped`
-  is checked by the command line's parser. `node src/server.js` started
-  directly reads its own options and does not refuse a misspelling such as
-  `--air_gapped`, so the server starts unprotected and says nothing. Not
-  fixed yet; tracked in issue #357. Start the GUI with `ce --gui`, and check
+- **A link in a model's answer is still a link.** Rendering an answer contacts
+  no address but the GUI's own server: the Chat and README panes show a
+  Markdown image with a remote address as a link, marked "remote image, not
+  loaded", and the page is served with a Content-Security-Policy that confines
+  the browser to this server (plus `data:` and `blob:` images, which Mermaid's
+  export uses). Before 2026-12-25 the browser fetched such an image, outside
+  CodeExam's guards (issue #357). What remains is yours: clicking a link in an
+  answer opens that address in your browser. The policy is checked by a test at
+  the server; that the GUI's views all run under it was not confirmed in a
+  browser's console when it shipped.
+- **A direct server launch is checked, and still worth a look.**
+  `node src/server.js` reads its own options. It accepts either spelling
+  (`--air_gapped`, `--allow_connected`) and refuses to start on an option it
+  does not know, with the hint the command line gives
+  (`Unknown option '--air-gaped'. Did you mean '--air-gapped'?`). Before
+  2026-12-25 it dropped an option it did not know without a word, so a
+  misspelling started the server unprotected (issue #357). Check
   for the air-gapped notice in the server's startup lines.
 
 In a protective-order setting the producing party is responsible for the

@@ -81,11 +81,14 @@ export function buildProvenanceHeader({ version, indexPath, fileCount, command, 
 
 /**
  * The invoking command line with secret values MASKED. Never echo raw argv
- * into a saved artifact: --api-key / --key / --openai-key take secrets as
+ * into a saved artifact: --api-key / --key / --openai-key / --gemini-key take secrets as
  * the NEXT token (or after '=').
  */
 export function sanitizedCommandLine(argv = process.argv) {
-  const SECRET_FLAGS = new Set(['--api-key', '--key', '--openai-key', '--openai_key']);
+  // Compared after '_' is read as '-', so one spelling of each covers both. --gemini-key was
+  // missing until 2026-12-25 (#357): a Gemini key given on the command line was written, whole,
+  // into the provenance header of every saved artifact.
+  const SECRET_FLAGS = new Set(['--api-key', '--key', '--openai-key', '--gemini-key']);
   const parts = [];
   const args = argv.slice(2);
   for (let i = 0; i < args.length; i++) {

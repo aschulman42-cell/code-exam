@@ -130,6 +130,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/pricing.js` — per-1M rate table for Claude/OpenAI/Gemini plus the USD cost estimator every AI surface shares
 - `src/core/provenance.js` — builds the print-out provenance banner (version, index, command, AI engine) and masks secrets in argv
 - `src/core/providers.js` — cloud-LLM registry (Claude/OpenAI/Gemini) with a resolver that defaults deliberately and fails loud
+- `src/core/server-args.js` — the GUI server's own command-line options: either spelling of each, a value after a space or '=', and a refusal for any option it does not know
 - `src/core/pseudo-claim-triage.js` — deterministic KEEP/REVIEW/DROP first cut over a run's pseudo-claims, each verdict carrying its reasons
 - `src/core/ranker-eval.js` — dev harness scoring candidate orderings and group purity: tie-aware Spearman, recall@k, GT matching
 - `src/core/referenced-resources.js` — aggregates the external surface: env vars, URLs, paths, subprocess commands, cloud config, model IDs
@@ -249,6 +250,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_gui_carve_route.js` — /api/carve answers the listing of `ce --carve calls|clusters` as data: the same sections, numbers, headings and rows as the command, and says what to run when something is missing; /api/list-mechanisms takes the similarity order
 - `test/test_gui_index_switch.js` — /api/activate-index makes another loaded index the active one: routes asked without ?index= then answer for it, every index stays loaded, and a name that is not loaded is refused
 - `test/test_gui_concepts_route.js` — /api/concepts answers the rows of --concepts (the same concepts, order and counts as the command), with what a row opens to, before and after a mechanisms index is built; test mechanisms, the filter and the cap
+- `test/test_gui_csp.js` — the GUI page is served with a Content-Security-Policy that keeps the browser on this server, a remote image in rendered Markdown is a link and never an <img>, and --air_gapped on a direct server launch is obeyed
 - `test/test_gui_mechanisms_route.js` — /api/list-mechanisms answers the not-built line before --build-mechanisms and the records, with members a click can open, after it
 - `test/test_har.js` — #161 .har expansion: text/base64 bodies, mime inference, URL dedupe, malformed input
 - `test/test_help_filter.js` — filterHelp: entry blocks and continuation lines, section headers, no-match report
@@ -290,6 +292,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_phase8b.js` — analyze.js primitives: SimpleMasker comment/string masking, language detect, prompts
 - `test/test_prompt_purity.js` — CI guard: shipped prompt templates carry no domain vocabulary or corpus symbols
 - `test/test_prompts.js` — #169 LLM-prompt detector: reject code/markup/identifier lists, dedupe bundle copies
+- `test/test_provenance.js` — the command line recorded in a saved artifact's provenance header never carries a key: every key option is masked, in both spellings and both value forms
 - `test/test_pseudo_claim_triage.js` — deterministic first cut over pseudo-claims: signals, thresholds, keep sidecar
 - `test/test_pseudo_claims.js` — --claims-only machine format, anchor sidecar, truncation detection, dependents, the purpose harvester's doc readers
 - `test/test_ranker_eval.js` — ranker scoring: midranks, tie-corrected Spearman, recall@k, purity, .lst parsers
@@ -302,6 +305,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_treesitter_c_names.js` — a C/C++ function's name never carries the token before it (CALLBACK, APIENTRY, a type the grammar could not place), on tree-sitter and the regex fallback
 - `test/test_vocab_extract.js` — vocabulary-guided terms: splitCompoundToken, prompt concordance, claim keywords
 - `test/test_semantic_search.js` — --semantic-search and --build-embeddings with no model: the flags, which model a search uses and what it says when embeddings are missing, results as functions with entries of one function collapsed, the tiers, the filter, the view across elements, the closing steps, and the CLI's messages
+- `test/test_server_args.js` — the GUI server's own options: either spelling of each, a value after a space or '=', and a refusal (not a silent drop) for an option it does not know
 - `test/test_toward_code.js` — --embed-distance --toward-code with a stub model: the two prompts and what each is given, a failed call keeping the element, the saved rewrites file read back, the sample entries, the option end to end
 - `test/test_vocabulary.js` — vocabulary corpus: noise-doc exclusion, cross-corpus weights, claim-filter guards
 - `test/test_whousedby.js` — catalog v2 annotateUsedBy: named imports credited per library, self-imports excluded

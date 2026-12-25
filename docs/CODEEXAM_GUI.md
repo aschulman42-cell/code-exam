@@ -292,6 +292,11 @@ is rated **DEGRADED**: it navigates and calls tools correctly but sometimes need
 fetch a function body. The tool surface Chat drives is documented in
 [`CODEEXAM_MCP.md`](CODEEXAM_MCP.md).
 
+An answer is rendered as Markdown. An image with a remote address is shown as a link, marked
+"remote image, not loaded", and is never fetched: the address is the model's choice, and the
+page is served with a Content-Security-Policy that keeps the browser on the GUI's own server.
+See [`AIR_GAPPED.md`](AIR_GAPPED.md).
+
 ## Everything the CLI can do
 
 The GUI and the CLI share one engine and one index format, so most GUI actions have a CLI

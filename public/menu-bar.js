@@ -177,9 +177,13 @@ export function renderMarkdown(md) {
   const esc = escHtml;
   const inline = (s) => esc(s)
     .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
-    // Images: http(s) render inline; relative targets aren't served in the
-    // README dialog / chat, so fall back to the alt text (no broken <img>).
-    .replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, '<img src="$2" alt="$1" loading="lazy" style="max-width:100%">')
+    // Images: a remote image is shown as a LINK, never loaded. An <img> makes the browser
+    // fetch a URL chosen by whoever wrote the text, and in Chat that is the model: under
+    // --air-gapped it was a request leaving the machine outside every guard (#357). The
+    // page's Content-Security-Policy refuses such a load as well; this keeps the
+    // information and leaves the click to the reader. Relative targets aren't served
+    // in the README dialog / chat, so they fall back to the alt text.
+    .replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (_, alt, url) => `<a href="${url}" target="_blank" rel="noopener">${alt || 'image'}</a> (remote image, not loaded)`)
     .replace(/!\[([^\]]*)\]\([^)\s]+\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*\w])\*([^*\n]+?)\*(?![*\w])/g, '$1<em>$2</em>')

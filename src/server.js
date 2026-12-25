@@ -65,7 +65,8 @@ import { parseMultisectTerms, prepareMultisectViews, filterLowSelectivity } from
 import { formatFunctionDigest, formatClassDigest, formatFileDigest } from './commands/digest.js';
 import { collectPrompts } from './commands/prompts.js';
 import { displayName, parseFuncSpec, claudeSupportsTemperature, MEDIA_BINARY_EXTENSIONS, ARCHIVE_EXTENSIONS, EXECUTABLE_EXTENSIONS } from './utils.js';
-import { resolveProvider, PROVIDERS } from './core/providers.js';
+import { PROVIDERS } from './core/providers.js';
+import { parseServerArgs } from './core/server-args.js';
 import { BINSTRING_EXTENSIONS } from './binstrings.js';
 import { execCommand } from './commands/interactive.js';
 import {
@@ -104,117 +105,9 @@ function safeMax(raw, defaultVal, ceiling = 10000) {
 // Parse server arguments
 // ========================================================================
 
-function parseServerArgs() {
-  const args = process.argv.slice(2);
-  const result = { indexPaths: [], port: 3000, host: '127.0.0.1', modelPath: null, apiKey: null, temperature: 0.0, catalogPath: null, airGapped: false, allowConnected: false, contextSize: null, flashAttention: false, reproducible: false, openaiKey: null, openaiModel: null, geminiKey: null, geminiModel: null, defaultEngine: null, provenance: false };
-
-  // A value-taking flag must be followed by a non-flag token; otherwise warn
-  // and do NOT consume the next token. Without this, `--llm --air-gapped`
-  // swallows --air-gapped as the value of --llm and the server silently runs
-  // with air-gap protection OFF. (index.js's _argAfter guards the `ce --gui`
-  // wrapper the same way; this covers direct `node src/server.js` launches.)
-  let i = 0;
-  const takeValue = (flag) => {
-    const v = args[i + 1];
-    if (v === undefined || String(v).startsWith('-')) {
-      console.error(`[args] ${flag} requires a value; flag ignored`);
-      return null;
-    }
-    i++;
-    return v;
-  };
-
-  for (i = 0; i < args.length; i++) {
-    const a = args[i];
-    let v;
-    if (a === '--index-path' || a === '--ndx' || a === '--index') {
-      if ((v = takeValue(a)) !== null) result.indexPaths.push(v);
-    } else if (a === '--exports-catalog' || a === '--catalog') {
-      if ((v = takeValue(a)) !== null) result.catalogPath = v;
-    } else if (a === '--port') {
-      if ((v = takeValue(a)) !== null) result.port = parseInt(v) || 3000;
-    } else if (a === '--host') {
-      if ((v = takeValue(a)) !== null) result.host = v;
-    } else if (a === '--model-path' || a === '--model' || a === '--local-model') {
-      if ((v = takeValue(a)) !== null) result.modelPath = v;
-    } else if (a === '--claude-model') {
-      if ((v = takeValue(a)) !== null) result.claudeModel = v;
-    } else if (a === '--api-key' || a === '--key') {
-      if ((v = takeValue(a)) !== null) result.apiKey = v;
-    } else if (a === '--llm') {
-      // GUI default engine: --llm <provider> sets which engine the Chat +
-      // Workspace controls start on. Local stays the default when a
-      // --model-path is given without --llm. #246: resolved through the ONE
-      // provider registry (fail loud on unknown; never coerce to Claude).
-      if ((v = takeValue(a)) !== null) {
-        const norm = String(v).toLowerCase();
-        const { provider, error } = resolveProvider(norm, { allowDefault: false });
-        if (provider) {
-          result.defaultEngine = provider.id;   // claude | openai | gemini
-        } else {
-          if (norm === 'local' || norm.endsWith('.gguf')) {
-            const ex = norm.endsWith('.gguf') ? ` (e.g. --model-path ${v})` : '';
-            console.error(`ERROR: --llm selects a CLOUD provider, not a local model. For the local engine, start with --model-path <gguf>${ex} or pick Local in the Chat / Workspace Engine dropdown.`);
-          } else {
-            console.error(`ERROR: ${error}`);
-          }
-          process.exit(1);
-        }
-      }
-    } else if (a === '--gemini-key' || a === '--gemini_key') {   // #246
-      if ((v = takeValue(a)) !== null) result.geminiKey = v;
-    } else if (a === '--gemini-model' || a === '--gemini_model') {
-      if ((v = takeValue(a)) !== null) result.geminiModel = v;
-    } else if (a === '--openai-key' || a === '--openai_key') {
-      if ((v = takeValue(a)) !== null) result.openaiKey = v;
-    } else if (a === '--openai-model' || a === '--openai_model') {
-      if ((v = takeValue(a)) !== null) result.openaiModel = v;
-    } else if (a === '--temperature') {
-      if ((v = takeValue(a)) !== null) result.temperature = parseFloat(v) || 0.0;
-    } else if (a === '--context-size' || a === '--context_size') {
-      // #239 convention: accept either flag spelling.
-      if ((v = takeValue(a)) !== null) result.contextSize = parseInt(v) || null;
-    } else if (a === '--flash-attention' || a === '--flash_attention') {
-      // #306 F67: --context-size was accepted here all along while its sibling,
-      // which governs whether the requested size FITS, was not — so a GUI run
-      // asking for 16384 silently landed at 8192 on a model needing the flag.
-      result.flashAttention = true;
-    } else if (a === '--reproducible') {
-      // local-chat-determinism: reproducible local-LLM runs (temperature 0 +
-      // fixed seed). Default OFF — run-to-run variation is the chosen default.
-      // Named "reproducible" (not "deterministic") deliberately: the claim is
-      // empirical and environment-scoped, not a formal guarantee.
-      result.reproducible = true;
-    } else if (a === '--air-gapped') {
-      result.airGapped = true;
-    } else if (a === '--allow-connected') {
-      result.allowConnected = true;
-    } else if (a === '--provenance') {
-      // #215 Phase 2: GUI saves get the provenance header (served via
-      // /api/provenance; the 💾 handlers prepend it to downloads).
-      result.provenance = true;
-    } else if (!a.startsWith('-')) {
-      result.indexPaths.push(a);
-    }
-  }
-
-  if (result.indexPaths.length === 0) {
-    // Only default to .code_search_index if it actually exists
-    if (fs.existsSync('.code_search_index')) {
-      result.indexPaths.push('.code_search_index');
-    }
-  }
-
-  // A --model-path without an explicit --llm implies the local engine is the
-  // intended default: seed the GUI Chat/Workspace dropdowns to Local so they
-  // match the loaded model rather than defaulting to the Claude cloud API.
-  // (An explicit --llm claude|openai wins — the user chose a cloud engine.)
-  if (result.modelPath && result.defaultEngine === null) {
-    result.defaultEngine = 'local';
-  }
-
-  return result;
-}
+// The parser is src/core/server-args.js (moved 2026-12-25 so it can be tested; this file
+// starts the server on import). It accepts either spelling of an option and refuses one it
+// does not know: before, `node src/server.js --air_gapped` started a connected server.
 
 
 // ========================================================================
@@ -223,7 +116,10 @@ function parseServerArgs() {
 // tests because it starts the HTTP server on import).
 // ========================================================================
 
-const serverArgs = parseServerArgs();
+const _parsedArgs = parseServerArgs(process.argv.slice(2));
+for (const w of _parsedArgs.warnings) console.error(w);
+if (_parsedArgs.error) { console.error(_parsedArgs.error.message); process.exit(_parsedArgs.error.code); }
+const serverArgs = _parsedArgs.args;
 
 // Loopback test for the bind host, shared by the #266 non-loopback bind guard
 // below, validateFilePath, and the DNS-rebinding Host-allowlist. Defined up here
@@ -779,6 +675,19 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff',
 };
 
+// #357: the page may load and connect to this server only. Model output is rendered into the
+// page (Chat, Overview by AI), so without this a reply could make the browser fetch a remote
+// URL, which under --air-gapped is a request leaving the machine outside every guard. Sized to
+// what the GUI uses (audited 2026-12-25): its own scripts and stylesheet, the vendored Mermaid,
+// data: and blob: images (Mermaid's PNG export), no workers, frames, fonts or remote URLs.
+// 'unsafe-inline' stays for scripts (one line in index.html initialises Mermaid) and for styles
+// (generated HTML carries style= attributes throughout); neither lets the page reach another host.
+const GUI_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'", "img-src 'self' data: blob:", "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'", "connect-src 'self'", "object-src 'none'", "base-uri 'self'",
+  "form-action 'self'", "frame-ancestors 'none'",
+].join('; ');
+
 function serveStatic(req, res) {
   let urlPath = req.url.split('?')[0];
   if (urlPath === '/') urlPath = '/index.html';
@@ -788,7 +697,9 @@ function serveStatic(req, res) {
   const mime = MIME_TYPES[ext] || 'application/octet-stream';
   try {
     const data = fs.readFileSync(filePath);
-    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
+    const headers = { 'Content-Type': mime, 'Cache-Control': 'no-cache' };
+    if (mime === 'text/html') headers['Content-Security-Policy'] = GUI_CONTENT_SECURITY_POLICY;
+    res.writeHead(200, headers);
     res.end(data);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
@@ -2550,8 +2461,9 @@ routes['/api/overview-deep'] = (req, res) => {
 // #196 "Overview by AI" — a prose 1–2 page orientation, generated by running
 // Claude AGENTICALLY over CE's own MCP tools. The prompt + tool allow-list +
 // spawn plumbing live in core/ai-overview.js so the GUI route and the CLI
-// (`--overview-by-ai`) share one implementation. Non-air-gapped: spawns the
-// `claude` CLI with CE's mcp-server pointed at the loaded index.
+// (`--overview-by-ai`) share one implementation. Non-air-gapped: calls the
+// provider's API and starts CE's own mcp-server (node, not the `claude` CLI) pointed at
+// the loaded index.
 // Local-engine "Overview by AI" (overview-by-ai-local-engine): the same
 // orientation prompt as the claude engine, run agentically against the
 // SERVER-LOADED model. Deliberately does NOT call runAiOverviewLocal (the CLI
