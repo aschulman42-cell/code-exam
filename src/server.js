@@ -35,7 +35,7 @@ import { makeFilterMatcher } from './core/filter-match.js';
 import { chatSessionOptions, ggufContextOptions, stripLocalArtifacts, draftCloud, getLlamaShared, isNoBinaryError, NO_BINARY_MESSAGE } from './core/llm-runner.js';
 import { extractExports } from './core/exports.js';
 import { extractImports, bomReport } from './core/imports.js';
-import { loadMechanismsIndex, saveMechanismsIndex, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
+import { loadMechanismsIndex, saveMechanismsIndex, describedByPhrase, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
 import { describeMechanisms, describeProjection, describeFailureNote } from './core/mechanisms-describe.js';
 import { buildCorpus, functionTextParts, memberResolver } from './core/function-text.js';
@@ -3152,8 +3152,8 @@ routes['/api/list-classes'] = (req, res) => {
 // resolves it: a cloud provider through draftCloud with the server's key,
 // the local GGUF on the shared llama session under the local lock,
 // air-gapped local only. One job at a time (a second start is 409), the
-// file written once at the end through saveMechanismsIndex (the loader's
-// cache drops, so the next list read sees the sentences). The GUI has no
+// file written every 100 sentences and at the end through saveMechanismsIndex (the
+// loader's cache drops, so the next list read sees the sentences). The GUI has no
 // --force: a cloud run above the guard is refused with the CLI command that
 // would allow it. CE_MECHANISMS_DESCRIBE_STUB=1, read once at startup like
 // CE_LOCAL_CHAT_TOOLS, swaps a stub drafter in so the route tests exercise
@@ -3237,7 +3237,8 @@ routes['/api/describe-mechanisms'] = (req, res) => {
     describeRunning = id;
     jsonResponse(res, { jobId: id, total: proj.todo, engine: eng.engine, model: eng.label });
     console.log(`  [describe] ${proj.todo} mechanism(s)${scope} via ${eng.label} …`);
-    describeMechanisms(index, data, {}, { drafter: eng.drafter, model: eng.model, records: subset, filter, redo, onProgress: (done, failed) => { job.done = done; job.failed = failed; } })
+    // The file is saved as the run goes, so a server that stops mid-run keeps what was written.
+    describeMechanisms(index, data, {}, { drafter: eng.drafter, model: eng.model, records: subset, filter, redo, onProgress: (done, failed) => { job.done = done; job.failed = failed; }, onCheckpoint: () => saveMechanismsIndex(index, data) })
       .then((r) => {
         if (!r.ok) { job.status = 'error'; job.error = r.reason; return; }
         saveMechanismsIndex(index, data);
@@ -3386,6 +3387,8 @@ routes['/api/list-mechanisms'] = (req, res) => {
     generated: data.generated,
     coverage: data.coverage,
     described: data.described || null,
+    // who wrote the sentences, as the CLI's header says it (one engine's name, or "two engines (A 812, B 487)")
+    described_by: data.described ? describedByPhrase(data.described) : null,
     total: records.length,
     total_all: entries.length,
     records_all: data.records.length,
@@ -3396,6 +3399,7 @@ routes['/api/list-mechanisms'] = (req, res) => {
     similar: bySimilarity ? bySimilarity.similar : null,
     records: records.slice(0, max).map((r) => ({
       id: r.id, label: r.label, kind: r.kind, purpose: r.purpose || '', description: r.description || null,
+      describedBy: r.describedBy || null, describedAt: r.describedAt || null,
       group: order === 'path' ? listingGroup(r) : null, group_count: order === 'path' ? groupCount.get(listingGroup(r)) : null,
       // mechanisms-descriptions-name-the-subject: core's rule, sent per
       // record so the pane applies it rather than carrying a copy; null

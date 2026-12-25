@@ -97,8 +97,30 @@ export async function doBuildMechanisms(index, args, { exe = 'ce', drafter = nul
     const subset = filter ? filterRecords(data.records, filter) : data.records;
     if (filter && !subset.length) {
       describe = { ok: false, done: 0, failed: 0, outcome: `No descriptions written: ${filteredEmptyNotice('mechanisms', data.records.length, filter)}` };
+    } else if (args.not_by && !args.redescribe) {
+      // --not-by narrows a rewrite; without --redescribe nothing is rewritten, and a run
+      // that quietly described only the undescribed records would look like it had obeyed.
+      describe = { ok: false, done: 0, failed: 0, outcome: 'No descriptions written: --not-by <engine> goes with --redescribe: it rewrites only the descriptions another engine wrote.' };
+      process.exitCode = 1;
     } else {
-      const r = await describeMechanisms(index, data, args, { drafter, records: subset, filter, redo: !!args.redescribe });
+      // describe-run-saves-as-it-goes: the file is saved as the run goes, and the first
+      // Ctrl-C finishes the call in flight and stops; a second exits at once, with what the
+      // last save holds.
+      let stopAsked = false;
+      const onSigint = () => {
+        if (stopAsked) process.exit(130);
+        stopAsked = true;
+        console.error('\n# describe: Ctrl-C: finishing the call in flight, then stopping. Ctrl-C again exits now.');
+      };
+      process.on('SIGINT', onSigint);
+      let r;
+      try {
+        r = await describeMechanisms(index, data, args, {
+          drafter, records: subset, filter, redo: !!args.redescribe, notBy: args.not_by || null,
+          onCheckpoint: () => saveMechanismsIndex(index, data), shouldStop: () => stopAsked,
+        });
+      } finally { process.removeListener('SIGINT', onSigint); }
+      if (r.stoppedBy) process.exitCode = 130;
       if (r.ok) {
         saveMechanismsIndex(index, data);
         const scope = filter ? ` matching '${filter}'` : '';

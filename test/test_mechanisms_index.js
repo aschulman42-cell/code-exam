@@ -17,7 +17,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
-import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, DEFAULT_LISTING_ORDER, isSpread, listingGroup, headingsOver, formatMechanismsList, notBuiltLine, kindOf, estimateBuildMinutes, carryDescriptions, MECHANISMS_FORMAT, foldRecords, foldGroups, pickRepresentative, foldNote, formatMechanismsToc, recordBlock, purposeSnippet, sentenceNamesSubject, sentencePastFileName, coverAccounting, coverageLine, memberName, filterMatches, matchNote, orderEntries, homeDirectory, withoutTestEntries, isTestEntry, listingNote, onlyTestsNotice, LISTING_ORDERS } from '../src/core/mechanisms-index.js';
+import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, DEFAULT_LISTING_ORDER, isSpread, listingGroup, headingsOver, formatMechanismsList, notBuiltLine, kindOf, estimateBuildMinutes, carryDescriptions, MECHANISMS_FORMAT, foldRecords, foldGroups, pickRepresentative, foldNote, formatMechanismsToc, recordBlock, purposeSnippet, sentenceNamesSubject, sentencePastFileName, coverAccounting, coverageLine, memberName, filterMatches, matchNote, orderEntries, homeDirectory, withoutTestEntries, isTestEntry, listingNote, onlyTestsNotice, LISTING_ORDERS, describedByPhrase, describedEngines } from '../src/core/mechanisms-index.js';
 import { harvestPurpose, firstSentence } from '../src/commands/pseudo-claims.js';
 import { describeMechanisms, describeProjection, describePack, cleanDescription, describeFailureNote } from '../src/commands/mechanisms.js';
 import { handleTool, TOOLS, setIndex } from '../src/mcp-server.js';
@@ -930,6 +930,110 @@ describe('the mechanisms index', () => {
       } finally {
         if (saved === undefined) delete process.env.CE_DISABLE_LOCAL_REASONING; else process.env.CE_DISABLE_LOCAL_REASONING = saved;
       }
+    });
+
+    // describe-run-saves-as-it-goes (2026-12-25). Until then the file was written once, after the last call.
+    it('the file is saved every N written sentences, with a header that matches it, and a failed run after that keeps them on disk', async () => {
+      const file = path.join(IDX2, 'mechanisms.json');
+      const original = fs.readFileSync(file, 'utf8');
+      try {
+        const data = loadMechanismsIndex(idx2, { cache: false });
+        blank(data);
+        const total = foldGroups(data.records).length;
+        assert.ok(total >= 9, 'enough mechanisms for two saves and a streak');
+        let calls = 0;
+        const onDisk = [];
+        const { r } = await captureErr(() => describeMechanisms(idx2, data, {}, {
+          drafter: async () => { if (++calls > 4) throw new Error('fetch failed'); return 'It works.'; },
+          checkpointEvery: 2,
+          onCheckpoint: (c) => { saveMechanismsIndex(idx2, data); const d = loadMechanismsIndex(idx2, { cache: false }); onDisk.push({ ...c, described: d.records.filter((x) => x.description).length, header: d.described }); },
+        }));
+        assert.deepEqual([r.ok, r.done, r.failed, r.stopped, r.checkpoints], [true, 4, 5, 5, 2]);
+        assert.deepEqual(onDisk.map((c) => c.done), [2, 4], 'saved at 2 and at 4 written sentences, not on failures');
+        assert.ok(onDisk[0].described >= 2 && onDisk[1].described >= 4, JSON.stringify(onDisk.map((c) => c.described)));
+        assert.equal(onDisk[0].header.records, onDisk[0].described, 'the header saved mid-run counts what the file holds');
+        assert.deepEqual(onDisk[1].header.engines, { stub: onDisk[1].described });
+        assert.deepEqual(fs.readdirSync(IDX2).filter((f) => /mechanisms\.json\.tmp/.test(f)), [], 'the save leaves no temporary file behind');
+        // no checkpoint callback, no saving: the function still returns the same result
+        blank(data); calls = 0;
+        const plain = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => 'It works.', checkpointEvery: 2 }));
+        assert.deepEqual([plain.r.done, plain.r.checkpoints, plain.r.stoppedBy], [total, 0, null]);
+      } finally { fs.writeFileSync(file, original); idx2._mechanismsCache = null; }
+    });
+
+    it('asked to stop, a run finishes the call in flight, keeps what it wrote, and says how far it got; stopped before anything, it writes nothing', async () => {
+      const data = loadMechanismsIndex(idx2, { cache: false });
+      blank(data);
+      const total = foldGroups(data.records).length;
+      let calls = 0;
+      const { r, err } = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => { calls++; return 'It works.'; }, shouldStop: () => calls >= 3 }));
+      assert.equal(calls, 3, 'no call after the stop was asked for');
+      assert.deepEqual([r.ok, r.done, r.stoppedBy, r.attempted, r.total], [true, 3, 'ctrl-c', 3, total]);
+      assert.match(err, new RegExp(`^# describe: stopped by Ctrl-C after 3 of ${total}; 3 sentence\\(s\\) written$`, 'm'));
+      assert.equal(describeFailureNote(r, { resume: 'rerun the same command to resume (described records are skipped)' }), `; stopped by Ctrl-C after 3 of ${total}; rerun the same command to resume (described records are skipped)`);
+      assert.equal(data.described.records, data.records.filter((x) => x.description).length);
+      // after empty replies the advice stays about the model, and the stop is still named
+      blank(data); calls = 0;
+      const e = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => (++calls === 1 ? 'It works.' : ''), shouldStop: () => calls >= 3 }));
+      assert.equal(describeFailureNote(e.r, { resume: 'x' }), `; 2 got no description (the model answered but returned no usable text); stopped by Ctrl-C after 3 of ${total}; rerunning asks again for those only, and the same model may answer the same way`);
+      blank(data); calls = 0;
+      const none = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => { calls++; throw new Error('fetch failed'); }, shouldStop: () => true }));
+      assert.deepEqual([none.r.ok, none.r.stoppedBy], [false, 'ctrl-c']);
+      assert.match(none.r.reason, /^every call failed \(fetch failed\); stopped by Ctrl-C; nothing written\./);
+      // a run that reaches its last record was not stopped
+      blank(data);
+      const whole = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => 'It works.', records: [data.records[0]], shouldStop: () => true }));
+      assert.equal(whole.r.stoppedBy, null);
+    });
+
+    it('each record names the engine that wrote its sentence; a file with two engines says so in its header, and --not-by rewrites only the other engine\'s', async () => {
+      const data = loadMechanismsIndex(idx2, { cache: false });
+      blank(data);
+      for (const rec of data.records) { delete rec.describedBy; delete rec.describedAt; }
+      await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => 'First engine.' }));
+      assert.ok(data.records.every((x) => x.describedBy === 'stub' && /^\d{4}-\d\d-\d\dT/.test(x.describedAt)), 'every written record says who and when');
+      assert.deepEqual(data.described.engines, { stub: data.records.length });
+      assert.match(coverageLine(data), /, described by stub$/);
+      // a --redescribe by another engine that stops part-way: the file holds both, and says so
+      const units = foldGroups(data.records).length;
+      const second = { kind: 'local', label: 'Local: other.gguf' };
+      let calls = 0;
+      await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => { if (++calls > 2) throw new Error('HTTP 503'); return 'Second engine.'; }, redo: true, model: second }));
+      const bySecond = data.records.filter((x) => x.describedBy === 'Local: other.gguf').length;
+      assert.ok(bySecond >= 2 && bySecond < data.records.length);
+      assert.deepEqual(data.described.engines, { stub: data.records.length - bySecond, 'Local: other.gguf': bySecond });
+      assert.equal(data.described.engine, 'Local: other.gguf', 'the block still names the last run\'s engine');
+      assert.match(coverageLine(data), new RegExp(`, described by two engines \\(stub ${data.records.length - bySecond}, Local: other\\.gguf ${bySecond}\\)$`));
+      assert.ok(data.records.filter((x) => x.describedBy === 'stub').every((x) => x.description === 'First engine.'), 'a record the second run did not reach keeps its sentence and its engine');
+      // the resume: only what the other engine wrote is asked for again
+      const dry = describeProjection(idx2, data, { redo: true, notBy: 'other.gguf' });
+      assert.equal(dry.todo, units - 2);
+      calls = 0;
+      const rest = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => { calls++; return 'Second engine.'; }, redo: true, notBy: 'OTHER.gguf', model: second }));
+      assert.equal(calls, units - 2, 'no call for the two the engine already rewrote; the name is matched without regard to case');
+      assert.deepEqual(data.described.engines, { 'Local: other.gguf': data.records.length });
+      const nothing = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => 'x', redo: true, notBy: 'other', model: second }));
+      assert.equal(nothing.r.ok, false);
+      assert.match(nothing.r.reason, /carry a description the file attributes to an engine matching 'other'; nothing for --not-by to rewrite/);
+      // a file from before records named their engine: counted apart, not credited to the last run
+      for (const rec of data.records.slice(0, 3)) { delete rec.describedBy; delete rec.describedAt; }
+      assert.equal(describedByPhrase({ engine: 'Local: other.gguf', engines: describedEngines(data.records) }), `Local: other.gguf (${data.records.length - 3}; 3 written before each record named its engine)`);
+      assert.equal(describedByPhrase({ engine: 'Claude API' }), 'Claude API', 'a file with no per-engine count reads as before');
+      // a rebuild carries the engine with the sentence
+      const prev = { generated: 'g0', described: { engine: 'B', generated: 'g0', records: 2, failed: 0, filter: null, engines: { A: 1, B: 1 } }, records: [
+        { label: '[file] a.js', members: [{ file: 'a.js', name: 'x' }], description: 'A.', describedBy: 'A', describedAt: '2026-12-01T00:00:00.000Z' },
+        { label: '[file] b.js', members: [{ file: 'b.js', name: 'y', start: 1 }], description: 'B.', describedBy: 'B', describedAt: '2026-12-02T00:00:00.000Z' },
+      ] };
+      const next = { records: [{ label: '[file] a.js', members: [{ file: 'a.js', name: 'x' }], description: null }, { label: '[file] b.js', members: [{ file: 'b.js', name: 'z', start: 9 }], description: null }] };
+      assert.equal(carryDescriptions(prev, next), 1);
+      assert.deepEqual([next.records[0].describedBy, next.records[0].describedAt, next.described.engines], ['A', '2026-12-01T00:00:00.000Z', { A: 1 }]);
+    });
+
+    it('--not-by without --redescribe is refused before any model is asked for', () => {
+      const r = runCLI(IDX2, ['--describe', '--not-by', 'gemini']);
+      assert.match(r.out, /^No descriptions written: --not-by <engine> goes with --redescribe/m, r.out);
+      assert.doesNotMatch(r.out, /needs a model/);
+      assert.equal(r.code, 1);
     });
 
     it('--mechanisms <filter> --describe describes the matching records only, keeps the others, and the header counts them', async () => {

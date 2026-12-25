@@ -16,13 +16,15 @@
 // write come from the same packs and the same prompt.
 
 import { resolveModel, makeDrafter, claimsCostGate, actualCostLine, resetCloudUsage, projectCloudCost, CLAIMS_COST_GUARD_USD } from './llm-runner.js';
-import { foldGroups, pickRepresentative } from './mechanisms-index.js';
+import { foldGroups, pickRepresentative, describedEngines } from './mechanisms-index.js';
 
 const nf = (x) => Number(x || 0).toLocaleString('en-US');
 
 export const DESCRIBE_MAX_TOKENS = 120;
 /** Failures in a row (a call that throws, or a reply with no usable text) after which a describe run stops and keeps what it has. */
 export const DESCRIBE_MAX_STREAK = 5;
+/** Written sentences between saves of the file during a describe run. */
+export const DESCRIBE_CHECKPOINT_EVERY = 100;
 /** What a reply that cleans to nothing is reported as. */
 export const DESCRIBE_EMPTY_REPLY = 'the model returned no usable text';
 /** A local model file whose name reads as Gemma 4, the one model measured to answer --describe with nothing while reasoning is on. A renamed file is not noticed; the stop after five failures covers that. */
@@ -77,9 +79,9 @@ function costGuardUsd() {
  * is free. Returns { wanted, todo, skipped, cloud, usd, inTok, outTok,
  * guard, overGuard }.
  */
-export function describeProjection(index, data, { records = null, filter = null, redo = false, model = null } = {}) {
+export function describeProjection(index, data, { records = null, filter = null, redo = false, model = null, notBy = null } = {}) {
   const units = describeUnits(data, records);
-  const todo = redo ? units : units.filter((u) => !u.rep.description);
+  const todo = unitsToDescribe(units, { redo, notBy });
   const cloud = !!(model && model.kind === 'cloud');
   let usd = 0, inTok = 0, outTok = 0;
   if (cloud && todo.length) {
@@ -105,6 +107,20 @@ export function describeUnits(data, records = null) {
     .map((g) => ({ rep: pickRepresentative(g), records: g }));
 }
 
+/** True when the record says an engine matching `notBy` (case ignored, part of the name is enough) wrote its sentence. */
+const writtenBy = (r, notBy) => !!r.describedBy && String(r.describedBy).toLowerCase().includes(String(notBy).toLowerCase());
+
+/**
+ * The units a run calls the model for: the undescribed ones; with `redo`, all of them;
+ * with `redo` and `notBy`, the undescribed ones and those whose sentence the file does
+ * not attribute to an engine matching `notBy` (so a `--redescribe` that stopped part-way
+ * is finished without paying again for what the engine already rewrote).
+ */
+export function unitsToDescribe(units, { redo = false, notBy = null } = {}) {
+  if (!redo) return units.filter((u) => !u.rep.description);
+  return notBy ? units.filter((u) => !u.rep.description || !writtenBy(u.rep, notBy)) : units;
+}
+
 /** Records of the units whose sentence differs from their representative's (a pass before the fold described each record on its own). */
 function countDisagreeing(units) {
   let n = 0;
@@ -122,7 +138,12 @@ export function unifyUnits(units) {
   let n = 0;
   for (const u of units) {
     if (!u.rep.description) continue;
-    for (const r of u.records) if (r !== u.rep && r.description !== u.rep.description) { r.description = u.rep.description; n++; }
+    for (const r of u.records) if (r !== u.rep && r.description !== u.rep.description) {
+      r.description = u.rep.description;
+      // the sentence's engine and date go with it; a record that had its own loses them
+      for (const k of ['describedBy', 'describedAt']) { if (u.rep[k]) r[k] = u.rep[k]; else delete r[k]; }
+      n++;
+    }
   }
   return n;
 }
@@ -138,22 +159,29 @@ export function unifyUnits(units) {
  * test's stub, the GUI's engine); otherwise --llm / --model resolve one as
  * for drafting. With a drafter, `model` is the descriptor the cost gate and
  * the actuals line read (none for a stub or a local model). `onProgress(done,
- * failed, total)` runs after each record. The file's `described` block
+ * failed, total)` runs after each record. Every `checkpointEvery` written
+ * sentences the `described` block is brought up to date and `onCheckpoint({
+ * done, failed, total })` runs, where the caller saves the file. `shouldStop()`
+ * is asked after each call; true ends the run there (`stoppedBy: 'ctrl-c'`).
+ * `notBy` narrows a `redo` to the sentences another engine wrote. Each written
+ * record carries `describedBy` and `describedAt`. The file's `described` block
  * counts every record carrying a description after the run, whichever run
  * wrote it, and names the last run's filter.
  */
-export async function describeMechanisms(index, data, args, { drafter = null, records = null, filter = null, redo = false, model = null, onProgress = null } = {}) {
+export async function describeMechanisms(index, data, args, { drafter = null, records = null, filter = null, redo = false, model = null, onProgress = null, notBy = null, checkpointEvery = DESCRIBE_CHECKPOINT_EVERY, onCheckpoint = null, shouldStop = null } = {}) {
   // Already-described units are skipped unless `redo`: a description is
   // paid for once, and an unfiltered run after a filtered one fills the gaps.
   const units = describeUnits(data, records);
   const wanted = units.length;
-  const todo = redo ? units : units.filter((u) => !u.rep.description);
+  const todo = unitsToDescribe(units, { redo, notBy });
   const skipped = wanted - todo.length;
   if (!todo.length) {
     // Nothing to call; a pair described twice before the fold still takes
     // one sentence, which is a write the caller saves.
     const unified = unifyUnits(units);
-    const reason = unified ? null : `all ${nf(wanted)} ${filter ? 'matching ' : ''}mechanism(s) already carry a description (--redescribe rewrites them)`;
+    const reason = unified ? null
+      : (redo && notBy) ? `all ${nf(wanted)} ${filter ? 'matching ' : ''}mechanism(s) carry a description the file attributes to an engine matching '${notBy}'; nothing for --not-by to rewrite`
+        : `all ${nf(wanted)} ${filter ? 'matching ' : ''}mechanism(s) already carry a description (--redescribe rewrites them)`;
     if (reason) console.error(`# describe: ${reason}`);
     else console.error(`# describe: unified ${nf(unified)} record(s) to the sentence of the record with the same functions; nothing to call`);
     return { ok: unified > 0, done: 0, failed: 0, skipped, wanted, unified, reason };
@@ -191,15 +219,31 @@ export async function describeMechanisms(index, data, args, { drafter = null, re
   if (local && readsAsGemma4(modelName) && process.env.CE_DISABLE_LOCAL_REASONING !== '1') {
     console.error(`# describe: ${modelName} reads as Gemma 4, a thinking model, and reasoning is on: it can spend its whole reply on reasoning and return nothing usable. --local-reasoning off turns that off (docs/LOCAL_LLM.md).`);
   }
-  let done = 0, failed = 0, empty = 0, streak = 0, stopped = 0, lastError = null;
-  for (const p of packs) {
+  let done = 0, failed = 0, empty = 0, streak = 0, stopped = 0, lastError = null, checkpoints = 0, stoppedBy = null;
+  // The file's `described` block, brought up to the run so far: called before every save,
+  // so a file saved mid-run has a header that matches its records.
+  const stamp = () => {
+    const carrying = data.records.filter((r) => r.description).length;
+    if (done) data.described = { engine, generated: new Date().toISOString(), records: carrying, failed, filter: filter || null, engines: describedEngines(data.records) };
+    else if (data.described) { data.described.records = carrying; if (data.described.engines) data.described.engines = describedEngines(data.records); }
+  };
+  for (let i = 0; i < packs.length; i++) {
+    const p = packs[i];
     let text = '', error = null;
     try { text = String(await drafter(DESCRIBE_SYS, p.user, DESCRIBE_MAX_TOKENS) || ''); } catch (e) { error = e.message || String(e); }
     const d = error ? '' : cleanDescription(text);
     if (d) {
       streak = 0;
-      for (const r of p.u.records) r.description = d;
+      const at = new Date().toISOString();
+      for (const r of p.u.records) { r.description = d; r.describedBy = engine; r.describedAt = at; }
       done++;
+      // describe-run-saves-as-it-goes: the caller saves here, so an interruption of any
+      // kind loses at most `checkpointEvery` sentences (until 2026-12-25 the file was
+      // written once, after the last call, and a Ctrl-C seven hours in lost the run).
+      if (onCheckpoint && checkpointEvery > 0 && done % checkpointEvery === 0) {
+        stamp();
+        try { onCheckpoint({ done, failed, total: packs.length }); checkpoints++; } catch (e) { console.error(`# describe: could not save after ${nf(done)}: ${e.message}`); }
+      }
     } else {
       // A reply that cleans to nothing is a failure like a call that throws: it is named,
       // and it counts toward the stop (until 2026-12-25 it did neither, and a model that
@@ -218,21 +262,26 @@ export async function describeMechanisms(index, data, args, { drafter = null, re
       break;
     }
     if (args && args.verbose && (done + failed) % 20 === 0) console.error(`# describe: ${nf(done + failed)}/${nf(packs.length)}`);
+    // Asked to stop (the command line's Ctrl-C): the call in flight has finished; go no further.
+    if (shouldStop && i < packs.length - 1 && shouldStop()) {
+      stoppedBy = 'ctrl-c';
+      console.error(`# describe: stopped by Ctrl-C after ${nf(done + failed)} of ${nf(packs.length)}; ${nf(done)} sentence(s) written`);
+      break;
+    }
   }
   if (model) { const line = actualCostLine(model); if (line) console.error(line); }
   if (failed) console.error(`# describe: ${nf(failed)} mechanism(s) got no description${failed > 3 ? ' (first three shown)' : ''}.`);
-  const outcome = { done, failed, empty, skipped, wanted, unified, stopped, lastError, local };
+  const outcome = { done, failed, empty, skipped, wanted, unified, stopped, lastError, local, checkpoints, stoppedBy, attempted: done + failed, total: packs.length };
   if (!done && !unified) {
+    if (stoppedBy && !failed) return { ok: false, ...outcome, reason: 'stopped by Ctrl-C before any description was written; nothing written.' };
     const threw = failed - empty;
     const what = !empty ? `every call failed${lastError ? ` (${lastError})` : ''}`
       : !threw ? 'every call failed: the model answered but returned no usable text'
         : `every call failed: ${nf(empty)} returned no usable text and ${nf(threw)} ended in an error`;
     const advice = !empty ? 'Rerun the same command when the model is reachable.' : emptyReplyAdvice(local, true);
-    return { ok: false, ...outcome, reason: `${what}${stopped ? `; stopped after ${nf(stopped)} failures in a row` : ''}; nothing written. ${advice}` };
+    return { ok: false, ...outcome, reason: `${what}${stopped ? `; stopped after ${nf(stopped)} failures in a row` : ''}${stoppedBy ? '; stopped by Ctrl-C' : ''}; nothing written. ${advice}` };
   }
-  const carrying = data.records.filter((r) => r.description).length;
-  if (done) data.described = { engine, generated: new Date().toISOString(), records: carrying, failed, filter: filter || null };
-  else if (data.described) data.described.records = carrying;
+  stamp();
   return { ok: true, ...outcome, reason: null };
 }
 
@@ -255,12 +304,14 @@ function emptyReplyAdvice(local, sentence) {
  * were calls that threw; after empty replies the advice is about the model.
  */
 export function describeFailureNote(r, { resume }) {
-  if (!r || !r.failed) return '';
+  if (!r) return '';
+  const ctrl = r.stoppedBy ? `stopped by Ctrl-C after ${nf(r.attempted)} of ${nf(r.total)}` : '';
+  if (!r.failed) return ctrl ? `; ${ctrl}; ${resume}` : '';
   const empty = r.empty || 0;
   const threw = r.failed - empty;
   const why = !empty ? (r.lastError ? ` (${r.lastError})` : '')
     : !threw ? ' (the model answered but returned no usable text)'
       : ` (${nf(empty)} returned no usable text, ${nf(threw)} ended in an error)`;
   const stop = r.stopped ? `, and the run stopped after ${nf(r.stopped)} failures in a row` : '';
-  return `; ${nf(r.failed)} got no description${why}${stop}; ${empty ? emptyReplyAdvice(!!r.local, false) : resume}`;
+  return `; ${nf(r.failed)} got no description${why}${stop}${ctrl ? `; ${ctrl}` : ''}; ${empty ? emptyReplyAdvice(!!r.local, false) : resume}`;
 }

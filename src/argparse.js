@@ -166,6 +166,7 @@ export function parseArgs() {
     build_mechanisms: false,
     describe: false,
     redescribe: false,
+    not_by: null,            // --redescribe --not-by <engine>: rewrite only the descriptions another engine wrote
     mechanisms: null,
     toc: null,
     // issue-364-concepts-cli: --concepts [filter] lists the concepts the Overview prints, on their own
@@ -537,6 +538,7 @@ export function parseArgs() {
     ['build_mechanisms',     'flag',           ['--build-mechanisms']],
     ['describe',             'flag',           ['--describe']],
     ['redescribe',           'flag',           ['--redescribe']],
+    ['not_by',               'value',          ['--not-by']],
     // #247/#249: recognized so the pre-parse GUI launch path can validate flags
     // and distinguish `--tour` used as a flag from `--tour` used as a value.
     ['gui',                  'flag',           ['--gui']],
@@ -1316,13 +1318,25 @@ INDEX MANAGEMENT:
                              Records that already carry a description are
                              skipped, and a rebuild carries descriptions over
                              when a record's label and members are unchanged,
-                             so a paid sentence is never paid for twice. A run
-                             stops after five failures in a row, by error or by
-                             a reply with no usable text, and keeps what it
-                             got. A local thinking model (Gemma 4) needs
-                             --local-reasoning off.
+                             so a paid sentence is never paid for twice. The
+                             file is saved every 100 sentences, so a run that
+                             is interrupted keeps what it wrote; Ctrl-C
+                             finishes the call in flight, saves and stops, and
+                             the same command resumes. A run also stops after
+                             five failures in a row, by error or by a reply
+                             with no usable text. Each record names the engine
+                             that wrote its sentence, and the header says so
+                             when a file holds two engines' sentences. A local
+                             thinking model (Gemma 4) needs --local-reasoning
+                             off.
   --redescribe               With --describe: rewrite records that already
                              carry a description too.
+  --not-by <engine>          With --describe --redescribe: rewrite only the
+                             descriptions the file does not attribute to
+                             <engine> (part of its name is enough, e.g.
+                             gemini), and describe the undescribed. Finishes a
+                             --redescribe that stopped part-way without paying
+                             again for what it already rewrote.
   --no-rename                Disable display-time renames for this run
                              (output uses raw obfuscated names)
   --index-path <path>        Load an existing index (short form: --ndx; also

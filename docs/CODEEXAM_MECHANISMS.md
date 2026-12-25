@@ -252,7 +252,15 @@ record whose label and members did not change. When the model stops answering, o
 with nothing usable, the run stops after five failures in a row and keeps what it got. After
 calls that ended in an error the same command resumes. After replies with no usable text the
 run says so and names `--local-reasoning off` for a local model, since the same command would
-get the same replies. A cloud run is
+get the same replies. The file is saved every 100 written sentences, to a temporary file
+renamed over it, so a run that is interrupted keeps what it wrote; Ctrl-C finishes the call
+in flight, saves and stops (exit status 130), and the same command resumes. Each record a
+run writes carries `describedBy` (the engine) and `describedAt`, and the file's `described`
+block counts records per engine in `engines`; when a file holds two engines' sentences, as
+after a `--redescribe` that stopped part-way, the header reads
+`described by two engines (Gemini API 812, Claude API 487)`, and
+`--redescribe --not-by <engine>` rewrites only what another engine wrote. Records described
+before 2026-12-25 name no engine and are counted apart. A cloud run is
 projected against the $2 claims cost guard first; `--force` proceeds past it.
 
 What a described row looks like, x264 by Claude:

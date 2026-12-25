@@ -15,9 +15,12 @@
 // The file:
 //   { format: 'ce-mechanisms', version, generated, index, settings,
 //     coverage: { functions, inGroups, files, filesRepresented }, timing,
-//     described?: { engine, generated, records, failed },
+//     described?: { engine, generated, records, failed, engines },
 //     records: [ { id, label, kind, members, files, purpose, calls,
-//                  priority, description, tags } ] }
+//                  priority, description, describedBy?, describedAt?, tags } ] }
+// `described.engine` is the engine of the last describe run; `engines` counts the
+// described records per engine, from each record's `describedBy` (a record described
+// before 2026-12-25 has none and is counted under DESCRIBED_BY_UNRECORDED).
 // one record per cover group: `kind` is 'file' | 'class' | 'cmd' | 'token'
 // | 'lit' | 'body' | 'residue'; `members` are { file, name, start, end }, read
 // by file and line range (never re-resolved from an anchor); `purpose` is the
@@ -167,21 +170,28 @@ export function carryDescriptions(prev, next) {
   if (!prev || !Array.isArray(prev.records) || !next || !Array.isArray(next.records)) return 0;
   const key = (r) => `${r.label}\u0000${(r.members || []).map((m) => `${m.file}@${m.name}`).sort().join('\u0001')}`;
   const old = new Map();
-  for (const r of prev.records) if (r.description) old.set(key(r), r.description);
+  for (const r of prev.records) if (r.description) old.set(key(r), r);
   // A record that differs from the old one only by short members (the cover keeps them
   // since 2026-12-23; a file built before has none) is the same record to its sentence,
   // which was written from the functions of four lines or more. Matched by label and the
   // start lines of those, since such a rebuild also renames a repeated class's methods.
   const core = (r) => `${r.label}\u0000${(r.members || []).filter((m) => !m.short).map((m) => `${m.file}|${m.start}`).sort().join('\u0001')}`;
   const oldCore = new Map();
-  for (const r of prev.records) if (r.description) oldCore.set(core(r), r.description);
+  for (const r of prev.records) if (r.description) oldCore.set(core(r), r);
   let carried = 0;
   for (const r of next.records) {
     const d = old.get(key(r)) || ((r.members || []).some((m) => !m.short) ? oldCore.get(core(r)) : null);
-    if (d) { r.description = d; carried++; }
+    if (d) {
+      r.description = d.description;
+      // which engine wrote it, and when, travel with the sentence
+      if (d.describedBy) r.describedBy = d.describedBy;
+      if (d.describedAt) r.describedAt = d.describedAt;
+      carried++;
+    }
   }
   if (carried && prev.described) {
     next.described = { ...prev.described, records: carried, carriedFrom: prev.generated || null };
+    if (prev.described.engines) next.described.engines = describedEngines(next.records);
   }
   return carried;
 }
@@ -193,9 +203,40 @@ export function saveMechanismsIndex(index, data) {
   const text = JSON.stringify(head).slice(0, -1) + ',"records":[\n'
     + (records || []).map((r) => JSON.stringify(r)).join(',\n')
     + '\n]}\n';
-  fs.writeFileSync(file, text, 'utf8');
+  // Written beside the file and renamed over it: a describe run saves as it goes, and a
+  // save cut short (Ctrl-C, a crash) must not leave a truncated file where a whole one was.
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, text, 'utf8');
+  try { fs.renameSync(tmp, file); } catch {
+    // The file is held open by another process (Windows): write in place, as before.
+    fs.writeFileSync(file, text, 'utf8');
+    try { fs.unlinkSync(tmp); } catch { /* nothing to clean */ }
+  }
   if (index) index._mechanismsCache = null;
   return file;
+}
+
+/** The key `described.engines` counts a described record under when the record does not say which engine wrote it. */
+export const DESCRIBED_BY_UNRECORDED = '(not recorded)';
+
+/** Described records per engine, { engine: count }, read from each record's `describedBy`. */
+export function describedEngines(records) {
+  const out = {};
+  for (const r of records || []) if (r.description) { const k = r.describedBy || DESCRIBED_BY_UNRECORDED; out[k] = (out[k] || 0) + 1; }
+  return out;
+}
+
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+/** Who wrote the sentences, for the header: one engine by name, or "two engines (A 812, B 487)". */
+export function describedByPhrase(d) {
+  if (!d) return '';
+  const all = Object.entries(d.engines || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const named = all.filter(([e]) => e !== DESCRIBED_BY_UNRECORDED);
+  const unrecorded = (all.find(([e]) => e === DESCRIBED_BY_UNRECORDED) || [null, 0])[1];
+  const older = unrecorded ? `${nf(unrecorded)} written before each record named its engine` : '';
+  if (named.length >= 2) return `${COUNT_WORDS[named.length] || named.length} engines (${named.map(([e, n]) => `${e} ${nf(n)}`).join(', ')}${older ? `; ${older}` : ''})`;
+  if (named.length === 1) return older ? `${named[0][0]} (${nf(named[0][1])}; ${older})` : named[0][0];
+  return d.engine;
 }
 
 /**
@@ -513,7 +554,8 @@ export function coverageLine(data) {
   const when = String(data && data.generated || '').slice(0, 10);
   const d = data && data.described;
   const total = (data && data.records || []).length;
-  const desc = d ? (d.records >= total ? `, described by ${d.engine}` : `, ${nf(d.records)} of ${nf(total)} described by ${d.engine}`) : '';
+  const who = describedByPhrase(d);
+  const desc = d ? (d.records >= total ? `, described by ${who}` : `, ${nf(d.records)} of ${nf(total)} described by ${who}`) : '';
   return `a cover of ${nf(c.inGroups)} of ${nf(c.functions)} functions (${pct}%), ${nf(c.filesRepresented)} of ${nf(c.files)} files${coverAccounting(c)}; built ${when || 'unknown'} by --build-mechanisms${desc}`;
 }
 

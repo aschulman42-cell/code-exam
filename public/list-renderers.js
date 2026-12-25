@@ -1037,6 +1037,9 @@ function renderDescribeBar(container, data) {
     ? (blocked ? 'Describe needs a model, and --air-gapped allows only Local: set LLM Engine to Local in the Workspace pane.' : `Describe needs a model, and ${engineName} is not available: pick another under LLM Engine in the Workspace pane.`)
     : redo ? `Each row has a sentence written by a model. Redescribe rewrites them via ${engineName}.`
       : `${undescribed === records.length ? 'No row has a sentence yet' : 'Some rows have no sentence yet'}: Describe has ${engineName} write one per row (the model is the one chosen under LLM Engine in the Workspace pane).`;
+  // A file can hold two engines' sentences (a Redescribe that stopped part-way): say so, since the rows do not.
+  const engines = (data.described && data.described.engines) || null;
+  if (engines && Object.keys(engines).filter((e) => e !== '(not recorded)' && engines[e] > 0).length > 1 && data.described_by) note.textContent += ` The file's sentences are by ${data.described_by}; a row's detail names its own.`;
   note.title = note.textContent;
   if (!available) {
     btn.disabled = true;
@@ -1106,7 +1109,7 @@ function renderMechanismDetail(body, r, described, sourceWhere) {
   body.appendChild(h('div', { text: `${r.id}  ${r.label}`, style: 'padding:6px 10px 2px;color:var(--text-bright);font-size:12px;white-space:normal' }));
   body.appendChild(field('Kind', `${r.kind || 'unknown'}${KIND[r.kind] ? `: ${KIND[r.kind]}` : ''}. Found by grouping, with no model.`));
   if (aliases.length) body.appendChild(field('Also labelled', `${aliases.join(', ')} (${r.record_count || aliases.length + 1} records with the same functions)`));
-  if (r.description) body.appendChild(field(`Description${described && described.engine ? ` (written by a model: ${described.engine}${described.generated ? `, ${String(described.generated).slice(0, 10)}` : ''})` : ' (written by a model)'}`, r.description, { bright: true }));
+  if (r.description) body.appendChild(field(`Description${r.describedBy ? ` (written by a model: ${r.describedBy}${r.describedAt ? `, ${String(r.describedAt).slice(0, 10)}` : ''})` : (described && described.engines) ? ' (written by a model; the file does not record which)' : (described && described.engine) ? ` (written by a model: ${described.engine}${described.generated ? `, ${String(described.generated).slice(0, 10)}` : ''})` : ' (written by a model)'}`, r.description, { bright: true }));
   if (r.purpose) body.appendChild(field('Purpose (read from the code\'s own text, no model)', r.purpose, { bright: !r.description }));
   if (!r.description && !r.purpose) body.appendChild(field('Description', 'none: no model has described this mechanism, and the code has no doc text for it'));
   if ((r.tags || []).length) body.appendChild(field('Tags', r.tags.join(', ')));
