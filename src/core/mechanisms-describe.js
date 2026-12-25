@@ -21,8 +21,12 @@ import { foldGroups, pickRepresentative } from './mechanisms-index.js';
 const nf = (x) => Number(x || 0).toLocaleString('en-US');
 
 export const DESCRIBE_MAX_TOKENS = 120;
-/** Model-call failures in a row after which a describe run stops and keeps what it has. */
+/** Failures in a row (a call that throws, or a reply with no usable text) after which a describe run stops and keeps what it has. */
 export const DESCRIBE_MAX_STREAK = 5;
+/** What a reply that cleans to nothing is reported as. */
+export const DESCRIBE_EMPTY_REPLY = 'the model returned no usable text';
+/** A local model file whose name reads as Gemma 4, the one model measured to answer --describe with nothing while reasoning is on. A renamed file is not noticed; the stop after five failures covers that. */
+const readsAsGemma4 = (name) => /gemma[-_ .]?4(?![0-9])/i.test(String(name || ''));
 export const DESCRIBE_SYS = [
   'You write one-sentence descriptions of code mechanisms for a reader orienting in an unfamiliar codebase.',
   'Reply with ONE plain sentence of at most 35 words saying what the functions of this group do together, in the codebase\'s own terms.',
@@ -126,7 +130,9 @@ export function unifyUnits(units) {
 /**
  * Fill `description` on `records` (default: every record of `data`), under
  * the claims cost guard for a cloud model. Returns { ok, done, failed,
- * skipped, stopped, lastError, reason }: `ok` true when descriptions were
+ * empty, skipped, stopped, lastError, local, reason }: `failed` counts calls
+ * that threw and replies with no usable text, `empty` the second kind alone;
+ * `ok` true when descriptions were
  * written (the caller saves), false with a `reason` when the gate or the
  * model refused or every call failed. `drafter` injects the model call (a
  * test's stub, the GUI's engine); otherwise --llm / --model resolve one as
@@ -178,37 +184,83 @@ export async function describeMechanisms(index, data, args, { drafter = null, re
   // fold take one sentence now, before any call.
   const unified = unifyUnits(units.filter((u) => !todo.includes(u)));
   const engine = model ? (model.label || model.model || 'model') : 'stub';
+  const local = !!model && (model.kind === 'gguf' || model.kind === 'local');
+  const modelName = local ? String(model.modelPath || model.label || '').replace(/^Local: /, '').split(/[\\/]/).pop() : '';
   console.error(`# describe: ${nf(packs.length)} mechanism(s) via ${engine}…`);
-  let done = 0, failed = 0, streak = 0, stopped = 0, lastError = null;
+  // describe-empty-reply-reporting: said once, before any call. It does not refuse and does not change the setting.
+  if (local && readsAsGemma4(modelName) && process.env.CE_DISABLE_LOCAL_REASONING !== '1') {
+    console.error(`# describe: ${modelName} reads as Gemma 4, a thinking model, and reasoning is on: it can spend its whole reply on reasoning and return nothing usable. --local-reasoning off turns that off (docs/LOCAL_LLM.md).`);
+  }
+  let done = 0, failed = 0, empty = 0, streak = 0, stopped = 0, lastError = null;
   for (const p of packs) {
-    let text = '';
-    try { text = String(await drafter(DESCRIBE_SYS, p.user, DESCRIBE_MAX_TOKENS) || ''); } catch (e) {
-      failed++; streak++; lastError = e.message;
-      if (failed <= 3) console.error(`# describe: ${p.r.label}: ${e.message}`);
-      if (onProgress) onProgress(done, failed, packs.length);
-      // Failures in a row are the network or the key, not the records (Andrew,
-      // in transit, 2026-11-04: `fetch failed` on record after record): stop,
-      // keep what succeeded, and let the same command resume.
-      if (streak >= DESCRIBE_MAX_STREAK) {
-        stopped = streak;
-        console.error(`# describe: stopping after ${nf(streak)} failures in a row (${e.message}); ${nf(packs.length - done - failed)} mechanism(s) not attempted`);
-        break;
-      }
-      continue;
+    let text = '', error = null;
+    try { text = String(await drafter(DESCRIBE_SYS, p.user, DESCRIBE_MAX_TOKENS) || ''); } catch (e) { error = e.message || String(e); }
+    const d = error ? '' : cleanDescription(text);
+    if (d) {
+      streak = 0;
+      for (const r of p.u.records) r.description = d;
+      done++;
+    } else {
+      // A reply that cleans to nothing is a failure like a call that throws: it is named,
+      // and it counts toward the stop (until 2026-12-25 it did neither, and a model that
+      // answered 501 calls with nothing was called 501 times).
+      if (!error) { error = DESCRIBE_EMPTY_REPLY; empty++; }
+      failed++; streak++; lastError = error;
+      if (failed <= 3) console.error(`# describe: ${p.r.label}: ${error}`);
     }
-    streak = 0;
-    const d = cleanDescription(text);
-    if (d) { for (const r of p.u.records) r.description = d; done++; } else failed++;
     if (onProgress) onProgress(done, failed, packs.length);
+    // Failures in a row are the network, the key or the model, not the records (Andrew,
+    // in transit, 2026-11-04: `fetch failed` on record after record): stop, keep what
+    // succeeded, and say what the failures were.
+    if (streak >= DESCRIBE_MAX_STREAK) {
+      stopped = streak;
+      console.error(`# describe: stopping after ${nf(streak)} failures in a row (${error}); ${nf(packs.length - done - failed)} mechanism(s) not attempted`);
+      break;
+    }
     if (args && args.verbose && (done + failed) % 20 === 0) console.error(`# describe: ${nf(done + failed)}/${nf(packs.length)}`);
   }
   if (model) { const line = actualCostLine(model); if (line) console.error(line); }
-  if (failed) console.error(`# describe: ${nf(failed)} mechanism(s) got no description${failed > 3 ? ' (first three errors shown)' : ''}.`);
+  if (failed) console.error(`# describe: ${nf(failed)} mechanism(s) got no description${failed > 3 ? ' (first three shown)' : ''}.`);
+  const outcome = { done, failed, empty, skipped, wanted, unified, stopped, lastError, local };
   if (!done && !unified) {
-    return { ok: false, done, failed, skipped, wanted, unified, stopped, lastError, reason: `every call failed${lastError ? ` (${lastError})` : ''}${stopped ? `; stopped after ${nf(stopped)} failures in a row` : ''}; nothing written. Rerun the same command when the model is reachable.` };
+    const threw = failed - empty;
+    const what = !empty ? `every call failed${lastError ? ` (${lastError})` : ''}`
+      : !threw ? 'every call failed: the model answered but returned no usable text'
+        : `every call failed: ${nf(empty)} returned no usable text and ${nf(threw)} ended in an error`;
+    const advice = !empty ? 'Rerun the same command when the model is reachable.' : emptyReplyAdvice(local, true);
+    return { ok: false, ...outcome, reason: `${what}${stopped ? `; stopped after ${nf(stopped)} failures in a row` : ''}; nothing written. ${advice}` };
   }
   const carrying = data.records.filter((r) => r.description).length;
   if (done) data.described = { engine, generated: new Date().toISOString(), records: carrying, failed, filter: filter || null };
   else if (data.described) data.described.records = carrying;
-  return { ok: true, done, failed, skipped, wanted, unified, stopped, lastError, reason: null };
+  return { ok: true, ...outcome, reason: null };
+}
+
+/** What to do after empty replies. Rerunning unchanged repeats them, so "resume" is not the advice. */
+function emptyReplyAdvice(local, sentence) {
+  if (local) {
+    return sentence
+      ? 'A thinking model (Gemma 4, Qwen 3) can spend its whole reply on reasoning; --local-reasoning off turns that off (docs/LOCAL_LLM.md).'
+      : 'a thinking model (Gemma 4, Qwen 3) can spend its whole reply on reasoning, and --local-reasoning off turns that off (docs/LOCAL_LLM.md)';
+  }
+  return sentence
+    ? 'Rerunning the same command unchanged is likely to end the same way; try another model.'
+    : 'rerunning asks again for those only, and the same model may answer the same way';
+}
+
+/**
+ * The clause an outcome line adds when a run wrote some descriptions and not others:
+ * how many, why, whether it stopped, and what to do. `resume` is the surface's own
+ * wording for trying again (the command line's, the GUI's), used when the failures
+ * were calls that threw; after empty replies the advice is about the model.
+ */
+export function describeFailureNote(r, { resume }) {
+  if (!r || !r.failed) return '';
+  const empty = r.empty || 0;
+  const threw = r.failed - empty;
+  const why = !empty ? (r.lastError ? ` (${r.lastError})` : '')
+    : !threw ? ' (the model answered but returned no usable text)'
+      : ` (${nf(empty)} returned no usable text, ${nf(threw)} ended in an error)`;
+  const stop = r.stopped ? `, and the run stopped after ${nf(r.stopped)} failures in a row` : '';
+  return `; ${nf(r.failed)} got no description${why}${stop}; ${empty ? emptyReplyAdvice(!!r.local, false) : resume}`;
 }

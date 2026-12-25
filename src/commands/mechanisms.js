@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { similarityOrderFor, noSimilarityOrder } from '../core/carve.js';
 import { harvestPurpose } from './pseudo-claims.js';
-import { describeMechanisms } from '../core/mechanisms-describe.js';
+import { describeMechanisms, describeFailureNote } from '../core/mechanisms-describe.js';
 import { effectiveMaxResults } from '../argparse.js';
 import { filteredEmptyNotice } from '../core/filter-match.js';
 import { testsTip, printTip } from '../core/test-paths.js';
@@ -110,9 +110,8 @@ export async function doBuildMechanisms(index, args, { exe = 'ce', drafter = nul
         // A run the model calls cut short (the network dropped, a key expired)
         // keeps what it got and says how to resume: the same command again,
         // which skips the described records.
-        const failed = r.failed
-          ? `; ${nf(r.failed)} got no description${r.lastError ? ` (${r.lastError})` : ''}${r.stopped ? `, and the run stopped after ${nf(r.stopped)} failures in a row` : ''}; rerun the same command to resume (described records are skipped)`
-          : '';
+        // After replies with no usable text the advice is about the model, since the same command would repeat them.
+        const failed = describeFailureNote(r, { resume: 'rerun the same command to resume (described records are skipped)' });
         const carrying = `${nf((data.described && data.described.records) || 0)} of ${nf(data.records.length)} records now carry a description`;
         describe = { ...r, outcome: r.done
           ? `Described ${nf(r.done)} of ${nf(r.wanted)} mechanism(s)${scope}${skipped} via ${data.described.engine}; ${carrying}${unified}; written to ${mechanismsPath(index)}${failed}`
@@ -228,4 +227,4 @@ export function doToc(index, args, { exe = 'ce', describe = null } = {}) {
 // pass through src/server.js, which imports core, not a command).
 // Re-exported so the CLI's callers and tests keep their import.
 // ---------------------------------------------------------------------------
-export { DESCRIBE_MAX_TOKENS, DESCRIBE_MAX_STREAK, DESCRIBE_SYS, describePack, cleanDescription, describeMechanisms, describeProjection } from '../core/mechanisms-describe.js';
+export { DESCRIBE_MAX_TOKENS, DESCRIBE_MAX_STREAK, DESCRIBE_SYS, describePack, cleanDescription, describeMechanisms, describeProjection, describeFailureNote } from '../core/mechanisms-describe.js';

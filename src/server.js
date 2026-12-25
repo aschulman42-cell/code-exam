@@ -37,7 +37,7 @@ import { extractExports } from './core/exports.js';
 import { extractImports, bomReport } from './core/imports.js';
 import { loadMechanismsIndex, saveMechanismsIndex, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
-import { describeMechanisms, describeProjection } from './core/mechanisms-describe.js';
+import { describeMechanisms, describeProjection, describeFailureNote } from './core/mechanisms-describe.js';
 import { buildCorpus, functionTextParts, memberResolver } from './core/function-text.js';
 import { isTestFunction, selectFunctionTexts, mechanismsOfFunctions, standingOf, lengthStats } from './commands/function-text.js';
 import { copyrightNotices } from './core/copyrights.js';
@@ -3242,9 +3242,7 @@ routes['/api/describe-mechanisms'] = (req, res) => {
         if (!r.ok) { job.status = 'error'; job.error = r.reason; return; }
         saveMechanismsIndex(index, data);
         job.status = 'done'; job.done = r.done; job.failed = r.failed;
-        const failed = r.failed
-          ? `; ${r.failed} got no description${r.lastError ? ` (${r.lastError})` : ''}${r.stopped ? `, and the run stopped after ${r.stopped} failures in a row` : ''}; click Describe again to resume (described records are skipped)`
-          : '';
+        const failed = describeFailureNote(r, { resume: 'click Describe again to resume (described records are skipped)' });
         const unified = r.unified ? `; ${r.unified} record(s) took the sentence of the record with the same functions` : '';
         const carrying = `${(data.described && data.described.records) || 0} of ${data.records.length} records now carry a description`;
         job.outcome = r.done

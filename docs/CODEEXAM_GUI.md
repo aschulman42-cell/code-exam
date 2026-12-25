@@ -119,7 +119,7 @@ rows being read, not the file; a dry run first shows the count and, for a cloud 
 projected cost in a confirm dialog; a cloud run above the claims cost guard is refused with the
 CLI command that `--force` would allow, since the GUI has no override; under `--air-gapped` only
 the local model runs. Progress shows beside the button, the list re-fetches when the run ends,
-and once every listed row is described the button reads **Redescribe**. Until
+and once every listed row is described the button reads **Redescribe**. A run whose model fails five times in a row, by error or by answering with nothing usable, stops and keeps what it got; the line beside the button says which it was, and for a local thinking model such as Gemma 4 names `--local-reasoning off`, which goes on the `--gui` launch line. Until
 the file exists the list is one line saying which command builds it and roughly how long that
 takes, with a **Build** button beside it and, under it, a line saying that the sentences are a second step that needs a model (`--describe` with `--llm claude`, `--llm gemini` or `--model <file>`; here, Describe): the button runs the same build in a server worker
 thread (the Build Index pattern), so the pane keeps answering while a large index groups; the

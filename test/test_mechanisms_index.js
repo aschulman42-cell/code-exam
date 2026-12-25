@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
 import { buildMechanismsIndex, saveMechanismsIndex, loadMechanismsIndex, mechanismsPath, filterRecords, DEFAULT_LISTING_ORDER, isSpread, listingGroup, headingsOver, formatMechanismsList, notBuiltLine, kindOf, estimateBuildMinutes, carryDescriptions, MECHANISMS_FORMAT, foldRecords, foldGroups, pickRepresentative, foldNote, formatMechanismsToc, recordBlock, purposeSnippet, sentenceNamesSubject, sentencePastFileName, coverAccounting, coverageLine, memberName, filterMatches, matchNote, orderEntries, homeDirectory, withoutTestEntries, isTestEntry, listingNote, onlyTestsNotice, LISTING_ORDERS } from '../src/core/mechanisms-index.js';
 import { harvestPurpose, firstSentence } from '../src/commands/pseudo-claims.js';
-import { describeMechanisms, describeProjection, describePack, cleanDescription } from '../src/commands/mechanisms.js';
+import { describeMechanisms, describeProjection, describePack, cleanDescription, describeFailureNote } from '../src/commands/mechanisms.js';
 import { handleTool, TOOLS, setIndex } from '../src/mcp-server.js';
 import { CURATED_LOCAL_CHAT_TOOLS } from '../src/core/local-chat-tools.js';
 import { outboundCalls } from '../src/core/mechanism-grouper.js';
@@ -865,6 +865,71 @@ describe('the mechanisms index', () => {
       assert.deepEqual([r.ok, r.done, r.failed, r.stopped], [false, 0, 5, 5]);
       assert.equal(r.reason, 'every call failed (fetch failed); stopped after 5 failures in a row; nothing written. Rerun the same command when the model is reachable.');
       assert.equal(data.described, undefined, 'a run that wrote nothing leaves the described block alone');
+    });
+
+    // describe-empty-reply-reporting (2026-12-25). Seen 2026-11-18: Gemma 4 with reasoning on answered all 501 calls
+    // with nothing usable; the run made every call, named no cause and advised "when the model is reachable".
+    const captureErr = async (fn) => { const lines = []; const orig = console.error; console.error = (...a) => lines.push(a.join(' ')); try { return { r: await fn(), err: lines.join('\n') }; } finally { console.error = orig; } };
+    const blank = (data) => { for (const rec of data.records) rec.description = null; delete data.described; };
+
+    it('a model that answers every call with nothing usable: the run stops after five, says what happened, and does not advise waiting for the model', async () => {
+      const data = loadMechanismsIndex(idx2, { cache: false });
+      assert.ok(foldGroups(data.records).length > 5, 'the stub has more mechanisms than the streak');
+      blank(data);
+      let calls = 0;
+      const { r, err } = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => { calls++; return calls % 2 ? '' : '   \n'; } }));
+      assert.equal(calls, 5, 'stops at the streak, not at the end of the file');
+      assert.deepEqual([r.ok, r.done, r.failed, r.empty, r.stopped], [false, 0, 5, 5, 5]);
+      assert.equal(r.lastError, 'the model returned no usable text');
+      assert.equal((err.match(/: the model returned no usable text$/gm) || []).length, 3, 'the first three are named, like errors:\n' + err);
+      assert.match(err, /stopping after 5 failures in a row \(the model returned no usable text\); \d+ mechanism\(s\) not attempted/);
+      assert.match(err, /5 mechanism\(s\) got no description \(first three shown\)\./);
+      assert.match(r.reason, /^every call failed: the model answered but returned no usable text; stopped after 5 failures in a row; nothing written\./);
+      assert.doesNotMatch(r.reason, /reachable|--local-reasoning/, 'the model was reachable, and a stub is not a local model: ' + r.reason);
+      assert.match(r.reason, /Rerunning the same command unchanged is likely to end the same way/);
+      assert.equal(data.described, undefined);
+    });
+
+    it('one empty reply among good ones stops nothing, and the outcome names it without promising that a rerun resumes', async () => {
+      const data = loadMechanismsIndex(idx2, { cache: false });
+      blank(data);
+      let calls = 0;
+      const { r, err } = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async (sys, user) => (++calls === 2 ? '' : `${user.split('\n')[0].replace('MECHANISM: ', '')} works.`) }));
+      assert.deepEqual([r.ok, r.done, r.failed, r.empty, r.stopped], [true, foldGroups(data.records).length - 1, 1, 1, 0]);
+      assert.match(err, /1 mechanism\(s\) got no description\.$/m, 'fewer than four: no "first three shown"');
+      const note = describeFailureNote(r, { resume: 'rerun the same command to resume (described records are skipped)' });
+      assert.equal(note, '; 1 got no description (the model answered but returned no usable text); rerunning asks again for those only, and the same model may answer the same way');
+      // a run of thrown errors keeps the old wording, and four empties then a good reply do not stop the run
+      const thrown = describeFailureNote({ failed: 2, empty: 0, stopped: 0, lastError: 'fetch failed' }, { resume: 'rerun the same command to resume (described records are skipped)' });
+      assert.equal(thrown, '; 2 got no description (fetch failed); rerun the same command to resume (described records are skipped)');
+      blank(data); calls = 0;
+      const four = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => (++calls <= 4 ? '' : 'It works.') }));
+      assert.deepEqual([four.r.ok, four.r.failed, four.r.stopped], [true, 4, 0], 'a good reply resets the count');
+    });
+
+    it('a local file named like Gemma 4 with reasoning on gets one line before the first call, and the failure names --local-reasoning off', async () => {
+      const data = loadMechanismsIndex(idx2, { cache: false });
+      blank(data);
+      const model = { kind: 'local', label: 'Local: gemma-4-12b-it-Q4_K_M.gguf' };
+      const saved = process.env.CE_DISABLE_LOCAL_REASONING;
+      try {
+        delete process.env.CE_DISABLE_LOCAL_REASONING;
+        const on = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => '', model }));
+        assert.match(on.err, /^# describe: gemma-4-12b-it-Q4_K_M\.gguf reads as Gemma 4, a thinking model, and reasoning is on: .*--local-reasoning off/m, on.err);
+        assert.ok(on.err.indexOf('reads as Gemma 4') < on.err.indexOf('no usable text'), 'said before the first call');
+        assert.match(on.r.reason, /A thinking model \(Gemma 4, Qwen 3\) can spend its whole reply on reasoning; --local-reasoning off turns that off \(docs\/LOCAL_LLM\.md\)\./);
+        assert.match(describeFailureNote({ ...on.r, done: 1 }, { resume: 'x' }), /--local-reasoning off/);
+        process.env.CE_DISABLE_LOCAL_REASONING = '1';
+        blank(data);
+        const off = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => 'It works.', model }));
+        assert.doesNotMatch(off.err, /reads as Gemma 4/, 'nothing to say once reasoning is off');
+        blank(data);
+        delete process.env.CE_DISABLE_LOCAL_REASONING;
+        const other = await captureErr(() => describeMechanisms(idx2, data, {}, { drafter: async () => 'It works.', model: { kind: 'local', label: 'Local: Qwen3-14B-Q4_K_M.gguf' } }));
+        assert.doesNotMatch(other.err, /reads as Gemma 4/, 'only the name that was measured');
+      } finally {
+        if (saved === undefined) delete process.env.CE_DISABLE_LOCAL_REASONING; else process.env.CE_DISABLE_LOCAL_REASONING = saved;
+      }
     });
 
     it('--mechanisms <filter> --describe describes the matching records only, keeps the others, and the header counts them', async () => {

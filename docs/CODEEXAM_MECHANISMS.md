@@ -241,13 +241,18 @@ the file is built, the listings say both steps (since 2026-12-23).
 `--describe` asks a model for one plain sentence per record, from a pack of the record's
 label, kind, files, purpose, calls, member names and the first lines of up to three members,
 and stores it in `mechanisms.json` with the engine that wrote it. A cloud model
-(`--llm claude`, `--llm gemini`) or a local GGUF (`--model <file>`) does the writing. Three
+(`--llm claude`, `--llm gemini`) or a local GGUF (`--model <file>`) does the writing; a local
+thinking model such as Gemma 4 needs `--local-reasoning off` with it (see
+[`LOCAL_LLM.md`](LOCAL_LLM.md)). Three
 scopes: with `--build-mechanisms`, every record just built; with `--mechanisms <filter>` or
 `--toc <filter>`, only the rows listed; alone, every record of the existing file. A sentence
 is paid for once: a run skips records that already carry one, so a filtered run today and a
 full run later add up, and `--redescribe` rewrites; a rebuild carries sentences over to every
-record whose label and members did not change. When the model stops answering, the run stops
-after five failures in a row, keeps what it got, and the same command resumes. A cloud run is
+record whose label and members did not change. When the model stops answering, or answers
+with nothing usable, the run stops after five failures in a row and keeps what it got. After
+calls that ended in an error the same command resumes. After replies with no usable text the
+run says so and names `--local-reasoning off` for a local model, since the same command would
+get the same replies. A cloud run is
 projected against the $2 claims cost guard first; `--force` proceeds past it.
 
 What a described row looks like, x264 by Claude:

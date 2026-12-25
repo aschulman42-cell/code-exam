@@ -1316,7 +1316,11 @@ INDEX MANAGEMENT:
                              Records that already carry a description are
                              skipped, and a rebuild carries descriptions over
                              when a record's label and members are unchanged,
-                             so a paid sentence is never paid for twice.
+                             so a paid sentence is never paid for twice. A run
+                             stops after five failures in a row, by error or by
+                             a reply with no usable text, and keeps what it
+                             got. A local thinking model (Gemma 4) needs
+                             --local-reasoning off.
   --redescribe               With --describe: rewrite records that already
                              carry a description too.
   --no-rename                Disable display-time renames for this run
