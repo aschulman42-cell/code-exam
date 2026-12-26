@@ -190,19 +190,163 @@ export function extractExportDecorators(lines, filepath) {
   return rows;
 }
 
+const PY_KEYWORDS = new Set(['if', 'elif', 'else', 'for', 'while', 'with', 'try', 'except', 'finally', 'class', 'def',
+  'async', 'await', 'lambda', 'match', 'case', 'return', 'yield', 'assert', 'del', 'global', 'nonlocal', 'import', 'from',
+  'raise', 'pass', 'break', 'continue', 'and', 'or', 'not', 'in', 'is', 'None', 'True', 'False']);
+const RE_CHAIN = /^((?:[A-Za-z_]\w*\s*=(?!=)\s*)+)/;
+const RE_ANNOT = /^([A-Za-z_]\w*)\s*:\s*[^=\s][^=]*(?:=(?!=)|$)/;
+const RE_TUPLE = /^((?:[A-Za-z_]\w*\s*,\s*)+[A-Za-z_]\w*)\s*=(?!=)/;
+/**
+ * The names a line binds at column 0 by assignment: plain or chained
+ * (a = b = ...), annotated (a: T = ... or a: T), tuple (a, b = ...).
+ * null when the line is none of these. An indented line is never read: an
+ * assignment in a class body is an attribute, not a module name.
+ */
+export function assignedNames(line) {
+  let m = RE_CHAIN.exec(line);
+  if (m) return m[1].split('=').map((x) => x.trim()).filter(Boolean);
+  m = RE_TUPLE.exec(line);
+  if (m) return m[1].split(',').map((x) => x.trim());
+  m = RE_ANNOT.exec(line);
+  if (m && !PY_KEYWORDS.has(m[1])) return [m[1]];
+  return null;
+}
+
+/**
+ * For each line, whether it starts inside a triple-quoted string. A module
+ * docstring line such as "numerictypes: Define the numeric type objects"
+ * reads as an annotation otherwise. Quotes are counted, not parsed: a
+ * triple quote inside a comment or another string is miscounted, which is
+ * accepted for a check that only withholds a weak form of evidence.
+ */
+export function insideTripleQuotes(lines) {
+  const inside = new Array(lines.length).fill(false);
+  let open = null;
+  for (let i = 0; i < lines.length; i++) {
+    inside[i] = open !== null;
+    const l = lines[i] || '';
+    for (let j = 0; j < l.length - 2; j++) {
+      const three = l.slice(j, j + 3);
+      if (open) { if (three === open) { open = null; j += 2; } }
+      else if (three === '"""' || three === "'''") { open = three; j += 2; }
+    }
+  }
+  return inside;
+}
+
 /** Top-level `class X` / `def x` / `async def x` / `X =` for NAME.
  *  Exported for the #154 imports-from join (private-or-internal verdict). */
 export function findDefLine(lines, name) {
   const reTop = new RegExp(`^(?:class|(?:async\\s+)?def)\\s+${name}\\b`);
   const reAny = new RegExp(`^\\s*(?:class|(?:async\\s+)?def)\\s+${name}\\b`);
-  const reAssign = new RegExp(`^${name}\\s*=`);
+  const reAssign = new RegExp(`^${name}\\s*=(?!=)`);
   for (let pass = 0; pass < 3; pass++) {
     const re = pass === 0 ? reTop : pass === 1 ? reAny : reAssign;
     for (let i = 0; i < lines.length; i++) {
       if (re.test(stripCr(lines[i]))) return i + 1;
     }
   }
+  // Then the other ways a module binds a name at column 0 (2026-12-26):
+  // chained (a = name = c = ...), annotated (name: Type = ..., or name: Type),
+  // tuple (a, name = ...). Without them 579 of 1,197 site-less names in one
+  // site-packages catalog were sympy units and numpy / torch type aliases.
+  let inside = null;
+  for (let i = 0; i < lines.length; i++) {
+    const names = assignedNames(stripCr(lines[i]));
+    if (!names || !names.includes(name)) continue;
+    inside ||= insideTripleQuotes(lines);
+    if (!inside[i]) return i + 1;
+  }
   return null;
+}
+
+/**
+ * Where NAME is defined, starting at FILE and following its re-exports:
+ * a named import of the name (under its original name when aliased), then
+ * each star-import, file to file. Returns { file, line, via } with via = the
+ * number of re-exporting files passed through, or null.
+ *
+ * numpy/__init__.py imports sum from ._core, whose __init__ star-imports it
+ * from .fromnumeric. Looking only in the first file left 2,585 of 13,016
+ * re-exported names in a site-packages index without a definition site;
+ * following the chain finds 1,423 of them
+ * (export-definition-follows-reexport-chain, 2026-12-26).
+ *
+ * Two passes: a top-level def or class anywhere along the chain first, so
+ * that "sum = _wrap(sum)" in a re-exporting file does not hide the function
+ * one file on; then anything findDefLine accepts (an indented def, an
+ * assignment), nearest file first, which is where a constant is found.
+ * A star-import is followed without reading the target's __all__.
+ */
+const MAX_REEXPORT_STEPS = 8;
+export function findDefFollowing(index, fileMap, file, name, { maxSteps = MAX_REEXPORT_STEPS } = {}) {
+  if (!file || !name) return null;
+  const importsOf = (index._exportChainImports ||= new Map());
+  const rowsOf = (fp) => {
+    let rows = importsOf.get(fp);
+    if (!rows) {
+      try { rows = extractPythonImports(index.fileLines.get(fp) || [], fp, { includeRelative: true }); } catch { rows = []; }
+      importsOf.set(fp, rows);
+    }
+    return rows;
+  };
+  const dirOf = (fp) => norm(fp).split('/').slice(0, -1).join('/');
+  // Each file is read once for what it defines: a top-level def or class, an
+  // indented one, an assignment at column 0. First occurrence of each, which
+  // is what findDefLine returns, pass by pass. Without this the walk rescanned
+  // a file for every name (14 s more on a 21,799-file index).
+  const defsOf = (index._exportChainDefs ||= new Map());
+  const RE_DEF = /^(\s*)(?:class|(?:async\s+)?def)\s+([A-Za-z_]\w*)/;
+  const RE_ASSIGN = /^([A-Za-z_]\w*)\s*=(?!=)/;
+  const tableOf = (fp) => {
+    let t = defsOf.get(fp);
+    if (t) return t;
+    t = { top: new Map(), any: new Map(), assign: new Map(), other: new Map() };
+    const lines = index.fileLines.get(fp) || [];
+    let inside = null;
+    for (let i = 0; i < lines.length; i++) {
+      const l = stripCr(lines[i]);
+      let m = RE_DEF.exec(l);
+      if (m) {
+        if (!m[1] && !t.top.has(m[2])) t.top.set(m[2], i + 1);
+        if (!t.any.has(m[2])) t.any.set(m[2], i + 1);
+        continue;
+      }
+      m = RE_ASSIGN.exec(l);
+      if (m && !t.assign.has(m[1])) t.assign.set(m[1], i + 1);
+      // Chained, annotated and tuple forms rank after a plain assignment of
+      // the same name, as in findDefLine, so they go in a table of their own.
+      const names = assignedNames(l);
+      if (!names) continue;
+      inside ||= insideTripleQuotes(lines);
+      if (inside[i]) continue;
+      for (const n of names) if (!t.other.has(n)) t.other.set(n, i + 1);
+    }
+    defsOf.set(fp, t);
+    return t;
+  };
+  const walk = (fp, nm, steps, seen, strict) => {
+    if (!fp || steps > maxSteps) return null;
+    const key = fp + '\u0000' + nm;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    const t = tableOf(fp);
+    const line = strict ? t.top.get(nm) : (t.top.get(nm) || t.any.get(nm) || t.assign.get(nm) || t.other.get(nm));
+    if (line) return { file: fp, line, via: steps };
+    const rows = rowsOf(fp);
+    for (const r of rows) {
+      if (r.star || !r.name || (r.alias || r.name) !== nm) continue;
+      const hit = walk(resolveModuleFile(fileMap, dirOf(fp), r.module), r.name, steps + 1, seen, strict);
+      if (hit) return hit;
+    }
+    for (const r of rows) {
+      if (!r.star) continue;
+      const hit = walk(resolveModuleFile(fileMap, dirOf(fp), r.module), nm, steps + 1, seen, strict);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return walk(file, name, 0, new Set(), true) || walk(file, name, 0, new Set(), false);
 }
 
 // ---------------------------------------------------------------------------
@@ -273,8 +417,9 @@ export function extractExports(index) {
       if (row.star) {
         defSite = modFile ? { file: modFile, line: 1 } : null;
       } else if (modFile) {
-        const defLine = findDefLine(index.fileLines.get(modFile) || [], row.name);
-        if (defLine) defSite = { file: modFile, line: defLine };
+        // The file imported from, then on through its own re-exports.
+        const hit = findDefFollowing(index, fileMap, modFile, row.name);
+        if (hit) defSite = hit.via ? hit : { file: hit.file, line: hit.line };
         else {
           // `from . import utils` — the name IS a submodule.
           const subFile = resolveModuleFile(fileMap, pkg.dir,
@@ -310,8 +455,10 @@ export function extractExports(index) {
         if (subFile) defSite = { file: subFile, line: 1 };
       }
       if (!defSite) {
-        const defLine = findDefLine(initLines, name);
-        if (defLine) defSite = { file: pkg.initFile, line: defLine };
+        // Defined in __init__ itself, or reached through its imports: a name
+        // in __all__ that arrives by "from .core import *" has no row above.
+        const hit = findDefFollowing(index, fileMap, pkg.initFile, name);
+        if (hit) defSite = hit.via ? hit : { file: hit.file, line: hit.line };
       }
       records.push({
         name, dottedPath: null, tier: 'declared', idiom: '__all__',

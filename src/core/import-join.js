@@ -230,30 +230,43 @@ export const CATALOG_VERSION = 2;
  * was catalogued short. Not a CATALOG_VERSION bump: that would refuse every
  * existing catalog for a defect touching a few libraries. The mark is per
  * library and per index because a catalog is refreshed piecemeal.
+ * 3 = a re-exported name's definition is followed through further re-exports
+ * (export-definition-follows-reexport-chain, 2026-12-26). A library entry
+ * marked 2 has all its names and is short of definition sites only.
  */
-export const IMPORTS_READER = 2;
+export const IMPORTS_READER = 3;
+const NAMES_COMPLETE_SINCE = 2;
 
 /** What a listing prints where an export has no definition site in the index. */
 export const NO_DEFINITION = 'no definition in this index';
 
 /** The libraries and crediting indexes of a catalog recorded by an older import reader. */
 export function recordedByOldReader(catalog) {
-  const old = (x) => !x || !(x.importsReader >= IMPORTS_READER);
+  const old = (x) => !x || !(x.importsReader >= NAMES_COMPLETE_SINCE);
   const libraries = Object.keys(catalog.libraries || {}).filter((l) => old(catalog.libraries[l])).sort();
+  // Names complete, definitions not followed: only a library entry holds definition sites.
+  const sitesOnly = Object.keys(catalog.libraries || {}).filter((l) => !old(catalog.libraries[l]) && !(catalog.libraries[l].importsReader >= IMPORTS_READER)).sort();
   const credited = new Set();
   for (const l of Object.values(catalog.libraries || {})) for (const by of Object.values(l.usedBy || {})) for (const ix of Object.keys(by || {})) credited.add(ix);
   for (const ix of Object.keys(catalog.users || {})) credited.add(ix);
   const users = [...credited].filter((ix) => old((catalog.users || {})[ix])).sort();
   const indexes = [...new Set([...libraries.map((l) => catalog.libraries[l].index).filter(Boolean), ...users])].sort();
-  return { libraries, users, indexes };
+  const sitesOnlyIndexes = [...new Set(sitesOnly.map((l) => catalog.libraries[l].index).filter(Boolean))].sort();
+  return { libraries, users, indexes, sitesOnly, sitesOnlyIndexes };
 }
 
 /** One line for a reader of such a catalog, or null when all of it is current. */
 export function oldReaderNote(catalog, { file = 'the catalog' } = {}) {
-  const { libraries, users, indexes } = recordedByOldReader(catalog);
-  if (!libraries.length && !users.length) return null;
+  const { libraries, users, indexes, sitesOnly, sitesOnlyIndexes } = recordedByOldReader(catalog);
   const total = Object.keys(catalog.libraries || {}).length;
   const few = (a, n = 6) => a.slice(0, n).join(', ') + (a.length > n ? ', and ' + (a.length - n) + ' more' : '');
+  if (!libraries.length && !users.length) {
+    if (!sitesOnly.length) return null;
+    return 'note: ' + sitesOnly.length + ' of ' + total + ' librar' + (total === 1 ? 'y' : 'ies') + ' in ' + file + ' ' +
+      (sitesOnly.length === 1 ? 'was' : 'were') + ' recorded before definitions were followed through re-exports; a name' +
+      ' defined behind a second __init__ shows no definition there (numpy is one such library). Its names are complete.' +
+      ' Emit again to correct it: ' + few(sitesOnlyIndexes);
+  }
   const parts = [];
   if (libraries.length) parts.push(libraries.length + ' of ' + total + ' librar' + (total === 1 ? 'y' : 'ies'));
   if (users.length) parts.push('the who-uses data of ' + users.length + ' index' + (users.length === 1 ? '' : 'es'));
@@ -302,6 +315,8 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
         defSite: rec.defSite ? `${norm(rec.defSite.file)}:${rec.defSite.line}` : null,
         dottedPath: rec.dottedPath || null,
         idiom: rec.idiom || null,
+        // How many re-exporting files lie between the import and the definition.
+        ...(rec.defSite && rec.defSite.via ? { defVia: rec.defSite.via } : {}),
       };
       entry.exportCount++;
     }

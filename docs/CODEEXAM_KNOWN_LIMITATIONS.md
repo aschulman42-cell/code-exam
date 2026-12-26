@@ -103,7 +103,10 @@ plainly:
   names, 272 of them numpy's own public names. Catalogs, `--imports`, `--exports`,
   `--census-imports`, `--bom` and call resolution in such a file were short by those names;
   a catalog emitted before that date says so when read and is corrected by emitting again. A
-  statement longer than 5,000 lines is still cut, and reported on stderr. The full list of
+  statement longer than 5,000 lines is still cut, and reported on stderr. A re-exported name's
+  definition is followed through further re-exports (since 2026-12-26; before, one file only);
+  what still has no definition site is compiled or generated code, and a star-import is
+  followed without reading the target's `__all__`. The full list of
   what is not done is on [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md).
 - **A detector recognizes its own vocabulary** — every pattern-based catalog (the AI/ML and
   infrastructure detectors, breadcrumbs, referenced resources, the bill of materials'

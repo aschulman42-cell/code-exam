@@ -1895,11 +1895,13 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              verdicts as --imports-from, plus the providing
                              library. Resolves named imports AND qualified
                              attribute access (import shap; shap.Explainer()).
-                             "-> no definition in this index" is a resolved
-                             name whose definition is outside the indexed
-                             source (compiled code). A catalog written before
-                             2026-12-26 read long import lists for 50 lines
-                             only and is named as such: emit it again.
+                             A definition is followed through re-exports, up
+                             to eight files on (-v says how many). "-> no
+                             definition in this index" is a resolved name
+                             whose definition is outside the indexed source
+                             (compiled code). A catalog written before
+                             2026-12-26 is short of names or of definition
+                             sites and is named as such: emit it again.
                              Honors --filter; -v adds use sites.
   --infrastructure, --infra  Non-AI/ML operational stack (#168): Containers,
                              Kubernetes, IaC (Terraform/CloudFormation/Pulumi/

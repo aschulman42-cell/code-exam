@@ -280,7 +280,7 @@ describe('a library whose API is one long re-export list', () => {
       assert.ok(lib, 'biglib is a library: ' + Object.keys(cat.libraries).join(','));
       const all = new Set(); for (const p of Object.values(lib.packages)) for (const n of Object.keys(p)) all.add(n);
       assert.deepEqual(names.filter((n) => !all.has(n)), [], 'no name of the 80 is missing');
-      assert.equal(lib.importsReader, 2);
+      assert.equal(lib.importsReader, 3);
       assert.doesNotMatch(emit.stderr, /recorded before long import lists/);
 
       const imp = run('--index-path', '.app', '--imports', 'cat.json');
@@ -302,7 +302,7 @@ describe('a library whose API is one long re-export list', () => {
       const multi = run('--multi-index', '@both.txt', '--exports', '--emit-catalog', 'cat.json');
       assert.equal(multi.status, 0, multi.stderr.slice(0, 300));
       const cat = JSON.parse(fs.readFileSync(file, 'utf8'));
-      assert.equal(cat.users['.app'].importsReader, 2);
+      assert.equal(cat.users['.app'].importsReader, 3);
       // As an older build wrote it: no mark on the library or on either index.
       delete cat.libraries.biglib.importsReader;
       for (const u of Object.values(cat.users)) delete u.importsReader;
@@ -318,6 +318,136 @@ describe('a library whose API is one long re-export list', () => {
       const two = run('--index-path', '.biglib', '--exports', '--emit-catalog', 'cat.json');
       assert.doesNotMatch(two.stderr, /recorded before long import lists/);
       assert.doesNotMatch(run('--index-path', '.app', '--imports', 'cat.json').stdout, /recorded before long import lists/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+// export-definition-follows-reexport-chain (2026-12-26). numpy/__init__.py
+// imports sum from ._core, whose __init__ star-imports it from .fromnumeric.
+// The lookup stopped at the first file, so 10 of 18 numpy names written in
+// Python read "no definition in this index" beside the 7 that are compiled.
+describe('a re-exported name is followed to its definition', async () => {
+  const { findDefFollowing } = await import('../src/core/exports.js');
+  const fake = (files) => {
+    const fileLines = new Map(Object.entries(files).map(([k, v]) => [k, v.split('\n')]));
+    const fileMap = new Map([...fileLines.keys()].map((k) => [k.toLowerCase(), k]));
+    return { index: { fileLines }, fileMap };
+  };
+  const at = (files, file, name) => { const { index, fileMap } = fake(files); return findDefFollowing(index, fileMap, file, name); };
+
+  it('a definition in the file itself is found with no steps', () => {
+    assert.deepEqual(at({ 'p/core.py': 'def f():\n    pass\n' }, 'p/core.py', 'f'), { file: 'p/core.py', line: 1, via: 0 });
+  });
+  it('one star-import away, one named import away, and two steps away', () => {
+    const files = {
+      'p/_core/__init__.py': 'from .numeric import *\nfrom .shape import atleast\nfrom . import deep\nfrom .deep import *\n',
+      'p/_core/numeric.py': 'import os\n\ndef total():\n    pass\n',
+      'p/_core/shape.py': 'def atleast():\n    pass\n',
+      'p/_core/deep.py': 'from .deeper import *\n',
+      'p/_core/deeper.py': 'class Far:\n    pass\n',
+    };
+    assert.deepEqual(at(files, 'p/_core/__init__.py', 'total'), { file: 'p/_core/numeric.py', line: 3, via: 1 });
+    assert.deepEqual(at(files, 'p/_core/__init__.py', 'atleast'), { file: 'p/_core/shape.py', line: 1, via: 1 });
+    assert.deepEqual(at(files, 'p/_core/__init__.py', 'Far'), { file: 'p/_core/deeper.py', line: 1, via: 2 });
+  });
+  it('an alias is followed under the original name', () => {
+    const files = { 'p/a.py': 'from .b import _impl as public\n', 'p/b.py': 'x = 1\ndef _impl():\n    pass\n' };
+    assert.deepEqual(at(files, 'p/a.py', 'public'), { file: 'p/b.py', line: 2, via: 1 });
+  });
+  it('a def or class further on beats an assignment in the first file; an assignment is the fallback', () => {
+    const files = { 'p/a.py': 'from .b import *\nsum = _wrap(sum)\nPI = 3.14\n', 'p/b.py': 'def sum():\n    pass\n' };
+    assert.deepEqual(at(files, 'p/a.py', 'sum'), { file: 'p/b.py', line: 1, via: 1 });
+    assert.deepEqual(at(files, 'p/a.py', 'PI'), { file: 'p/a.py', line: 3, via: 0 });
+  });
+  it('a constant assigned one step away is found when no def or class exists anywhere', () => {
+    const files = { 'p/a.py': 'from .b import *\n', 'p/b.py': 'newaxis = None\n' };
+    assert.deepEqual(at(files, 'p/a.py', 'newaxis'), { file: 'p/b.py', line: 1, via: 1 });
+  });
+  // Sampling the names still without a site (2026-12-26) showed about half
+  // were assignments in a form the lookup did not read: sympy's units are
+  // chained (339 names), numpy's and torch's type aliases annotated (231).
+  it('a chained assignment gives every name on the line a site', () => {
+    const files = { 'p/a.py': 'from .units import *\n', 'p/units.py': 'x = 1\nps = picosecond = picoseconds = Quantity("picosecond")\n' };
+    for (const n of ['ps', 'picosecond', 'picoseconds']) assert.deepEqual(at(files, 'p/a.py', n), { file: 'p/units.py', line: 2, via: 1 }, n);
+  });
+  it('an annotated assignment, and a bare annotation, are sites; a keyword line is not', () => {
+    const files = { 'p/a.py': 'from .t import *\n', 'p/t.py': 'ArrayLike: TypeAlias = Buffer | Seq\nelse_value = 0\ntry:\n    pass\nexcept Exception: flag = 1\nDeclared: int\n' };
+    assert.deepEqual(at(files, 'p/a.py', 'ArrayLike'), { file: 'p/t.py', line: 1, via: 1 });
+    assert.deepEqual(at(files, 'p/a.py', 'Declared'), { file: 'p/t.py', line: 6, via: 1 });
+    assert.equal(at(files, 'p/a.py', 'except'), null);
+    assert.equal(at(files, 'p/a.py', 'Exception'), null);
+  });
+  it('a tuple assignment gives each name a site, and a comparison is not an assignment', () => {
+    const files = { 'p/a.py': 'from .c import *\n', 'p/c.py': 'load, loads = pickle.load, pickle.loads\nassert left == right\nother == 3\n' };
+    assert.deepEqual(at(files, 'p/a.py', 'loads'), { file: 'p/c.py', line: 1, via: 1 });
+    assert.deepEqual(at(files, 'p/a.py', 'load'), { file: 'p/c.py', line: 1, via: 1 });
+    assert.equal(at(files, 'p/a.py', 'other'), null);
+  });
+  it('an indented assignment is still not taken from a file further on: a class attribute is not a module name', () => {
+    const files = { 'p/a.py': 'from .k import *\n', 'p/k.py': 'class K:\n    limit = 3\n' };
+    assert.equal(at(files, 'p/a.py', 'limit'), null);
+  });
+  it('a line of a docstring that looks like an annotation is not a site', async () => {
+    // numpy/_core/numerictypes.py opens with: """ numerictypes: Define the numeric type objects
+    const doc = '"""\nnumerictypes: Define the numeric type objects\nalso = not_code\n"""\nimport os\nreal: int = 1\n';
+    const files = { 'p/a.py': 'from .n import *\n', 'p/n.py': doc };
+    assert.equal(at(files, 'p/a.py', 'numerictypes'), null);
+    assert.deepEqual(at(files, 'p/a.py', 'real'), { file: 'p/n.py', line: 6, via: 1 });
+    const { findDefLine } = await import('../src/core/exports.js');
+    assert.equal(findDefLine(doc.split('\n'), 'numerictypes'), null);
+    assert.equal(findDefLine(['x = """', 'y: int = 2', '"""', 'y: int = 3'], 'y'), 4, 'a string opened by an assignment is skipped too');
+    assert.equal(findDefLine(['"""one line"""', 'z: int = 1'], 'z'), 2, 'a docstring closed on its own line does not hide what follows');
+  });
+  it('findDefLine reads the same three forms, after def, class and a plain assignment', async () => {
+    const { findDefLine } = await import('../src/core/exports.js');
+    assert.equal(findDefLine(['a = b = c = 1'], 'b'), 1);
+    assert.equal(findDefLine(['a = b = c = 1'], 'c'), 1);
+    assert.equal(findDefLine(['X: TypeAlias = int'], 'X'), 1);
+    assert.equal(findDefLine(['m, n = 1, 2'], 'n'), 1);
+    assert.equal(findDefLine(['n == 2', 'm, n = 1, 2'], 'n'), 2);
+    assert.equal(findDefLine(['x: int', 'x = 3'], 'x'), 2, 'a plain assignment is still preferred when there is one');
+  });
+
+  it('two files that star-import each other end, and a name defined nowhere stays without a site', () => {
+    const files = { 'p/a.py': 'from .b import *\n', 'p/b.py': 'from .a import *\nfrom external_lib import zeros\n' };
+    assert.equal(at(files, 'p/a.py', 'zeros'), null);
+    assert.equal(at(files, 'p/a.py', 'nothing'), null);
+  });
+
+  it('end to end: names behind a second __init__ get a file and line; a compiled one still says so; the catalog is marked', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-chain-'));
+    const w = (rel, text) => { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+    const run = (...a) => spawnSync(process.execPath, [path.join(CE_ROOT, 'src', 'index.js'), ...a], { cwd: dir, encoding: 'utf8', timeout: 120000 });
+    try {
+      w('nlib/__init__.py', 'from ._core import (\n    total,\n    atleast,\n    compiled_fn,\n)\n__all__ = ["total", "atleast", "compiled_fn", "starred"]\nfrom ._core import *\n');
+      w('nlib/_core/__init__.py', 'from .numeric import *\nfrom .shape import atleast\nfrom ._ext import compiled_fn\n');
+      w('nlib/_core/numeric.py', 'def total():\n    pass\n\ndef starred():\n    pass\n');
+      w('nlib/_core/shape.py', 'def atleast():\n    pass\n');
+      w('nlib/helpers.py', 'from nlib._core.numeric import total\ndef h():\n    return total()\n');
+      w('nlib/sub/__init__.py', 'from nlib.sub.impl import S\n__all__ = ["S"]\n');
+      w('nlib/sub/impl.py', 'from nlib.helpers import h\nclass S:\n    pass\n');
+      w('app/main.py', 'from nlib import total, atleast, compiled_fn, starred\ndef run():\n    return total() + atleast() + compiled_fn() + starred()\n');
+      for (const n of ['nlib', 'app']) { const r = run('--build-index', n, '--index-path', '.' + n); assert.equal(r.status, 0, r.stderr.slice(0, 300)); }
+      const emit = run('--index-path', '.nlib', '--exports', '--all-results', '--emit-catalog', 'cat.json');
+      assert.equal(emit.status, 0, emit.stderr.slice(0, 300));
+      const cat = JSON.parse(fs.readFileSync(path.join(dir, 'cat.json'), 'utf8'));
+      assert.ok(cat.libraries.nlib, 'libraries: ' + Object.keys(cat.libraries).join(', ') + ' | ' + emit.stderr.slice(-300));
+      assert.equal(cat.libraries.nlib.importsReader, 3);
+      const out = run('--index-path', '.app', '--imports', 'cat.json', '-v').stdout;
+      assert.match(out, /total\s+->\s+\S*numeric\.py:1 \(tier [AB]\)/, out);
+      assert.match(out, /atleast\s+->\s+\S*shape\.py:1 \(tier [AB]\)/);
+      assert.match(out, /starred\s+->\s+\S*numeric\.py:4 \(tier A\)/, 'a name in __all__ reached only through a star-import');
+      assert.match(out, /compiled_fn\s+->\s+no definition in this index/);
+      assert.match(out, /total\s+->.*\n\s+.*reached through 1 re-export/, 'under -v the row says the site is not in the file imported from');
+      assert.doesNotMatch(out, /chain of re-exports/);
+      assert.doesNotMatch(out, /recorded before/);
+
+      // A catalog as 40e597c wrote it: names complete, definitions not followed.
+      cat.libraries.nlib.importsReader = 2;
+      fs.writeFileSync(path.join(dir, 'cat.json'), JSON.stringify(cat));
+      const old = run('--index-path', '.app', '--imports', 'cat.json').stdout;
+      assert.match(old, /1 of \d librar(?:y|ies) in cat\.json (?:was|were) recorded before definitions were followed through re-exports.*Emit again to correct it: \.nlib/);
+      assert.doesNotMatch(old, /recorded before long import lists/);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
