@@ -144,7 +144,9 @@ export async function doAskAi(args, deps = {}) {
         reproducible: !!args.reproducible,
         log: (s) => err(`${s}\n`),
       });
-      ({ answer } = await runner.runChatToolLoopLocal({ messages, index, indexName, fileCount, mode, onToolCall, local, log }));
+      ({ answer } = await runner.runChatToolLoopLocal({ messages, index, indexName, fileCount, mode, onToolCall, local, log,
+        // The date line is pinned unless asked for, as on the claim, analyze and overview paths; it was dropped here.
+        liveTodayDate: !!args.live_today_date }));
     } else {
       const prov = PROVIDERS[cloudEngine];
       // Say the cloud engine is blocked BEFORE asking for a key: under

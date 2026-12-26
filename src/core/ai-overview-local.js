@@ -522,6 +522,19 @@ export function localBudgets(contextSize, explicitMaxTokens, overheadTokens = nu
 // `explicitMaxTokens`, and pinned output at 2400 tokens at EVERY context size —
 // so --context-size raised the tool budget while the answer allowance never
 // moved. Leave it undefined so the scaling actually runs.
+/**
+ * The context sizes a local overview tries, in order: the one asked for, then
+ * every standard size below it. It was `[asked, 8192, 4096, 2048]`, which
+ * skipped 16384 on the way down from a larger request and, for a request under
+ * 8192, went up before coming back down. (ggufContextLadder in llm-runner.js,
+ * which the other local paths use, also puts larger sizes after a small
+ * request; it is left as it is here.)
+ */
+export function overviewContextLadder(contextSize) {
+  const asked = Number(contextSize);
+  return [asked, ...[16384, 8192, 4096, 2048].filter((s) => s < asked)];
+}
+
 export async function runAiOverviewLocal({ indexPath, modelPath, contextSize = 16384, maxTokens, timeoutMs = 1200000, gpu = 'auto', grounding, flashAttention = false, liveTodayDate = false, onStatus, onStream } = {}) {
   if (!indexPath) throw new Error('runAiOverviewLocal: indexPath is required.');
   if (!modelPath) throw new Error('runAiOverviewLocal: a GGUF modelPath is required (pass --model).');
@@ -569,7 +582,7 @@ export async function runAiOverviewLocal({ indexPath, modelPath, contextSize = 1
     // a capture that does not say so cannot be compared against one that does.
     status(`loading model ${modelPath.split(/[\\/]/).pop()}${flashAttention ? ' (flash attention)' : ''} …`);
     const requestedCtx = contextSize;   // #320 item 3: remember what was asked for
-    const sizes = [contextSize, 8192, 4096, 2048];
+    const sizes = overviewContextLadder(contextSize);
 
     // Load the model and create a context, optionally forcing CPU. Returns
     // {m, ctx} on success or null when no context size fits (disposing the

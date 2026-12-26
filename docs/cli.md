@@ -56,7 +56,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: First-time indexing of a codebase. The entry point for nearly every workflow — every subsequent flag operates against the index produced here.
 - **Couples with**: `--index-path`, `--extensions`, `--exclude-extensions`, `--demangler`, `--regex-parser`, `--rename-min-lines`, `--no-rename`.
 - **Naming**: verb-noun form (`--build-index`) keeps the namespace open for sibling actions on indexes (`--rebuild-functions`, `--build-rename-map`, `--indexes`). Without the verb, ambiguity grows fast.
-- **Verified against**: `src/argparse.js:200`
+- **Verified against**: `src/argparse.js` (`build_index`)
 
 #### `--rebuild-functions`
 
@@ -64,7 +64,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Iterating on the function-parser logic without paying the file-walk cost. Pair with parser changes during development.
 - **Couples with**: `--index-path` (operates on the existing index); `--regex-parser` if the rebuild should use the regex parser only.
 - **Naming**: parallel to `--build-index` — explicit verb form.
-- **Verified against**: `src/argparse.js:201`
+- **Verified against**: `src/argparse.js` (`rebuild_functions`)
 
 #### `--build-rename-map`
 
@@ -77,7 +77,7 @@ This file is the reference for every CodeExam command-line option. Every option 
   - Still renamed: Python's double-underscore methods (`Tensor::__init__` gets a suffix that tells its many definitions apart) and short names with no four-letter word (`w_sum`).
 - **Couples with**: `--index-path`, `--rename-min-lines`. The `--no-rename` flag is independent — it disables display-time renames, not their generation.
 - **Naming**: matches `--build-index` family. *(rationale unknown — investigate)* whether the asymmetry with the noun-only flags like `--digest` is intentional.
-- **Verified against**: `src/argparse.js:202`
+- **Verified against**: `src/argparse.js` (`build_rename_map`)
 
 #### `--rename-min-lines <n>`
 
@@ -85,11 +85,16 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Tuning rename coverage vs. noise on short functions. Higher values reduce noisy renames on trivial 2-3 line wrappers; lower values cast a wider net.
 - **Couples with**: `--build-rename-map` (only effective during rename inference, not during normal indexing).
 - **Naming**: `--rename-min-lines` matches the implementation field name (`rename_min_lines`); kebab-case in user-facing form.
-- **Verified against**: `src/argparse.js:203`
+- **Verified against**: `src/argparse.js` (`rename_min_lines`)
 
 #### `--build-mechanisms`
 
-- **Does**: Runs the mechanism grouper over an existing index in *cover* mode (what a mechanism is and how to read its label: [`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md)) — every file seeds a record with all of its functions, every class is a record, every command's handler-and-callees is a record, name-token groups as for drafting; records of one or two functions are kept, test, noise and third-party functions are kept and tagged, records may overlap — and writes `<index>/mechanisms.json`: one record per line with its label, kind, members (file, name, line range), files, a purpose read from the code's own doc text (the module header or docstring for a file and for the first piece of a split file, the class doc, member docs, the outbound calls, else the file's header marked `in <file>:`; a license banner is never a purpose), its outbound calls, and tags (`test`, `noise`, `vendored`, `giant`, `indivisible`). The coverage line it prints is the contract: every candidate function in at least one record.
+- **Does**: Runs the mechanism grouper over an existing index in *cover* mode and writes `<index>/mechanisms.json`. What a mechanism is and how to read its label: [`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md).
+  - Cover mode: every file seeds a record with all of its functions, every class is a record, and every command's handler-and-callees is a record. Name-token groups are formed as for drafting.
+  - Records of one or two functions are kept. Test, noise and third-party functions are kept and tagged. Records may overlap.
+  - The file has one record per line: its label, kind, members (file, name, line range), files, purpose, outbound calls, and tags (`test`, `noise`, `vendored`, `giant`, `indivisible`).
+  - The purpose is read from the code's own doc text: the module header or docstring for a file and for the first piece of a split file, the class doc, member docs, the outbound calls, else the file's header marked `in <file>:`. A license banner is never a purpose.
+  - The coverage line it prints is the contract: every candidate function in at least one record.
 - **Good for**: Building, once, the file that `--mechanisms`, the GUI's **Mechanisms** list and the MCP `list_mechanisms` tool all read, instead of each recomputing a grouping that takes minutes on a large index.
   - Measured 2026-11-04: 4 s on CodeExam's own index (2,987 functions, 390 records), 2 s on AI_Manning (1,622; 263), 14 s on sr_gh (6,368; 1,298), minutes on WinAPI_Classic (74,061 functions).
   - Re-measured the same day after `build-mechanisms-reads-by-span`, which stopped the per-record reads from resolving names against the whole function index: 208 s on WinAPI_Classic (182 s of it the grouping) and 520 s on Py314_site_pkg (378,225 functions, 51,194 records), where the first build had projected to a day.
@@ -101,12 +106,12 @@ This file is the reference for every CodeExam command-line option. Every option 
 #### `--describe`
 
 - **Does**: Asks a model (`--llm <provider>` or `--model <gguf>`) for one plain sentence per mechanism, from a pack of the record's label, purpose, calls, member names and the first lines of up to three members, and stores it as the record's `description`.
-  - The prompt asks for a sentence that opens with the subject's name as the pack's `MECHANISM:` line gives it (`lib.rs is …`, `Ledger holds …`; for a piece of a split file, the file's name and what that part does), never with This, These or The functions (since 2026-11-09; sentences written before then open with a pronoun for 376 of Bram's 723, and every listing puts the label first for those, see `--toc`).
-  - One call per function set: records that are the same functions under two labels (the rows `--mechanisms` folds) are one call, from the pack of the record that names the row, and both take the sentence, so sr_gh's 1,299 records are 1,172 calls.
-  - Three scopes: with `--build-mechanisms`, every record just built; with `--mechanisms <filter>` or `--toc <filter>` (or `--filter`), only the matching mechanisms of the existing `mechanisms.json`, the other records keeping whatever they had; alone, every mechanism of the existing file.
-  - A cloud run is projected and gated by the claims cost guard first (`--force` / `CE_CLAIMS_COST_GUARD` as for drafting; one call per mechanism, so a whole file of a thousand projects past the $2 default and a filtered dozen does not).
-  - When nothing is written the command says so on stdout: `No descriptions written: <reason>`.
+- **The sentence asked for**: The prompt asks for a sentence that opens with the subject's name as the pack's `MECHANISM:` line gives it (`lib.rs is …`, `Ledger holds …`; for a piece of a split file, the file's name and what that part does), never with This, These or The functions (since 2026-11-09; sentences written before then open with a pronoun for 376 of Bram's 723, and every listing puts the label first for those, see `--toc`).
+- **One call per function set**: One call per function set: records that are the same functions under two labels (the rows `--mechanisms` folds) are one call, from the pack of the record that names the row, and both take the sentence, so sr_gh's 1,299 records are 1,172 calls.
   - A pair described twice before the fold existed (two wordings for one function set, which every pair on the described indexes had on 2026-11-05) takes the naming record's sentence on the next run, with no call, and the outcome leads with that: `Unified K record(s) to the sentence of the record with the same functions, no model call needed; all N mechanism(s) already carry one; …`.
+- **Which mechanisms get described**: Three scopes: with `--build-mechanisms`, every record just built; with `--mechanisms <filter>` or `--toc <filter>` (or `--filter`), only the matching mechanisms of the existing `mechanisms.json`, the other records keeping whatever they had; alone, every mechanism of the existing file.
+- **Cost of a cloud run**: A cloud run is projected and gated by the claims cost guard first (`--force` / `CE_CLAIMS_COST_GUARD` as for drafting; one call per mechanism, so a whole file of a thousand projects past the $2 default and a filtered dozen does not).
+- **When nothing is written**: When nothing is written the command says so on stdout: `No descriptions written: <reason>`.
 - **Good for**: Readable rows where the code carries no doc text, or where a file header describes the module and not the sub-group; describing the handful of records you are reading rather than the file. `--mechanisms`, the GUI and the tool show the description ahead of the harvested purpose when one exists, and the listing's header says how many records carry one.
 - **A sentence is paid for once.** Descriptions live in `mechanisms.json`. A run skips records that already carry one (so a filtered run today and an unfiltered run later add up, and a run with nothing left asks no model); `--redescribe` rewrites them. A `--build-mechanisms` rebuild carries descriptions over to every record whose label and member set are unchanged and reports the count; a record the regrouping changed starts over.
 - **The file is saved as the run goes** (since 2026-12-25): every 100 written sentences `mechanisms.json` is rewritten, to a temporary file beside it that is then renamed over it, so an interruption of any kind (a closed terminal, a crash, a machine that sleeps) loses at most the sentences since the last save and cannot leave half a file. Before, the file was written once, after the last call. A save of a 51,194-record, 59 MB file took 0.7 s here.
@@ -119,8 +124,8 @@ This file is the reference for every CodeExam command-line option. Every option 
   - After calls that ended in an error, rerunning the same command resumes, since described records are skipped.
   - After replies with no usable text the run says that instead, because the same command would get the same replies.
   - A local thinking model is the usual cause: Gemma 4 needs `--local-reasoning off` (see [`LOCAL_LLM.md`](LOCAL_LLM.md)), and when the model file's name reads as Gemma 4 and reasoning is on, the run says so in one line before its first call. It does not refuse and does not change the setting.
-  - The file is `mechanisms.json` in the index folder, and it is the only resume state: nothing is written anywhere else, so a stopped run leaves nothing outside the index for a destruction clause to chase.
-  - The cost-guard refusal names the projected and guard amounts on stdout, where a redirected run can read it.
+- **The only resume state**: The file is `mechanisms.json` in the index folder, and it is the only resume state: nothing is written anywhere else, so a stopped run leaves nothing outside the index for a destruction clause to chase.
+- **Where the outcome is printed**: The cost-guard refusal names the projected and guard amounts on stdout, where a redirected run can read it.
   - With `--mechanisms` in the same command the outcome, written or refused, is repeated after the listing, where a reader of a long list looks.
 - **Couples with**: `--build-mechanisms`, `--mechanisms <filter>` / `--toc <filter>` / `--filter`, `--redescribe`, `--not-by`, `--llm` / `--model`, `--force`, `--verbose` (progress every twenty records).
 - **Naming**: a modifier verb, like `--rank` on `--candidates`.
@@ -145,7 +150,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Reading code as the bundler wrote it, e.g. when cross-referencing against external tooling that doesn't know about CodeExam's rename overlays.
 - **Couples with**: every output-producing flag (display side effect; doesn't affect index state).
 - **Naming**: negation form (`--no-X`) common in Unix CLI tradition. Asymmetric: there's no `--rename` flag — renaming is the default; you opt out only.
-- **Verified against**: `src/argparse.js:344`
+- **Verified against**: `src/argparse.js` (`no_rename`)
 
 #### `--index-path <path>` (short form: `--ndx`; also `--load-index`)
 
@@ -153,7 +158,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Working with multiple indexes (one per project, per branch, per investigation). The most-used flag after `--build-index`.
 - **Couples with**: every flag (defines the index that all subsequent operations target). Mutually exclusive with `--multi-index`.
 - **Naming**: `--index-path` (path-shaped form). Could plausibly be `--index` (the most common usage) — *(rationale unknown — investigate)* whether the `-path` suffix was deliberate disambiguation.
-- **Verified against**: `src/argparse.js:208`
+- **Verified against**: `src/argparse.js` (`index_path`)
 
 #### `--multi-index @filelist`
 
@@ -161,13 +166,13 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Cross-index investigations where you want the same query against several related codebases (e.g. cli.js across multiple versions of Claude Code). A run uses either `--index-path` or `--multi-index`, not both.
 - **Couples with**: every read-only operation. Likely brittle with index-mutating operations (`--build-rename-map` etc.); behavior in that case *(verify)*.
 - **Naming**: explicit "multi" prefix flags the cardinality difference. Could have been `--indexes @filelist` (plural) — *(rationale unknown — investigate)* — possibly to keep `--index*` as a single-index namespace.
-- **Verified against**: `src/argparse.js:209`
+- **Verified against**: `src/argparse.js` (`multi_index`)
 
 #### `--skip-semantic`
 
 - **Does**: Nothing. Still accepted, so recipes that pass it keep working, and absent from `--help`: the Python-era semantic index it skipped was removed (#322), and the flag has no bearing on `--semantic-search` (2026-11-17), which reads the embeddings `--build-embeddings` writes.
-- **Verified against**: `src/argparse.js:479-482`
-- **Verified against**: `src/argparse.js:210`
+- **Verified against**: `src/argparse.js` (`skip_semantic`)
+- **Verified against**: `src/argparse.js` (`skip_semantic`)
 
 #### `--regex-parser`
 
@@ -175,7 +180,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Speed on a very large tree, and the pathological single file (a ~400k-line minified bundle) that exhausts Node's heap under the grammar parse — see `example-indexes.md`.
 - **Couples with**: `--build-index`, `--rebuild-functions`. `--use-tree-sitter` is still accepted: it names the default, does nothing extra, and is absent from `--help`; giving both flags is an error.
 - **Naming**: names the parser you get, not the one you leave; opting out of the default (same family as `--no-rename`; `--use-tree-sitter` and `--skip-semantic` are the accepted-and-hidden kind).
-- **Verified against**: `src/argparse.js:468-469`
+- **Verified against**: `src/argparse.js` (`regex_parser`)
 
 #### `--extensions <exts>`
 
@@ -183,7 +188,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Indexing files that aren't in the default extensions set, or restricting to a specific language family.
 - **Couples with**: `--build-index`, `--exclude-extensions`. Build-only: given with `--index-path` and no `--build-index` (as are `--add-extensions`, `--exclude-extensions`, `--regex-parser`) it changes nothing, and CodeExam prints a note with the build command. Interaction with `--scan-extensions` / `--index-extensions` is read-only inspection of extension data.
 - **Naming**: noun-only — implies "the extensions to include." Asymmetric with `--exclude-extensions` (explicitly negated).
-- **Verified against**: `src/argparse.js:212`
+- **Verified against**: `src/argparse.js` (`extensions`)
 
 #### `--exclude-extensions <exts>`
 
@@ -191,7 +196,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Trimming the index by skipping noisy or irrelevant file types (e.g. `--exclude-extensions json,md` to skip resource files). Dependency and build files stay in by name (`package.json` survives `--exclude-extensions json`); only `--extensions` leaves them out.
 - **Couples with**: `--build-index`, `--extensions`.
 - **Naming**: explicit `--exclude-X` form (parallels `--include-path` / `--exclude-path`).
-- **Verified against**: `src/argparse.js:213`
+- **Verified against**: `src/argparse.js` (`exclude_extensions`)
 
 #### `--demangler <path>`
 
@@ -199,7 +204,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Indexing C++ binaries or codebases where mangled symbols would otherwise be opaque.
 - **Couples with**: `--build-index` (used by `processBinary` in `src/binstrings.js`).
 - **Naming**: noun-only; the path argument is the demangler binary itself.
-- **Verified against**: `src/argparse.js:214`
+- **Verified against**: `src/argparse.js` (`demangler`)
 
 ### What gets indexed, and how
 
@@ -234,7 +239,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Long lines**: a matched line over 300 characters is shown as a window around its first match, with the line's length and the number of matches in it (`…e.isTrusted&&…  [line of 327,144 chars; 2 matches, the first shown; --full-lines shows it whole]`). The same for `--literal`, `--fast`, `--regex` and the context lines of `--verbose`. The query matches inside longer words (`rust` finds `trust`); `--regex "\brust\b"` is the whole word.
 - **Couples with**: `--max-results`, `--context`, `--filter`, `--include-path`, `--exclude-path`, `--full-path`, `--full-lines`, `--verbose`.
 - **Naming**: bare `--search`; the *type* of search is implicit. Other search modes carry explicit type prefixes (`--literal`, `--fast`, `--regex`).
-- **Verified against**: `src/argparse.js:216`
+- **Verified against**: `src/argparse.js` (`search`)
 
 #### `--literal <query>`
 
@@ -242,7 +247,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Finding an exact string in the indexed code — most common when you copy-paste from another source.
 - **Couples with**: `--max-results`, `--context`, `--filter`, `--include-path`, `--exclude-path`.
 - **Naming**: type-prefixed search variant.
-- **Verified against**: `src/argparse.js:217`
+- **Verified against**: `src/argparse.js` (`literal`)
 
 #### `--fast <query>`
 
@@ -250,7 +255,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Quick scans across large indexes when speed matters more than fuzzy matching. Backed by the inverted-index data structure.
 - **Couples with**: `--max-results`, `--context`, `--filter`, `--include-path`, `--exclude-path`.
 - **Naming**: speed-property name (`--fast`) rather than mechanism name (`--inverted-index`) — user-intent framing.
-- **Verified against**: `src/argparse.js:218`
+- **Verified against**: `src/argparse.js` (`fast`)
 
 #### `--regex <pattern>`
 
@@ -258,7 +263,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Pattern matches that literal and inverted-index searches can't express (alternation, character classes, lookahead).
 - **Couples with**: `--max-results`, `--context`, `--filter`, `--include-path`, `--exclude-path`.
 - **Naming**: mechanism name — there's no clearer user-intent alias.
-- **Verified against**: `src/argparse.js:219`
+- **Verified against**: `src/argparse.js` (`regex`)
 
 #### `--semantic-search <text>`
 
@@ -328,41 +333,68 @@ This file is the reference for every CodeExam command-line option. Every option 
 
 #### `--embed-distance <text>`
 
-- **Does**: Measures how close a text is, under a local embedding model, to one other text (`--against "<text>"`: the cosine and the distance, 1 − cosine), to a list (`--against @file`, one candidate per line, `#` comments skipped, lines cut at 1,500 characters), or, with no `--against`, to every mechanism entry of the index named by `--ndx`, scored as [`describe-reach.md`](describe-reach.md) scores them: the entry's label and member names in chunks of 8, the entry by its best chunk, vectors cached under `<index>/embeddings/` so a second query on a large index costs the query alone; a first run under a model says on stderr how many texts it will embed and the file they are saved to, then reports the count done and an estimate of the time left about once a minute, and a run that reads every vector from the cache says nothing (since 2026-11-19; before that a first run was silent without `--verbose`, about ten minutes on ExoPlayer 3 under gemma).
-  - `@<file>` in place of the text reads the file as a claim and measures every element in one process (since 2026-11-09): the split is CodeExam's, the elements `--claim-chart` would chart: when the file has markers such as `(a)` or `(i)`, each marker starts an element and the lines between continue it;
-    - when it has several lines and no markers, each line is a limitation, a trailing `;`, `,` or `and` dropped;
-    - a one-line claim splits at its semicolons, the preamble before the colon first;
-    - each piece is then cut at `wherein`, `, which is` and `, and`, fragments under 35 characters merged back.
-  - A file wrapped mid-limitation with no markers over-splits, which is what `--elements @list` is for: it supplies the elements verbatim, one per line with `#` comments, the `--claim-chart` contract; the model and the cached vectors load once, each element prints its listing under `element N of M`, and a table closes the run with each element's nearest entry, its margin over the median, the band's word and, under `--filter`, the rank of the first entry the filter matched, the believed implementer's rank per element.
-  - `--summary-top <n>` (since 2026-11-19) shows the nearest `n` entries per element in that table, each on its own line under the element with its own margin over the median, where the default shows only the nearest: for when the entry wanted is second or third and its name is not known in advance (when it is, `--filter` gives its rank).
-  - It applies to the table of a run under one model; with one text, with `--against "<text>"`, or under several models (whose table compares margins and has no nearest column) a line on stderr says it does nothing.
-  - The '101 claim's eight elements against ExoPlayer 3 took 137 s as eight calls, the model and 17,607 vectors loaded per call, and run as one.
+- **Does**: Measures how close a text is to other text, under a local embedding model.
+  - `--against "<text>"` compares it to one other text and prints the cosine and the distance (1 − cosine).
+  - `--against @file` compares it to a list: one candidate per line, `#` comments skipped, lines cut at 1,500 characters.
+  - With no `--against`, it is compared to every mechanism entry of the index named by `--ndx`, scored as [`describe-reach.md`](describe-reach.md) scores them: the entry's label and member names in chunks of 8, and the entry by its best chunk.
+  - Vectors are cached under `<index>/embeddings/`, so a second query on a large index costs the query alone.
+  - A first run under a model says on stderr how many texts it will embed and the file they are saved to, then reports the count done and an estimate of the time left about once a minute. A run that reads every vector from the cache says nothing. (Since 2026-11-19; before that a first run was silent without `--verbose`, about ten minutes on ExoPlayer 3 under gemma.)
   - A listing prints the query, what was ranked, the median cosine (what an unrelated candidate scores under this model; raw cosines are not comparable across models) with how far the nearest candidate sits above it, then one line naming the columns (`rank  cosine  entry`, or `candidate` for a list given with `--against`) and rows of rank, cosine, the entry's mechanism record id (`m70`, the id `--mechanisms` shows; since 2026-11-21, and not for candidates given with `--against`, which are texts) and the entry, the `--max-results` nearest (default 20; `0` for all).
-  - `id:<mechanism>` in place of the text (`--embed-distance id:m70`, since 2026-11-21) measures from that mechanism of the index to every other one by the vectors already saved for it: the mechanism's full entry is printed first, as `--mechanisms -v` prints it and with the date its mechanisms file was built, so the reader can check the id names what they meant (an id belongs to one build);
-    - the mechanism is left out of the rows;
-    - the no-match band is not read, since it was set on written queries;
-    - with `--function-text` the function part is the mean of its functions' vectors;
-    - it is refused with `--against` and `--toward-code`, and an id the index lacks stops the command ([`CODEEXAM_SEMANTIC_SEARCH.md`](CODEEXAM_SEMANTIC_SEARCH.md#searching-from-a-mechanism-idm70)).
-  - Until 2026-11-19 every row read `cosine 0.5951  distance 0.4049`; the distance is 1 − cosine, the same fact twice, and is now printed only for one pair, since the margin, the median and the band are all in cosine.
-  - Something always ranks first, so the listing reads the nearest candidate's margin over the median against a band: under 0.12 it says `no clear match` before the rows; from 0.12 to 0.16 it says `borderline`, the band where queries with a known mechanism and queries the codebase has nothing for both land; above 0.16, nothing.
+- **A claim file**: `@<file>` in place of the text reads the file as a claim and measures every element in one process (since 2026-11-09): the split is CodeExam's, the elements `--claim-chart` would chart: when the file has markers such as `(a)` or `(i)`, each marker starts an element and the lines between continue it;
+  - when it has several lines and no markers, each line is a limitation, a trailing `;`, `,` or `and` dropped;
+  - a one-line claim splits at its semicolons, the preamble before the colon first;
+  - each piece is then cut at `wherein`, `, which is` and `, and`, fragments under 35 characters merged back.
+  - A file wrapped mid-limitation with no markers over-splits, which is what `--elements @list` is for: it supplies the elements verbatim, one per line with `#` comments, the `--claim-chart` contract; the model and the cached vectors load once, each element prints its listing under `element N of M`, and a table closes the run with each element's nearest entry, its margin over the median, the band's word and, under `--filter`, the rank of the first entry the filter matched, the believed implementer's rank per element.
+  - The '101 claim's eight elements against ExoPlayer 3 took 137 s as eight calls, the model and 17,607 vectors loaded per call, and run as one.
+- **The closing table**: `--summary-top <n>` (since 2026-11-19) shows the nearest `n` entries per element in that table, each on its own line under the element with its own margin over the median, where the default shows only the nearest: for when the entry wanted is second or third and its name is not known in advance (when it is, `--filter` gives its rank).
+  - It applies to the table of a run under one model; with one text, with `--against "<text>"`, or under several models (whose table compares margins and has no nearest column) a line on stderr says it does nothing.
+- **Measuring from a mechanism**: `id:<mechanism>` in place of the text (`--embed-distance id:m70`, since 2026-11-21) measures from that mechanism of the index to every other one by the vectors already saved for it: the mechanism's full entry is printed first, as `--mechanisms -v` prints it and with the date its mechanisms file was built, so the reader can check the id names what they meant (an id belongs to one build);
+  - the mechanism is left out of the rows;
+  - the no-match band is not read, since it was set on written queries;
+  - with `--function-text` the function part is the mean of its functions' vectors;
+  - it is refused with `--against` and `--toward-code`, and an id the index lacks stops the command ([`CODEEXAM_SEMANTIC_SEARCH.md`](CODEEXAM_SEMANTIC_SEARCH.md#searching-from-a-mechanism-idm70)).
+- **Rows before 2026-11-19**: Until 2026-11-19 every row read `cosine 0.5951  distance 0.4049`; the distance is 1 − cosine, the same fact twice, and is now printed only for one pair, since the margin, the median and the band are all in cosine.
+- **The no-match band**: Something always ranks first, so the listing reads the nearest candidate's margin over the median against a band: under 0.12 it says `no clear match` before the rows; from 0.12 to 0.16 it says `borderline`, the band where queries with a known mechanism and queries the codebase has nothing for both land; above 0.16, nothing.
   - The band is calibrated, not derived (2026-11-07, nomic, three indexes): queries with a known mechanism put their top row 0.15 to 0.30 above the median, queries the codebase has nothing for ("generate prime numbers" on CodeExam's own index) 0.08 to 0.14, with one unrelated query at 0.20 whose top row shared a word with it, so the notes can be missing where a label word happens to match and neither means "found".
   - The first rule was a single line at 0.14; on 2026-11-08 four rewordings of one query about multisect on CodeExam's index landed at 0.137 to 0.180 with the multisect mechanisms in every top row, and the first of them fired the note, which is why the line became a band. The margin is printed on the median line either way.
   - Two limits of the band, measured 2026-11-09 on the demo claim's eleven elements, the '101 claim's nine against ExoPlayer 3, and known-near and nothing-there queries on the demo, ExoPlayer 3 and CodeExam's own index: its numbers are nomic's, so under another model the margin prints and the note does not (the same demo elements sat 0.21 to 0.49 above the median under jina and coderank, and jina's nothing-there queries reached 0.27); and on a small index it under-calls, because a nothing-there query's top row is the best of few draws and sits lower above the median (on the 34-entry demo nothing-there queries topped out at 0.110 and three true matches with the right mechanism first scored 0.107 to 0.119; on 383 entries nothing-there queries reached 0.168 and on 10,828 they reached 0.172, where the known matches start at 0.183), so under 100 entries the note says so and points at the rows.
   - No scale-free unit did better: the margin in units of the field's median absolute deviation, or of its median-to-90th-percentile distance, overlapped between known matches and nothing-there queries on every set by more than the raw margin, so the numbers stay.
-  - `--embed-model <a>,<b>` or `--embed-model installed` (every registry model whose file is under `models/`) runs the same claim under each model in turn, one loaded at a time, each with its own cache: the listings print per model, then one table with each model's margin per element and, under `--filter`, its rank, and one line per model, with a filter how many elements put the filtered entry first and within 25 (the describe-reach reading for one claim), without one how many of its nearest entries agree with the first model's (the demo claim: coderank agrees with nomic on nine of eleven, jina on six).
-  - `--filter <s>` applies after ranking, so every match keeps its overall rank and an entry line names the member that matched: `--filter determineIdealSelectedIndex` on the ExoPlayer index puts `[class] AdaptiveTrackSelection / other` at its rank among 11,000 entries.
-  - `--verbose` adds, under each entry, its block as `--mechanisms -v` prints it (the id with the description when there is one and it names its subject, the label line with counts and tags, the two the other way round for a sentence that opens with This or These, every member as `file@name  (L12–48)`) and then the chunk that scored, which is how to tell a label word's hit ("Receiver" for "reception device") from a mechanism's; with the functions and their lines under each nearest entry, the listing doubles as an ad-hoc claim-chart tester: type an element, open what it is near.
-  - Models: `--embed-model nomic` (default, shipped) `| jina | coderank | qwen06 | qwen4 | <path.gguf>`, each with its own query and document prefixes (`--no-prefix` embeds the texts as given); a named model whose file is not under `models/` fails with the path and the download source.
-  - Local only: no network, no key, `--cpu` forces the CPU; `--air-gapped` changes nothing.
+- **Several models**: `--embed-model <a>,<b>` or `--embed-model installed` (every registry model whose file is under `models/`) runs the same claim under each model in turn, one loaded at a time, each with its own cache: the listings print per model, then one table with each model's margin per element and, under `--filter`, its rank, and one line per model, with a filter how many elements put the filtered entry first and within 25 (the describe-reach reading for one claim), without one how many of its nearest entries agree with the first model's (the demo claim: coderank agrees with nomic on nine of eleven, jina on six).
+- **Filtering the ranking**: `--filter <s>` applies after ranking, so every match keeps its overall rank and an entry line names the member that matched: `--filter determineIdealSelectedIndex` on the ExoPlayer index puts `[class] AdaptiveTrackSelection / other` at its rank among 11,000 entries.
+- **The fuller view**: `--verbose` adds, under each entry, its block as `--mechanisms -v` prints it (the id with the description when there is one and it names its subject, the label line with counts and tags, the two the other way round for a sentence that opens with This or These, every member as `file@name  (L12–48)`) and then the chunk that scored, which is how to tell a label word's hit ("Receiver" for "reception device") from a mechanism's; with the functions and their lines under each nearest entry, the listing doubles as an ad-hoc claim-chart tester: type an element, open what it is near.
+- **Choosing a model**: Models: `--embed-model nomic` (default, shipped) `| jina | coderank | qwen06 | qwen4 | <path.gguf>`, each with its own query and document prefixes (`--no-prefix` embeds the texts as given); a named model whose file is not under `models/` fails with the path and the download source.
+- **What it needs**: Local only: no network, no key, `--cpu` forces the CPU; `--air-gapped` changes nothing.
   - Needs `mechanisms.json` (`--build-mechanisms`, no model) for the index form.
+- **Scoring by function text**: `--function-text` (since 2026-11-15, for testing) scores each entry by two texts together: 0.3 on the cosine of its label and member names, and 0.7 on the highest cosine among its member functions' own texts.
+  - It works on an index only and is refused with `--against`.
+  - A function's text is its name, ranked vocabulary and comments, as `src/core/function-text.js` builds them with no model. An entry with no such function keeps its label cosine.
+  - Under the header line `rank   score   label  function  entry`, a row is the rank, the score, the label's cosine, the function's cosine (`none` when the entry has no function text), the entry, and `via file@function`, the function that scored.
+  - The first run under a model embeds one text per member function and saves them as `<index>/embeddings/<model>_function-text-comments.json`, with the count and a time estimate on stderr before and during.
+  - That run took about a minute for CodeExam's 2,127 functions and about 45 for ExoPlayer 3's 45,317 under gemma, on the Surface's integrated GPU (the estimate that run printed near its start, 2026-11-15).
+  - The no-match band is not read under this score.
+  - It is off by default because on the self-test claims it put the right entry first far more often and on litigants' chart rows it gained nothing; see [`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md).
+- **Rewording toward the code**: `--toward-code restate|label|@file` with `--spec <file>` (since 2026-11-16, for testing) has a model reword each element toward the names this codebase uses, one call per element, and ranks the entries by the rewording.
+  - It works on an index only and is refused with `--against`.
+  - It needs `--llm <provider>` or `--model <gguf>`. A cloud model prints its projected cost first and stops above $2 unless `--force`, and is refused under `--air-gapped`.
+  - The model is shown the element, the whole claim, and 150 words from the index's names (80 for a local model). The words are read from the index's `vocabulary.json`, which `--vocabulary` writes.
+  - When `--spec` names a text file of the patent's specification, it is sent with every element and is most of the cost. The model is shown no source code.
+  - `restate` asks for one sentence saying what the element requires in an implementing engineer's words.
+  - `label` asks for a mechanism label and function names as the model expects the code to be named, the shape of the entries ranked. It also shows the model 40 of the index's entries taken at even steps, not chosen by the claim.
+  - `@file` reads rewrites an earlier run saved and calls no model.
+  - Each listing prints the element as written and under it `searched as:` and the rewording, or `searched as written: not reworded (…)` when the call for that element failed.
+  - With `@<claim file>` the rewrites are saved beside the claim file as `<claim>.toward-code-<form>[-spec].<index>.txt`, one per line with the elements as `#` comments. The path is printed on stderr.
+  - `--show-prompt` prints what would be sent and calls no model.
+  - The no-match band is not read under a rewording.
+  - A rewording is a model's search query and not a reading of the claim. A model told a codebase's words uses them whether or not the code is there, so a good rank under this option has not been shown to tell code that practises an element from code that does not.
+  - On litigants' chart rows a rewording reached more of the cited code, and another limitation's rewording reached it almost as often; see [`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md).
 - **Good for**: Seeing, before any model reads any code, how near a claim element sits to a codebase's mechanisms in a given embedding, which entries it is near and why; comparing two wordings of an element (the claim's and the engineer's) against the same entries; finding where a particular function's entry fell.
 - **Couples with**: `--against`,
   - `--elements` (with `@<file>`: the elements verbatim, as for `--claim-chart`),
   - `--embed-model` (`nomic` the default, `jina`, `coderank`, `qwen06`, `qwen4`, `gemma` and `gemma-search` for EmbeddingGemma with its code-retrieval or its general search prompt, or a path to a `.gguf`; one, a comma list, or `installed`; the band's notes only under nomic; `--embed-model list`, with no index and no other flag, prints the models CodeExam knows by name, which are installed under `models/`, the prefixes each is run with and where to download it), `--max-results` (per element),
   - `--filter` (per element, and the table's rank column per model),
   - `--summary-top <n>` (with `@<file>` under one model: the nearest `n` per element in the closing table; default 1), `--no-prefix`,
-  - `--function-text` (since 2026-11-15, for testing, on an index only and refused with `--against`: each entry is scored by two texts together, 0.3 on the cosine of its label and member names and 0.7 on the highest cosine among its member functions' own texts, a function's text being its name, ranked vocabulary and comments as `src/core/function-text.js` builds them with no model; an entry with no such function keeps its label cosine; under the header line `rank   score   label  function  entry` a row is the rank, the score, the label's cosine, the function's cosine (`none` when the entry has no function text), the entry, and `via file@function`, the function that scored; the first run under a model embeds one text per member function and saves them as `<index>/embeddings/<model>_function-text-comments.json`, about a minute for CodeExam's 2,127 functions and about 45 for ExoPlayer 3's 45,317 under gemma (the estimate that run printed near its start, 2026-11-15) on the Surface's integrated GPU, with the count and a time estimate on stderr before and during; the no-match band is not read under this score; off by default because on the self-test claims it put the right entry first far more often and on litigants' chart rows it gained nothing, see [`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md)),
-  - `--toward-code restate|label|@file` with `--spec <file>` (since 2026-11-16, for testing, on an index only and refused with `--against`: a model rewords each element toward the names this codebase uses, one call per element, and the entries are ranked by the rewording; it needs `--llm <provider>` or `--model <gguf>`, a cloud model printing its projected cost first, stopping above $2 unless `--force`, and refused under `--air-gapped`; the model is shown the element, the whole claim, 150 words from the index's names (80 for a local model), read from the index's `vocabulary.json`, which `--vocabulary` writes, and the patent's specification when `--spec` names a text file of it, sent with every element and most of the cost; it is shown no source code; `restate` asks for one sentence saying what the element requires in an implementing engineer's words; `label` asks for a mechanism label and function names as the model expects the code to be named, the shape of the entries ranked, and also shows the model 40 of the index's entries taken at even steps, not chosen by the claim; `@file` reads rewrites an earlier run saved and calls no model; each listing prints the element as written and under it `searched as:` and the rewording, or `searched as written: not reworded (…)` when the call for that element failed; with `@<claim file>` the rewrites are saved beside the claim file as `<claim>.toward-code-<form>[-spec].<index>.txt`, one per line with the elements as `#` comments, the path on stderr; `--show-prompt` prints what would be sent and calls no model; the no-match band is not read under a rewording; a rewording is a model's search query and not a reading of the claim, and a model told a codebase's words uses them whether or not the code is there, so a good rank under this option has not been shown to tell code that practises an element from code that does not: on litigants' chart rows a rewording reached more of the cited code and another limitation's rewording reached it almost as often, see [`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md)), `--cpu`, `--verbose`, `--ndx`.
+  - `--function-text` (scores each entry by its functions' own text as well; see *Scoring by function text* above),
+  - `--toward-code restate|label|@file` with `--spec <file>` (a model rewords each element first; see *Rewording toward the code* above), `--cpu`, `--verbose`, `--ndx`.
 - **Naming**: the measure, not the method; `--against` carries the second operand because the parser takes one value per flag; `@<file>` on the query side reads as it does on `--against`, "from this file".
 - **Verified against**: `src/argparse.js` (`embed_distance`, `against`, `elements`, `embed_model`, `no_prefix`, `summary_top`, `function_text`, `toward_code`, `spec`),
   - `src/commands/toward-code.js` (`buildTowardCodePrompt`, `buildTowardCodeUser`, `sampleEntryTexts`, `rewriteElements`, `formatRewriteFile`, `towardCode`),
@@ -378,7 +410,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: "Which files have the most matches?" — a coarse navigation primitive when you need to triage by file before diving into a specific match.
 - **Couples with**: `--max-results`, `--filter`, `--include-path`, `--exclude-path`.
 - **Naming**: noun-action form (`--files-search`); parallel with `--folders-search`.
-- **Verified against**: `src/argparse.js:220`
+- **Verified against**: `src/argparse.js` (`files_search`)
 
 #### `--folders-search <query>`
 
@@ -386,7 +418,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Coarser version of `--files-search` — useful in large projects where folder-level grouping precedes file-level inspection.
 - **Couples with**: `--max-results`, `--filter`, `--include-path`, `--exclude-path`.
 - **Naming**: parallel with `--files-search`.
-- **Verified against**: `src/argparse.js:221`
+- **Verified against**: `src/argparse.js` (`folders_search`)
 
 ### Embedding search and function texts
 
@@ -456,7 +488,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Quick sanity check on what the index contains, especially after `--build-index`.
 - **Couples with**: independent of most other flags; respects `--index-path`.
 - **Naming**: noun-only; common Unix idiom.
-- **Verified against**: `src/argparse.js:223`
+- **Verified against**: `src/argparse.js` (`stats`)
 
 #### `--files [pattern]` (deprecated alias: `--list-files`)
 
@@ -464,7 +496,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Confirming which files made it into the index; debugging extension or path-exclude misconfigurations.
 - **Couples with**: `--max-results`, `--full-path`, `--filter` (overlaps with optional positional pattern), `--sort`.
 - **Naming**: target-type-first (post-CLI-normalization). Old `--list-files` form still works but prints a deprecation warning to stderr.
-- **Verified against**: `src/argparse.js:224`
+- **Verified against**: `src/argparse.js` (`list_files`)
 
 #### `--show-file <pattern>`
 
@@ -474,7 +506,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Reading a file's full source from the index without separate filesystem access — useful for piping to other tools or capturing a snapshot.
 - **Couples with**: `--full-path`, rename overlays (`--no-rename`), `-v` (every line, no folding).
 - **Naming**: `--show-file` (singular) vs. `--files` (plural) — semantic distinction maintained (one file's content vs. many files' names).
-- **Verified against**: `src/argparse.js:225`
+- **Verified against**: `src/argparse.js` (`show_file`)
 
 #### `--functions [pattern]` (deprecated alias: `--list-functions`)
 
@@ -484,7 +516,7 @@ This file is the reference for every CodeExam command-line option. Every option 
   - `--filter` (separate from positional pattern — surprisingly), `--include-path`, `--exclude-path`, `--full-path`, `--sort`,
   - `--exclude-tests` / `--no-tests` (leave out a function that is test code by the one rule for a function: its file's path, its name (`test_x`, `FooTest`, `MockClock`) or, since 2026-11-23, a test attribute above it, such as a Rust `#[test]` in a source file; the closing Tip says how many were left out. The same in the `-alpha` and `-size` forms).
 - **Naming**: target-type-first (post-CLI-normalization). Old `--list-functions` form still works but prints a deprecation warning. Sort is now a modifier flag (`--functions --sort alpha`) rather than a compound name.
-- **Verified against**: `src/argparse.js:226`
+- **Verified against**: `src/argparse.js` (`list_functions`)
 
 #### `--sort <mode>` (new)
 
@@ -492,19 +524,19 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Good for**: Choosing ordering on `--functions` (and any future list command that gains sort support).
 - **Couples with**: `--functions` primarily; future-extensible to `--files` and others.
 - **Naming**: bare imperative verb. Replaces the compound suffixes `-alpha` / `-size`.
-- **Verified against**: `src/argparse.js:244`
+- **Verified against**: `src/argparse.js` (`sort`)
 
 #### `--list-functions-alpha` *(deprecated)*
 
 Deprecated alias. Use `--functions --sort alpha` instead. The old form continues to work but prints a one-time stderr warning. Sets both the legacy `list_functions_alpha` flag and the new `sort` field, so consumers reading either internal field work without change.
 
-- **Verified against**: `src/argparse.js:227`
+- **Verified against**: `src/argparse.js` (`list_functions_alpha`)
 
 #### `--list-functions-size` *(deprecated)*
 
 Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior as `--list-functions-alpha`.
 
-- **Verified against**: `src/argparse.js:228`
+- **Verified against**: `src/argparse.js` (`list_functions_size`)
 
 #### `--extract <spec>`
 
@@ -512,7 +544,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Pulling a specific function's full source for reading, piping, or inclusion in an LLM prompt.
 - **Couples with**: `--deep` (canonical), `--comments-only`, rename overlays. `--follow-calls` is a deprecated alias for `--deep 1`.
 - **Naming**: noun-only `--extract`. Could have been `--get-function` etc. — *(rationale unknown — investigate)*.
-- **Verified against**: `src/argparse.js:229`
+- **Verified against**: `src/argparse.js` (`extract`)
 
 #### `--scan-extensions <path>`
 
@@ -520,7 +552,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Pre-flight check before `--build-index` to see what's there.
 - **Couples with**: independent — takes a filesystem path, not an index.
 - **Naming**: `--scan-X` form — implies a filesystem scan vs. an index lookup.
-- **Verified against**: `src/argparse.js:230`
+- **Verified against**: `src/argparse.js` (`scan_extensions`)
 
 #### `--index-extensions`
 
@@ -528,7 +560,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Post-build verification: which extensions made it in. Complement to `--scan-extensions`.
 - **Couples with**: `--index-path`.
 - **Naming**: noun-noun form (`--index-extensions`) — first word is the data source, second is the data type. Inconsistent with `--scan-extensions` (verb-noun).
-- **Verified against**: `src/argparse.js:231`
+- **Verified against**: `src/argparse.js` (`index_extensions`)
 
 #### `--indexes [path]` (deprecated alias: `--list-indexes`)
 
@@ -536,7 +568,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Discovering what indexes you've built when you've lost track of them.
 - **Couples with**: independent; reads directory entries, not an index.
 - **Naming**: target-type-first (post-CLI-normalization).
-- **Verified against**: `src/argparse.js:232`
+- **Verified against**: `src/argparse.js` (`list_indexes`)
 
 #### `--clean-zip-cache`
 
@@ -544,7 +576,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: The close-of-case destruction step a protective order requires: the cache is an on-disk copy of the index that nothing removes by itself (see [`SOURCE_CODE_PROTECTIVE_ORDERS.md`](SOURCE_CODE_PROTECTIVE_ORDERS.md), the artifacts inventory). Also reclaims the entries the test suite's zip tests leave behind.
 - **Couples with**: independent; the cache is per machine, not per index.
 - **Naming**: verb-noun, like `--build-index`; "zip cache" names the one cache CodeExam keeps outside an index directory.
-- **Verified against**: `src/argparse.js:502`
+- **Verified against**: `src/argparse.js` (`clean_zip_cache`)
 
 ---
 
@@ -560,7 +592,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
   - `--exclude-tests` / `--no-tests` (since 2026-11-23: call sites in test, benchmark, mock and example files are left out at every level, the cap applies to the sites kept, and the closing Tip says how many were left out; when every caller is in test code the answer is "No callers found for 'X' outside test code" and the count). Not read: `--filter`, `--include-path`,
   - `--exclude-path` (this line named the last three until 2026-11-23; `doCallers` has no path or name filter; those three act in `--most-called` and `--call-inventory`).
 - **Naming**: noun-only.
-- **Verified against**: `src/argparse.js:249`
+- **Verified against**: `src/argparse.js` (`callers`)
 
 #### `--callees <spec>`
 
@@ -570,7 +602,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
   - `--exclude-tests` / `--no-tests` (since 2026-11-23: a callee all of whose definitions are in test, benchmark, mock and example files is left out, and the closing Tip says how many; a callee with no definition in the index stays). Not read: `--depth`, `--max-results`, `--filter`, `--include-path`,
   - `--exclude-path` (this line said "same as `--callers`" until 2026-11-23, which named three options `doCallers` does not read either).
 - **Naming**: parallel.
-- **Verified against**: `src/argparse.js:250`
+- **Verified against**: `src/argparse.js` (`callees`)
 
 #### `--most-called <n>`
 
@@ -578,7 +610,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Finding the most-invoked APIs / utility functions — often the entry points to subsystems.
 - **Couples with**: `--defined-only`, `--min-name-length`, `--include-macros`, `--filter` (a substring or `/regex/` on the function name), `--include-path`, `--exclude-path` (on the definitions' files: a function with no definition left is dropped), `--max-results` and `--all-results` (the count, when `<n>` is not given), `--exclude-tests` / `--no-tests` (the same, on the definitions' files).
 - **Naming**: superlative-form noun.
-- **Verified against**: `src/argparse.js:251`
+- **Verified against**: `src/argparse.js` (`most_called`)
 
 #### `--depth <n>`
 
@@ -586,7 +618,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Following call chains deeper than one hop.
 - **Couples with**: `--callers` (default 1), `--call-tree` (default 3), `--file-tree` (default 3), `--deep` (related but separate flag for `--extract`).
 - **Naming**: bare `--depth`. The per-consumer defaults are deliberate — different commands have different "natural" depths — but the user has to read each consumer's documentation to know which default applies. Post-CLI-normalization: explicit per-consumer defaults documented in `--help`.
-- **Verified against**: `src/argparse.js:252`
+- **Verified against**: `src/argparse.js` (`depth`)
 
 #### `--min-name-length <n>`
 
@@ -594,7 +626,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Suppressing noise from single-character or built-in-shadow names that pile up in minified code.
 - **Couples with**: `--most-called` primarily.
 - **Naming**: descriptive long form.
-- **Verified against**: `src/argparse.js:253`
+- **Verified against**: `src/argparse.js` (`min_name_length`)
 
 #### `--include-macros`
 
@@ -602,7 +634,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: When macros / constants are part of what you want to see ranked.
 - **Couples with**: `--most-called`.
 - **Naming**: `--include-X` for opt-in.
-- **Verified against**: `src/argparse.js:254`
+- **Verified against**: `src/argparse.js` (`include_macros`)
 
 #### `--defined-only`
 
@@ -610,7 +642,7 @@ Deprecated alias. Use `--functions --sort size` instead. Same fan-out behavior a
 - **Good for**: Focusing on the codebase's own functions; excluding `printf`, `console.log`, etc.
 - **Couples with**: `--most-called`.
 - **Naming**: hyphenated boolean-suffix form.
-- **Verified against**: `src/argparse.js:255`
+- **Verified against**: `src/argparse.js` (`defined_only`)
 
 ### Test code: when it is listed and when it is left out
 
@@ -670,7 +702,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: "What does this code depend on?" — surfaces external calls (library APIs, builtins) as a flat list.
 - **Couples with**: `--filter` (a case-insensitive regex on the external targets' names and provenance), `--verbose`, `--full-path`, `--max-results` and `--all-results`, and, in the no-argument form only, `--include-path` and `--exclude-path` (the first pattern given of each; the single-function form ignores them). `--exclude-tests` is not read by it. (This line named `--filter` and `--verbose` only until 2026-11-23.)
 - **Naming**: noun phrase.
-- **Verified against**: `src/argparse.js:259`, `src/commands/callers.js` (`doCallInventory`)
+- **Verified against**: `src/argparse.js` (`call_inventory`), `src/commands/callers.js` (`doCallInventory`)
 
 ---
 
@@ -682,7 +714,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Visualizing the full call neighborhood of a function in one view.
 - **Couples with**: `--depth` (default: 3 for trees), `--mermaid`, `--verbose`. `--exclude-tests` and `--no-tests` are not read by `--call-tree`, on purpose: a tree with branches left out would look complete when it is not, so every branch is shown, test code included, and the note on stderr says so. (This line said `--exclude-tests` was read until 2026-11-19.) `--include-path`, `--exclude-path` and `--filter` are not read either.
 - **Naming**: noun phrase.
-- **Verified against**: `src/argparse.js:257`
+- **Verified against**: `src/argparse.js` (`call_tree`)
 
 #### `--class-tree [filter]`
 
@@ -690,7 +722,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Understanding inheritance chains across languages — particularly useful in indexed Java / Python / C++ codebases.
 - **Couples with**: `--mermaid`, `--max-results`, `--filter`.
 - **Naming**: noun phrase, parallel with `--call-tree`.
-- **Verified against**: `src/argparse.js:258`
+- **Verified against**: `src/argparse.js` (`class_tree`)
 
 #### `--file-map [filter]`
 
@@ -698,7 +730,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Module-level orientation in a codebase — which files import from which.
 - **Couples with**: `--mermaid`, `--max-results`, `--filter`.
 - **Naming**: noun-noun.
-- **Verified against**: `src/argparse.js:260`
+- **Verified against**: `src/argparse.js` (`file_map`)
 
 #### `--file-tree <file>`
 
@@ -706,7 +738,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Single-file dependency walk; complement to `--file-map`.
 - **Couples with**: `--depth`, `--mermaid`.
 - **Naming**: parallel with `--file-map`.
-- **Verified against**: `src/argparse.js:261`
+- **Verified against**: `src/argparse.js` (`file_tree`)
 
 #### `--mermaid`
 
@@ -714,7 +746,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Generating renderable graphs for README files or visual review. Pairs with any tree/map command.
 - **Couples with**: `--call-tree`, `--class-tree`, `--file-map`, `--file-tree`. **Notable**: doesn't do anything if no graph command is in play — silent no-op.
 - **Naming**: tool-name (lowercase).
-- **Verified against**: `src/argparse.js:262`
+- **Verified against**: `src/argparse.js` (`mermaid`)
 
 ---
 
@@ -726,7 +758,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Finding load-bearing functions — where complexity and connectivity intersect.
 - **Couples with**: `--exclude-tests`, `--filter`, `--include-path`, `--exclude-path`, `--max-results`.
 - **Naming**: bare noun.
-- **Verified against**: `src/argparse.js:265`
+- **Verified against**: `src/argparse.js` (`hotspots`)
 
 #### `--hot-folders <n>`
 
@@ -734,7 +766,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Hotspot rollup at the folder level — useful when looking for the heavy subsystems.
 - **Couples with**: same as `--hotspots`.
 - **Naming**: prefixed with `hot-` to mirror `--hotspots`.
-- **Verified against**: `src/argparse.js:266`
+- **Verified against**: `src/argparse.js` (`hot_folders`)
 
 #### `--entry-points <n>`
 
@@ -742,7 +774,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Identifying the "main" entry surfaces of a codebase (CLI handlers, exported APIs, dispatched callbacks).
 - **Couples with**: `--max-calls`, `--exclude-tests`.
 - **Naming**: noun-noun.
-- **Verified against**: `src/argparse.js:267`
+- **Verified against**: `src/argparse.js` (`entry_points`)
 
 #### `--max-calls <n>`
 
@@ -750,7 +782,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Loosening the entry-points definition; "≤2 callers" sometimes captures real entry points that have one helper.
 - **Couples with**: `--entry-points`.
 - **Naming**: `max-X` form, parallel with `--max-results`.
-- **Verified against**: `src/argparse.js:268`
+- **Verified against**: `src/argparse.js` (`max_calls`)
 
 #### `--gaps [n]`
 
@@ -758,7 +790,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Dead-code triage at scale; complement to the manual sweep done in issue #50.
 - **Couples with**: `--max-results`, `--exclude-tests`.
 - **Naming**: terse noun. *(rationale unknown — investigate)* — "gaps" is metaphorical for "gaps in the call graph"; less self-documenting than `--dead-code`.
-- **Verified against**: `src/argparse.js:269`
+- **Verified against**: `src/argparse.js` (`gaps`)
 
 #### `--domain-fns <n>`
 
@@ -766,7 +798,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Surfacing functions whose names are distinctive in the codebase's vocabulary — often the domain logic core.
 - **Couples with**: `--max-results`, `--filter`.
 - **Naming**: abbreviation `fns` instead of `functions` — *(rationale unknown — investigate)* but probably aesthetic / typing-efficiency.
-- **Verified against**: `src/argparse.js:270`
+- **Verified against**: `src/argparse.js` (`domain_fns`)
 
 #### `--classes [pattern]` (deprecated alias: `--list-classes`)
 
@@ -781,7 +813,7 @@ The first principle is not yet fully kept: exact commands still cap their result
   - Twenty listings get that line (`NO_VALUE_LISTINGS_WITH_FILTER` in `src/argparse.js`).
   - `--data-structs`, `--client-server` and `--command-catalog` do not, because they print the same with `--filter` as without.
 - **Naming**: target-type-first. Post-CLI-normalization, this completes the symmetric noun-only set with `--functions`, `--files`, `--indexes`.
-- **Verified against**: `src/argparse.js:271`
+- **Verified against**: `src/argparse.js` (`list_classes`)
 
 #### `--mechanisms [filter]`
 
@@ -790,9 +822,9 @@ The first principle is not yet fully kept: exact commands still cap their result
     - a sentence that opens with This, These or The functions (its subject being the label it was written for) sits beneath the label line instead, so the name reads before the pronoun;
     - otherwise the label, counts and tags, then its harvested purpose; then `also` and the folded labels;
     - then its member names (`-v` lists every member as `file@name  (L12–48)`, the range being the function's lines in the index, and lifts the 240-character cut on the text).
-  - With a filter, a row whose match is not on it says what matched, on a line after its text: `holds <member>` for a member beyond the twelve names printed (the word `--embed-distance --filter` uses), `in <file>` for a file (files are counted on every row, never listed), `purpose "…"` for the harvested purpose a model's sentence replaced; a match on the id, the label, the sentence, a tag, a folded label or a printed name adds nothing, and under `-v`, which prints every member as `file@name`, only a replaced purpose can need the line.
-  - While no record in the file is described, the last line says how to get descriptions: `No model descriptions yet: ce --index-path <X> --mechanisms <filter> --describe --llm claude writes one sentence per listed mechanism (about $0.003 each on Claude; above the $2 claims guard add --force)`, the filter carried along because describing the listed records is the cheap way; a `--describe` in the same command reports its own outcome there instead, written or refused. The `list_mechanisms` MCP tool prints the same lines.
-  - When the index has no `mechanisms.json` it prints one line — `not built: run ce --index-path <X> --build-mechanisms (about N minutes on an index this size)` — and nothing else.
+- **Filtered rows**: With a filter, a row whose match is not on it says what matched, on a line after its text: `holds <member>` for a member beyond the twelve names printed (the word `--embed-distance --filter` uses), `in <file>` for a file (files are counted on every row, never listed), `purpose "…"` for the harvested purpose a model's sentence replaced; a match on the id, the label, the sentence, a tag, a folded label or a printed name adds nothing, and under `-v`, which prints every member as `file@name`, only a replaced purpose can need the line.
+- **Before any descriptions**: While no record in the file is described, the last line says how to get descriptions: `No model descriptions yet: ce --index-path <X> --mechanisms <filter> --describe --llm claude writes one sentence per listed mechanism (about $0.003 each on Claude; above the $2 claims guard add --force)`, the filter carried along because describing the listed records is the cheap way; a `--describe` in the same command reports its own outcome there instead, written or refused. The `list_mechanisms` MCP tool prints the same lines.
+- **With no mechanisms file**: When the index has no `mechanisms.json` it prints one line — `not built: run ce --index-path <X> --build-mechanisms (about N minutes on an index this size)` — and nothing else.
 - **Good for**: Reading what a codebase is made of at a grain between a function and a file, with every function somewhere in the list; finding the record for a class, a command or a module by name, by a word of its purpose, or by a member's name.
 - **Couples with**: `--filter` (the same substring / `/regex/` contract as every listing, over id, label, purpose, description, tags, files, member names and a row's folded labels; the optional value is the same filter),
   - `--max-results` (default 100; `0` lists all), `--all-results`, `-v`, `--describe` (the outcome follows the listing), `--toc` (the same rows, one line each), `--sort-by` (the order; below),
@@ -816,10 +848,10 @@ The first principle is not yet fully kept: exact commands still cap their result
   - Rows the saved order does not hold come last, with a count: `--carve` leaves out test code by the rule `--semantic-search` uses and these listings by the `test` tag, so on ExoPlayer 3 901 rows that the first rule calls tests are listed last.
   - An order saved for an earlier build of the mechanisms is used and said to be old.
   - The note under the header names the model and says the order is a suggestion, not a finding.
-  - Measured 2026-11-23 as the mean likeness (cosine of the mechanism vectors) of neighbouring rows: CodeExam 0.62 by size, 0.68 by path, 0.78 by similarity (shuffled 0.59); ExoPlayer 3 0.57, 0.74, 0.83 (shuffled 0.44).
-  - The measure is the one the tree is built to do well on, so it shows the order is what it claims and not that a reader finds things faster.
   - The MCP tool takes the same value, and so does the GUI's Mechanisms list (the **by similarity** link, since 2026-11-25).
   - The first row has no meaning of its own: it is whichever end the tree's last join left first, and the order reversed would be as good.
+- **Measured**: Measured 2026-11-23 as the mean likeness (cosine of the mechanism vectors) of neighbouring rows: CodeExam 0.62 by size, 0.68 by path, 0.78 by similarity (shuffled 0.59); ExoPlayer 3 0.57, 0.74, 0.83 (shuffled 0.44).
+  - The measure is the one the tree is built to do well on, so it shows the order is what it claims and not that a reader finds things faster.
 - **Not yet**: a grouping in these listings. Sections and sub-sections, by similarity or by calls, are the separate command `--carve` (since 2026-11-23).
 - **Naming**: the order is a property of the listing, not of the mechanisms file, the record ids or any ranking; `--group-by` is a different option, of `--candidates`.
 - **Verified against**: `src/argparse.js` (`sort_by`), `src/commands/mechanisms.js` (`listedEntries`), `src/core/mechanisms-index.js` (`orderEntries`, `LISTING_ORDERS`, `listingNote`)
@@ -832,16 +864,16 @@ The first principle is not yet fully kept: exact commands still cap their result
   - After the files it says how many of them are under four lines (or classes with no methods) and are held by their file's row with no row of their own, and how many class declarations are counted through their methods; for a file built earlier it says that functions under 4 lines are left out and not counted.
   - Details: [`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md), *Limits*.
 - **Does**: The table of contents of the same mechanisms (#296; the label grammar is on [`CODEEXAM_MECHANISMS.md`](CODEEXAM_MECHANISMS.md)): one numbered line per row of `--mechanisms`, a blank line between rows, in the same order (`--sort-by`), so the two agree line for line; rows that are wholly test code are left out of both unless `--include-tests` is given.
-  - Every row leads with two things: its number in this listing and then the mechanism's record id (`12. m5  …`; the id since 2026-11-21).
-  - The number is a place in the list and changes with `--sort-by`, a filter and `--include-tests`; the id is the row's name in `--mechanisms` and every other listing, and a line under the header says so.
-  - A described row reads `12. m5  <the model's sentence>  ([class] Ledger; 16 fns, 1 file)` when the sentence names its subject, and `12. m5  [class] Ledger  (16 fns, 1 file) — These methods post entries…` when it opens with This, These or The functions, the label and counts first and the sentence after the dash, unquoted (`sentenceNamesSubject` in `src/core/mechanisms-index.js`, the one rule every listing and the GUI apply);
-    - an undescribed one reads `12. m5  [class] Ledger  (16 fns, 1 file) — "<its purpose, cut at 90 characters>"`, the quote being a doc fragment or a `calls:` line, not a title;
-    - tags follow in brackets and a folded row ends `also [file] ledger.py`.
-  - With a filter, a row the filter matched on something the line does not print ends with what matched, `holds <member>`, `in <file>` or `purpose "…"`, as `--mechanisms` says it.
-  - The number is an ordinal, not a rank: the record format reserves `priority` for a ranker that does not exist yet.
   - The header is the `--mechanisms` header; the footer counts the rows without a model sentence and gives the `--describe` command with the filter in it, so a contents of labels says what would make it a contents of sentences.
-  - `-v` follows each line with the row's block as `--mechanisms -v` prints it, starting at the label line (the sentence the TOC line has just printed is not repeated), members as `file@name  (L12–48)`: the terminal's way down to the cites.
-  - Measured 2026-11-05 on CodeExam's described index: 383 lines, every one a sentence; on Bram, `--toc worklist` lists 138 rows (146 records, 8 folded) against the 519 records the same filter matched the day before.
+- **The number and the id**: Every row leads with two things: its number in this listing and then the mechanism's record id (`12. m5  …`; the id since 2026-11-21).
+  - The number is a place in the list and changes with `--sort-by`, a filter and `--include-tests`; the id is the row's name in `--mechanisms` and every other listing, and a line under the header says so.
+  - The number is an ordinal, not a rank: the record format reserves `priority` for a ranker that does not exist yet.
+- **What a row reads**: A described row reads `12. m5  <the model's sentence>  ([class] Ledger; 16 fns, 1 file)` when the sentence names its subject, and `12. m5  [class] Ledger  (16 fns, 1 file) — These methods post entries…` when it opens with This, These or The functions, the label and counts first and the sentence after the dash, unquoted (`sentenceNamesSubject` in `src/core/mechanisms-index.js`, the one rule every listing and the GUI apply);
+  - an undescribed one reads `12. m5  [class] Ledger  (16 fns, 1 file) — "<its purpose, cut at 90 characters>"`, the quote being a doc fragment or a `calls:` line, not a title;
+  - tags follow in brackets and a folded row ends `also [file] ledger.py`.
+- **Filtered rows**: With a filter, a row the filter matched on something the line does not print ends with what matched, `holds <member>`, `in <file>` or `purpose "…"`, as `--mechanisms` says it.
+- **The fuller view**: `-v` follows each line with the row's block as `--mechanisms -v` prints it, starting at the label line (the sentence the TOC line has just printed is not repeated), members as `file@name  (L12–48)`: the terminal's way down to the cites.
+- **Measured**: Measured 2026-11-05 on CodeExam's described index: 383 lines, every one a sentence; on Bram, `--toc worklist` lists 138 rows (146 records, 8 folded) against the 519 records the same filter matched the day before.
 - **Good for**: Handing someone the catalog of what a codebase is made of, one line per mechanism, in the form the pseudo-claims chart's contents table turned out to be the most legible part of; scanning a filter's rows before paying to describe them.
 - **Couples with**: `--filter` and the optional value (the same filter as `--mechanisms`), `--max-results` / `--all-results` (the shared cap contract; a long contents wants `--all-results`), `-v`, `--sort-by`, `--include-tests`, `--describe` (`--toc <filter> --describe` describes the records the filter matches, test rows included though the contents leaves them out, as `--mechanisms <filter> --describe` does; the outcome follows the contents).
 - **Held aside**: the pseudo-claim preambles as a `-v` line (pseudo-claims are not saved per index); the rank column; nesting a class row under the file row that contains it.
@@ -852,20 +884,20 @@ The first principle is not yet fully kept: exact commands still cap their result
 
 - **Does**: Experimental (since 2026-11-23).
   - Carves an indexed codebase along its joints: it divides the codebase's mechanisms (the rows `--toc` and `--mechanisms` list) into numbered sections and sub-sections and prints them as a list to run an eye down, so that a long list can be read by its headings.
-  - The value is the technique, which is to say where the cuts are made.
-  - `clusters` puts together mechanisms whose text is alike: one vector per mechanism, made from the text embeddings `--build-embeddings` saved for its functions (a function weighted by its lines and by how few mechanisms hold it), [Ward's method](https://en.wikipedia.org/wiki/Ward%27s_method) over those vectors, the tree cut high for sections and lower for sub-sections.
-  - `calls` puts together mechanisms that call each other: a graph of mechanisms joined by the calls between their functions, matched by name, and [Louvain community detection](https://en.wikipedia.org/wiki/Louvain_method) on it, then again on the calls inside each section of 8 or more for sub-sections; it reads no embeddings. Neither runs a model or makes a network call.
   - The output is a header (the technique, the settings and the options that change them, what was left out and why, how many sections came out and the largest), then each section as `3. analyze, multisect, claim, split   (31 mechanisms)`, each sub-section as `   3.3 multisect, commands   (6)`, and under it one row per mechanism: its id, its label and its section number in brackets (`m75    [cmd] --multisect-search [3.3]`), commands first.
   - The number at the end of a row is there so that a search of the output for a name shows which section the row is in.
   - Headings are words that many of a group's labels share and few labels elsewhere have; no model writes them.
   - Mechanisms in a section of their own are listed at the end, tagged `[alone]`; under `clusters`, mechanisms with no embedded text are listed last, tagged `[unplaced]`.
-  - Rows that are wholly test code are left out by the one rule for test code, and the output ends with a Tip saying how many; `--include-tests` keeps them.
-  - `--description` adds under each row the sentence a language model wrote for it (`--describe`), where the index has one; `--purpose` adds, on a line starting `purpose:`, the text harvested from comments, strings and call names with no model, cut at 240 characters; the header counts each and says which is which. `--brief` prints the headings only.
-  - With `clusters`, `--sections N` and `--sub N` set how many of each (defaults 0.65 × the square root of the number of mechanisms, at least 6, and the number ÷ 8: 12 and 45 on CodeExam's 363), and `--embed-model` chooses the model as it does for a search.
-  - With `calls`, `--resolution X` sets how fine the sections are (default 2; higher gives more and smaller) and `--seed N` gives another run: community detection visits mechanisms in a random order, and one seed always gives one listing (default 5).
+- **The two techniques**: The value is the technique, which is to say where the cuts are made.
+  - `clusters` puts together mechanisms whose text is alike: one vector per mechanism, made from the text embeddings `--build-embeddings` saved for its functions (a function weighted by its lines and by how few mechanisms hold it), [Ward's method](https://en.wikipedia.org/wiki/Ward%27s_method) over those vectors, the tree cut high for sections and lower for sub-sections.
+  - `calls` puts together mechanisms that call each other: a graph of mechanisms joined by the calls between their functions, matched by name, and [Louvain community detection](https://en.wikipedia.org/wiki/Louvain_method) on it, then again on the calls inside each section of 8 or more for sub-sections; it reads no embeddings. Neither runs a model or makes a network call.
   - Bare `--carve` explains the two techniques and picks neither.
-  - An option that does nothing under the technique chosen (`--seed` with `clusters`; `--filter`, `--sort-by`, `--max-results` with either) is named in the header and not dropped silently.
-  - `clusters` on an index with no embeddings prints the `--build-embeddings` command, says `calls` needs none, and prints nothing else; it saves its tree in the index as `embeddings/<model>_carve-tree.json` (on ExoPlayer 3's 7,495 mechanisms the first run took 260 seconds and a later one, reading the tree back, 44; measured 2026-11-23), together with the mechanisms' ids in the tree's leaf order, which `--toc` and `--mechanisms` read for `--sort-by similarity`, and refuses above 16,000 mechanisms, where the table of every pair it keeps passes a gigabyte.
+- **Test code**: Rows that are wholly test code are left out by the one rule for test code, and the output ends with a Tip saying how many; `--include-tests` keeps them.
+- **Sentences under each row**: `--description` adds under each row the sentence a language model wrote for it (`--describe`), where the index has one; `--purpose` adds, on a line starting `purpose:`, the text harvested from comments, strings and call names with no model, cut at 240 characters; the header counts each and says which is which. `--brief` prints the headings only.
+- **How many sections**: With `clusters`, `--sections N` and `--sub N` set how many of each (defaults 0.65 × the square root of the number of mechanisms, at least 6, and the number ÷ 8: 12 and 45 on CodeExam's 363), and `--embed-model` chooses the model as it does for a search.
+  - With `calls`, `--resolution X` sets how fine the sections are (default 2; higher gives more and smaller) and `--seed N` gives another run: community detection visits mechanisms in a random order, and one seed always gives one listing (default 5).
+- **Options that do nothing here**: An option that does nothing under the technique chosen (`--seed` with `clusters`; `--filter`, `--sort-by`, `--max-results` with either) is named in the header and not dropped silently.
+- **Clusters and saved files**: `clusters` on an index with no embeddings prints the `--build-embeddings` command, says `calls` needs none, and prints nothing else; it saves its tree in the index as `embeddings/<model>_carve-tree.json` (on ExoPlayer 3's 7,495 mechanisms the first run took 260 seconds and a later one, reading the tree back, 44; measured 2026-11-23), together with the mechanisms' ids in the tree's leaf order, which `--toc` and `--mechanisms` read for `--sort-by similarity`, and refuses above 16,000 mechanisms, where the table of every pair it keeps passes a gigabyte.
 - **Good for**: Getting the lay of a codebase from its headings; finding the neighbours of a mechanism you already know (search the output for its name, read its sub-section); comparing two ways of carving the same code.
 - **Not a finding**: the groups are a suggestion.
   - They move when the index changes and, for `calls`, when the seed changes; clusters rebuilt from 80% of the mechanisms agreed with the full run only 0.50 to 0.67 (scratch runs, 2026-11-19).
@@ -883,41 +915,41 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Class-level rollup of `--hotspots`; finds the most complex classes.
 - **Couples with**: same as `--hotspots`.
 - **Naming**: prefix `class-` modifier on `--hotspots`.
-- **Verified against**: `src/argparse.js:272`
+- **Verified against**: `src/argparse.js` (`class_hotspots`)
 
 #### `--vocabulary <n>` (short alias: `--vocab`; deprecated alias: `--discover-vocabulary`)
 
 - **Does**: Top N domain-specific tokens by TF-IDF score.
-  - Copyright and licence header lines (in the comment at the head of a file, each paragraph, split at blank comment lines, that has a notice line, from that line to its end, including the standard Apache, MIT and BSD licence wording; and a bare URL line in the first 60 lines) are not counted, since 2026-11-23 (#351 part a): a holder's name or a project handle that is only on those lines is not vocabulary, and a word that is also in the code keeps its count without them.
+- **Licence header lines**: Copyright and licence header lines (in the comment at the head of a file, each paragraph, split at blank comment lines, that has a notice line, from that line to its end, including the standard Apache, MIT and BSD licence wording; and a bare URL line in the first 60 lines) are not counted, since 2026-11-23 (#351 part a): a holder's name or a project handle that is only on those lines is not vocabulary, and a word that is also in the code keeps its count without them.
   - The same vocabulary feeds `--overview` (its concepts and its file ranking), the MCP `overview` and `vocabulary` tools and the seeds of `--build-mechanisms`, so none of them counts those lines either.
   - An index's `vocabulary.json` written before that date is rebuilt the first time a command reads it.
 - **Good for**: Surfacing the unique vocabulary of a codebase — input to claim-search term selection and to multisect query crafting.
 - **Couples with**: `--vocab-tight`, `--in` (path filter), `--no-vocabulary` (disables it as input to other commands), `--concepts` (the concepts these tokens are made of).
 - **Naming**: noun-only canonical (post-CLI-normalization). `--vocab` is kept as a documented short alias (no deprecation warning); `--discover-vocabulary` is deprecated and warns on use.
-- **Verified against**: `src/argparse.js:273`
+- **Verified against**: `src/argparse.js` (`discover_vocabulary`)
 
 #### `--concepts [filter]`
 
 - **Does**: Lists the concepts the Overview prints, on their own (since 2026-11-23; #364).
   - A concept is a word that the names in the code are made of (`multisect` in `parseMultisectTerms`), found by counting the names, with no model and no embeddings: the function is `extractConcepts` in `src/core/vocabulary.js`, called with the Overview's arguments and no cap, so the first twelve rows are the Overview's twelve, in its order and with its examples, and the command and the Overview cannot disagree.
-  - The list goes on past the twelve: 30 by default, `--max-results N` for another number, `--all-results` or `--max-results 0` for all the function returns (243 on CodeExam, 159 on ExoPlayer 3, measured 2026-11-24 with the concepts drawn from the top 500 names of the vocabulary; 114 and 83 on 2026-11-23, when they were drawn from the top 200); the cap notice names both ways to raise it.
   - The header says what the list is: the same concepts the Overview prints, found by counting names with no model, a suggestion of what to look for and not a finding.
   - Each row is the concept, its example in parentheses, then two things.
-  - *Files*: the concept's top files, up to three, but only where the concept is itself one of the top vocabulary terms that the Overview's file ranking ("Potentially important files (by vocabulary density)") uses; there the files are that ranking's data read the other way, term to files, each file weighted by the term's score times how much of the term sits in the file (`computeTermFiles` beside `computeVocabDensity` in `src/commands/metrics.js`).
+- **How long the list is**: The list goes on past the twelve: 30 by default, `--max-results N` for another number, `--all-results` or `--max-results 0` for all the function returns (243 on CodeExam, 159 on ExoPlayer 3, measured 2026-11-24 with the concepts drawn from the top 500 names of the vocabulary; 114 and 83 on 2026-11-23, when they were drawn from the top 200); the cap notice names both ways to raise it.
+- **The files in a row**: *Files*: the concept's top files, up to three, but only where the concept is itself one of the top vocabulary terms that the Overview's file ranking ("Potentially important files (by vocabulary density)") uses; there the files are that ranking's data read the other way, term to files, each file weighted by the term's score times how much of the term sits in the file (`computeTermFiles` beside `computeVocabDensity` in `src/commands/metrics.js`).
   - Where the concept is not one of those terms (`claim`, on CodeExam, is a part of many names and never a term of its own) the row has no files part and invents none; one line under the header says how many of the rows shown have files and why the others do not (on CodeExam's first 30, 11 do), and the full view of such a concept says in one sentence that no files are listed and points to `--search <word>`.
-  - *Mechanisms*: when the index has a mechanisms file, the number of mechanisms named for the word: those whose label (or the label of a record folded into the row) or one of whose member function names carries it, case-insensitively, as a substring.
+- **The mechanism count**: *Mechanisms*: when the index has a mechanisms file, the number of mechanisms named for the word: those whose label (or the label of a record folded into the row) or one of whose member function names carries it, case-insensitively, as a substring.
   - The file's records are folded by member set, and rows that are wholly test code are left out unless `--include-tests` is given.
   - The count is the number in brackets at the end of the row (`1. multisect (parseMultisectTerms): files: public/app.js, …  (14)`), and the header's second line says once what it is.
   - `--toc <word>` and `--mechanisms <word>` list those and also any mechanism whose file path, purpose or description carries the word, so they may list more, and the two numbers are not claimed to match (on CodeExam, `--toc multisect` lists 17 and 14 are named for it; `claim` 109 and 85; `patent` 29 and 4; measured 2026-11-23).
-  - A concept that no mechanism is named for ends `(0)`, and a line under the header counts such rows and says what they are: words that are in the code's text (comments, strings, file headers, names that are not functions) and in no mechanism's label or function names, which may be boilerplate and not something the code is about.
+  - With no mechanisms file the rows leave the count out and one line gives the `--build-mechanisms` command.
+- **Concepts with no mechanism**: A concept that no mechanism is named for ends `(0)`, and a line under the header counts such rows and says what they are: words that are in the code's text (comments, strings, file headers, names that are not functions) and in no mechanism's label or function names, which may be boilerplate and not something the code is about.
   - On CodeExam's own index 5 of the first 30 are of this kind: `exam` (from the name `CodeExam`), and `distinctive`, `mechanical`, `deliberately` and `beside` (words of comments); measured 2026-11-23.
   - Before the words of copyright and licence header lines were left out of the vocabulary (since 2026-11-23; #351 part a) there were 8, among them `aschulman42`, `schulman` and `andrew`, which came from the two lines at the head of 147 of its 265 files.
   - The ranking does not yet tell other such words from ones the code is about (#351 parts b to d), and this command does not hide them, since it prints what the Overview prints; it says which they are.
   - For one such concept, `--concepts <word>` offers `--search` and does not offer `--mechanisms`, `--carve` or the pseudo-claims candidates, which go by names and would show nothing.
-  - The first version of this command counted what `--toc` lists, which put every mechanism under a directory named for the word into the count (`media`, on ExoPlayer 3, counted all 7,495) and told the reader nothing.
-  - With no mechanisms file the rows leave the count out and one line gives the `--build-mechanisms` command.
-  - Under the list, the commands that take a concept as a filter: `--concepts <word>`, `--mechanisms <word>`, `--toc <word>`, `--carve calls` or `--carve clusters` (which has no filter: search its output for the word to see which section holds the mechanisms), `--pseudo-claims --candidates <file> --filter <word>` and `--search <word>`.
-  - A filter (a substring, or `/regex/`; the optional value, else `--filter`) keeps the concepts whose word matches; the word is matched, not the example.
+- **The first version**: The first version of this command counted what `--toc` lists, which put every mechanism under a directory named for the word into the count (`media`, on ExoPlayer 3, counted all 7,495) and told the reader nothing.
+- **What to run next**: Under the list, the commands that take a concept as a filter: `--concepts <word>`, `--mechanisms <word>`, `--toc <word>`, `--carve calls` or `--carve clusters` (which has no filter: search its output for the word to see which section holds the mechanisms), `--pseudo-claims --candidates <file> --filter <word>` and `--search <word>`.
+- **Filtering the list**: A filter (a substring, or `/regex/`; the optional value, else `--filter`) keeps the concepts whose word matches; the word is matched, not the example.
   - A filter that equals one concept, or matches only one, shows that concept in full: its example, up to ten files, and exactly the mechanisms counted, by id and label, in the order `--toc` lists rows (`m70   multisect (parseMultisectTerms)  (13 fns, 6 files)`; its `Mechanisms: N named for it` line says what they are), capped by `--max-results`. A filter that matches several lists those rows.
   - A word that is not one of the index's concepts gets one sentence saying so and naming `--vocabulary` and `--search`; the exit code is 0.
 - **Where a concept's mechanisms sit** (since 2026-11-24; #364 part B9): with `--carve calls` or `--carve clusters` added, and not otherwise, a row carries a bracket before its count: the section or sub-section of `--carve calls` that holds the concept's mechanisms best, and the share of them there (`[3.3: 43%]`);
@@ -926,10 +958,10 @@ The first principle is not yet fully kept: exact commands still cap their result
   - The numbers are that listing's own (its default settings), so a search of `--carve calls` for the mechanism's id shows the same bracket.
   - `--concepts <word> --carve calls` ends each of its mechanism rows with that mechanism's bracket and says, under them, how many the home holds, what share of the home they are, what the whole section holds when the home is a sub-section, and where the others are.
   - `--concepts --carve clusters` places them in the sections of `--carve clusters` (it needs `--build-embeddings`, and on more than 1,500 mechanisms a tree that `--carve clusters` has saved; without either the concepts are listed and one line says what to run). Bare `--carve` with `--concepts` means `calls`.
-  - **Why it has to be asked for**: placing needs the carve, and the carve reads every function.
+- **Why it has to be asked for**: placing needs the carve, and the carve reads every function.
   - Measured 2026-11-24 on one laptop, `--concepts --carve calls` against `--concepts` alone: about 2 s against 0.7 s on CodeExam's own index (363 mechanisms), 4 s against 1.3 s on `.sr_gh` (890), 10 s against 3.4 s on ffmpeg (5,590) and 14 s against 4.5 s on ExoPlayer 3 (7,495).
   - Plain `--concepts` is as it was, and its closing lines name the option.
-  - The test of "better than a random pick" is: of 200 random picks of as many mechanisms, at most 5% have a best section as good (seeded, so the same index gives the same answer).
+- **When a section counts**: The test of "better than a random pick" is: of 200 random picks of as many mechanisms, at most 5% have a best section as good (seeded, so the same index gives the same answer).
   - Measured the same day on seven indexes: of the concepts with two or more mechanisms, 39% to 89% have such a section under calls and 37% to 95% under clusters ([`CODEEXAM_CONCEPTS.md`](CODEEXAM_CONCEPTS.md), section 10).
   - A suggestion: the sections move when the index changes, and the two techniques can place one concept differently. The MCP tool and the GUI list do not show it.
 - **Good for**: Finding words worth searching for when eyeballing an unfamiliar codebase ("what are some things to look for?"), and going from a word to the mechanisms listings and the searches that take it as a filter. How the concepts are found, and how often they are right (measured against the README and docs headings of 19 public codebases, 2026-11-24), is on [`CODEEXAM_CONCEPTS.md`](CODEEXAM_CONCEPTS.md).
@@ -957,7 +989,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: "Find the place where all these things happen together" — the headline CodeExam search primitive.
 - **Couples with**: `--match-renames`, `--in` (path filter), `--min-terms`, `--max-results`, `--dedup`, `--filter`.
 - **Naming**: noun-noun. Alias `--multisect` reflects the dominant usage.
-- **Verified against**: `src/argparse.js:274`
+- **Verified against**: `src/argparse.js` (`multisect_search`)
 
 #### `--in <pattern>`
 
@@ -965,7 +997,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Quick scoping to a subdirectory without remembering which flag's `--include-path` to use.
 - **Couples with**: `--multisect-search`, `--search`, `--vocabulary`, others. **Notable**: parsed as `vocab_in` internally — naming asymmetry.
 - **Naming**: very terse two-letter form — `--in` reads naturally in a sentence ("multisect *in* `src/core/`"). *(rationale unknown — investigate)* whether this should be unified with `--include-path`.
-- **Verified against**: `src/argparse.js:275`
+- **Verified against**: `src/argparse.js` (`vocab_in`)
 
 #### `--show-dupes`
 
@@ -973,7 +1005,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Debugging cases where the index contains duplicate copies of files (vendored libraries, parallel builds).
 - **Couples with**: many display paths.
 - **Naming**: hyphenated boolean.
-- **Verified against**: `src/argparse.js:276`
+- **Verified against**: `src/argparse.js` (`show_dupes`)
 
 #### `--census-imports`
 
@@ -981,24 +1013,24 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: The corpus's de facto API map — what the code actually reaches for, and in a multi-index corpus which libraries all of it shares.
 - **Couples with**: `--multi-index`, `--filter`, `--max-results`, `-v` (per-index counts / example sites).
 - **Naming**: noun-noun; `census` for the counting, `imports` for the subject.
-- **Verified against**: `src/argparse.js:539`
+- **Verified against**: `src/argparse.js` (`census_imports`)
 
 #### `--bom`
 
 - **Does**: Bill of materials — every import/include across the indexed languages (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust), plus the script, stylesheet and importmap tags of indexed HTML and page templates (`.php`, `.erb`, `.cshtml`, `.twig`, …) and URL imports, classified four ways (internal / stdlib-or-platform / third-party, manifest-declared / vendored), each row with its stated source; unconfirmable targets report themselves as external.
-  - A library a page loads is named from its filename or CDN path, with the version when either carries one (`jquery@3.7.1`); a local copy of a library the manifest declares (`lib/lodash.min.js`) is third-party, with the copy's location named; a templated `src` resolves by the quoted asset inside it, or says it cannot.
-  - HTML that code emits (a report generator writing a `<script>` tag into its output) is not a row — it is a dependency of the generated output, not of the program — but the footer counts those tag-shaped strings and points at `--referenced-resources`, which catalogues their URLs.
   - Ranked external surface, vendored subtrees, indexed manifests, and a coverage line naming what was read, including the HTML the build skipped (#27).
-  - Lockfiles are read when present (`package-lock.json`, `Pipfile.lock`, `composer.lock`, `go.sum`, `Cargo.lock`, `poetry.lock`; `yarn.lock` and `pnpm-lock.yaml` not yet): a Resolved section with the package count, the direct/transitive split, the sources (registries counted per installed entry, every git, tarball or `file:` source in full), pinned versions on the third-party rows, and the joins for npm and Python manifests — declared but imported nowhere (runtime apart from dev), imported but not declared (present in the lockfile as transitive, or absent), declared but absent from the lockfile.
-  - A capped Copyright holders section gives the in-tree half (`--copyrights` has the full table): the presumptive first party and the other holders with file counts and an example path.
-  - Build files count as manifests (`.vcxproj` `AdditionalDependencies`, CMake `target_link_libraries` and `find_package`, Makefile `-l` flags), the Windows `.lib` answer key beyond `#pragma comment(lib)`: a `#pragma comment(lib, "x")` or an angle include whose library a build file names is third-party rather than external.
-  - A Dynamic loading section lists what import tables miss, #27's third phase: `LoadLibrary`/`GetProcAddress`, `dlopen`/`dlsym`, `CFBundleGetFunctionPointerForName`, `Class.forName`/`ClassLoader.loadClass`, `System.loadLibrary`, `Assembly.Load`, `importlib.import_module`/`__import__`, and `require(expr)`/`import(expr)` with a computed specifier; a literal target is classified by the same rules as an import (a `.dll`/`.so` as a link library, a class or module by its language), a computed one is counted, never guessed.
+- **Libraries a page loads**: A library a page loads is named from its filename or CDN path, with the version when either carries one (`jquery@3.7.1`); a local copy of a library the manifest declares (`lib/lodash.min.js`) is third-party, with the copy's location named; a templated `src` resolves by the quoted asset inside it, or says it cannot.
+  - HTML that code emits (a report generator writing a `<script>` tag into its output) is not a row — it is a dependency of the generated output, not of the program — but the footer counts those tag-shaped strings and points at `--referenced-resources`, which catalogues their URLs.
+- **Lockfiles**: Lockfiles are read when present (`package-lock.json`, `Pipfile.lock`, `composer.lock`, `go.sum`, `Cargo.lock`, `poetry.lock`; `yarn.lock` and `pnpm-lock.yaml` not yet): a Resolved section with the package count, the direct/transitive split, the sources (registries counted per installed entry, every git, tarball or `file:` source in full), pinned versions on the third-party rows, and the joins for npm and Python manifests — declared but imported nowhere (runtime apart from dev), imported but not declared (present in the lockfile as transitive, or absent), declared but absent from the lockfile.
+- **Copyright holders**: A capped Copyright holders section gives the in-tree half (`--copyrights` has the full table): the presumptive first party and the other holders with file counts and an example path.
+- **Build files**: Build files count as manifests (`.vcxproj` `AdditionalDependencies`, CMake `target_link_libraries` and `find_package`, Makefile `-l` flags), the Windows `.lib` answer key beyond `#pragma comment(lib)`: a `#pragma comment(lib, "x")` or an angle include whose library a build file names is third-party rather than external.
+- **Dynamic loading**: A Dynamic loading section lists what import tables miss, #27's third phase: `LoadLibrary`/`GetProcAddress`, `dlopen`/`dlsym`, `CFBundleGetFunctionPointerForName`, `Class.forName`/`ClassLoader.loadClass`, `System.loadLibrary`, `Assembly.Load`, `importlib.import_module`/`__import__`, and `require(expr)`/`import(expr)` with a computed specifier; a literal target is classified by the same rules as an import (a `.dll`/`.so` as a link library, a class or module by its language), a computed one is counted, never guessed.
 - **Good for**: Answering "what does this code depend on, and how do we know" with the line that imports or loads it — the dependencies half of a protective-order inventory.
 - **Couples with**: `--filter`, `--max-results`, `-v`; `--add-extensions .html,.htm` at build for HTML (not indexed by default).
   - Manifests, lockfiles and build files are indexed by name in every default build; only an explicit `--extensions` list leaves them out.
   - What imports, the bill of materials and dependencies each mean, every related surface in one table, and what is not done: [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md).
 - **Naming**: the industry acronym (bill of materials); the SBOM umbrella is #27.
-- **Verified against**: `src/argparse.js:541`
+- **Verified against**: `src/argparse.js` (`bom`)
 
 #### `--why-depends <package>`
 
@@ -1011,7 +1043,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: The question an examiner asks about any of the hundreds of names in an install nobody chose: through which chosen package does it arrive, and which user operation needs it; the review-room list of what must be present and exercised before a machine is sealed (#231).
 - **Couples with**: `--depth`; `-v` (lifts the per-head site cap of 20); `--bom` (the inventory this walks from); `--callers` (the same walk by hand, with the same name-resolution limits); `npm explain` (the installed tree's answer, when `node_modules` is present). Not yet: an MCP tool, a GUI control, bindings beyond JavaScript and Python.
 - **Naming**: the question it answers, narrowed to dependencies: a bare `--why` promised more than a dependency walk (Andrew, 2026-10-19), and `npm why` is npm's alias for the same package-to-package half. A one-package query like `--callers`, not a section of `--bom`.
-- **Verified against**: `src/argparse.js:543`
+- **Verified against**: `src/argparse.js` (`why_depends`)
 
 #### `--copyrights`
 
@@ -1021,7 +1053,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: The in-tree half of the dependency story — foreign code the bill of materials cannot see because it sits outside a `vendor/`-named directory (a library copied into `lib/`, a renamed file, a pasted function); and the provenance question itself, with the presumption derived from counts and never presented as a finding.
 - **Couples with**: `--filter` (holder or path), `--max-results`, `-v` (sites, spellings, the line as written); `--bom` carries a capped version of the same table.
 - **Naming**: plural noun, the holders rather than the notices; `--bom` is where it is cross-referenced.
-- **Verified against**: `src/argparse.js:543`
+- **Verified against**: `src/argparse.js` (`copyrights`)
 
 #### `--exports [pkg]`
 
@@ -1029,7 +1061,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Building the library-side answer key for cross-index resolution; seeing a package's public surface without reading it.
 - **Couples with**: `--emit-catalog`, `--catalog-replace`, `--used-by`, `--multi-index`, `--filter`, `-v`.
 - **Naming**: bare noun, the mirror of `--imports`.
-- **Verified against**: `src/argparse.js:542`
+- **Verified against**: `src/argparse.js` (`exports`)
 
 #### `--imports <catalog.json>`
 
@@ -1037,7 +1069,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: "Which of these imports are *that* library's, and which does the catalog not explain" — the join that turns an import list into a dependency map.
 - **Couples with**: `--imports-from`, `--exports`, `--filter`.
 - **Naming**: bare noun, the mirror of `--exports`; the value is a catalog file, not a package.
-- **Verified against**: `src/argparse.js:544`
+- **Verified against**: `src/argparse.js` (`imports`)
 
 #### `--harness-template <name>`
 
@@ -1062,7 +1094,8 @@ The first principle is not yet fully kept: exact commands still cap their result
 
 #### `--infrastructure` (alias: `--infra`)
 
-- **Does**: Lists operational files found by name or content: containers (docker-compose), Kubernetes, infrastructure-as-code and CI/CD, plus a `Cloud` cell for code that uses a cloud provider's SDK. Findings from content sniffing are marked `~`. Vendored and build folders such as `node_modules`, `vendor` and `dist` are skipped, and each cell shows 20 rows.
+- **Does**: Lists operational files found by name or content: containers (docker-compose, and since 2026-12-26 a `Dockerfile` or `*.dockerfile`), Kubernetes, infrastructure-as-code and CI/CD, plus a `Cloud` cell for code that uses a cloud provider's SDK. Findings from content sniffing are marked `~`. Vendored and build folders such as `node_modules`, `vendor` and `dist` are skipped, and each cell shows 20 rows.
+- **Not listed**: a `Jenkinsfile`, and a Dockerfile under any other name (`Dockerfile.dev`): the index does not hold them by default, and the message of an empty listing says so.
 - **Good for**: Seeing how a codebase is deployed and which cloud it talks to.
 - **Couples with**: `--filter`, `--verbose` (all rows).
 - **Verified against**: `src/commands/infrastructure.js` (`doInfrastructure`), `src/core/stack-detectors.js` (`detectInfrastructure`)
@@ -1102,7 +1135,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 #### `--emit-catalog <file>`, `--catalog-replace`
 
 - **Does**: `--emit-catalog` writes the export catalog to a JSON file in place of the console listing, one entry per library. An existing file is merged into: the same index replaces its own entry, and when two indexes provide one library the entry with more exports is kept and the other is named in `alsoProvidedBy`. `--catalog-replace` starts the file over.
-- **Who uses what**: Only a `--multi-index` run records which indexes import each export. It recomputes that from the indexes in that run alone, and a single-index emit drops it for the library it rewrites.
+- **Who uses what**: Only a `--multi-index` run records which indexes import each export. It recomputes that from the indexes in that run alone, and a single-index emit drops it for the library it rewrites. Each says on stderr what it dropped (since 2026-12-26): a `--multi-index` run names the indexes missing from its list whose data is gone, and a single-index emit names the library.
 - **Good for**: Building the catalog once and reading it from `--imports` and `--used-by`.
 - **Couples with**: `--exports` (without it `--emit-catalog` is refused before any index is loaded, since 2026-12-26; before, the run did nothing and said nothing), `--multi-index`.
 - **Verified against**: `src/commands/exports.js` (`doEmitCatalog`, `doEmitCatalogMulti`, `loadCatalog`), `src/core/import-join.js` (`mergeCatalog`, `annotateUsedBy`)
@@ -1177,7 +1210,7 @@ The first principle is not yet fully kept: exact commands still cap their result
   - `--post-training`: LoRA/PEFT, alignment trainers (SFT, DPO, PPO, GRPO) and distillation. Heuristic.
   - `--reasoning`: reasoning language in prompts (step by step, reflection, scratchpad). Heuristic; it does not detect structures such as Tree-of-Thoughts.
 - **Good for**: Finding out what AI/ML work an unfamiliar codebase does, and where.
-- **Couples with**: `--filter` (substring or `/regex/`), `--max-results` (all rows are shown unless it is given), `--verbose`, `--exclude-tests` / `--no-tests` (test and example sites are listed by default). Several can be given in one command; each then gets a one-line header.
+- **Couples with**: `--filter` (substring or `/regex/`), `--max-results` (limits the `--verbose` rows; the grouped table lists every row either way, and no longer says `showing N` over it), `--verbose`, `--exclude-tests` / `--no-tests` (test and example sites are listed by default). Several can be given in one command; each then gets a one-line header.
 - **Verified against**: `src/core/ai-ml-detectors.js` (`listModels`, `listArtifacts`, `listKernels`, `listMultimodal`, `listDatasets`, `listTraining`, `listPostTraining`, `listReasoning`), `src/commands/metrics.js` (the `doList*` functions, `dropTests`), `src/index.js` (`aiMlCmds`)
 
 #### `--inference`, `--llm-calls`, `--tools`, `--chains`, `--embeddings`, `--structured-output`, `--models-used`, `--pipelines`, `--explainability`
@@ -1193,7 +1226,7 @@ The first principle is not yet fully kept: exact commands still cap their result
   - `--pipelines` (`--workflows`, deprecated): shapes (RAG, low-level, fine-tuning, training, agent, inference, reasoning, LLM-app) inferred from which kinds of site occur together in a file or folder, not from traced data flow.
   - `--explainability` (`--analysis`, deprecated): attribution, dimension-reduction and instrumentation libraries (SHAP, LIME, Captum, SAE, PCA, t-SNE, UMAP and others), mostly counted after a library import; PyTorch hooks need `import torch`.
 - **Good for**: Finding out whether and how an unfamiliar codebase uses AI/ML. The detectors are described in [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md).
-- **Couples with**: `--filter`, `-v`, `--no-tests` / `--exclude-tests` (drop sites in test and example code). `--max-results` has no default cap here; when given it limits the `-v` rows only, except in `--models-used` and `--pipelines`, where it also limits the table. Every `--list-<name>` form still works and prints a deprecation warning.
+- **Couples with**: `--filter`, `-v`, `--no-tests` / `--exclude-tests` (drop sites in test and example code). `--max-results` has no default cap here; when given it limits the `-v` rows only, except in `--models-used` and `--pipelines`, where it also limits the table. A header says `showing N rows` only when rows were in fact held back (since 2026-12-26; before, it said so over a table that listed them all). Every `--list-<name>` form still works and prints a deprecation warning.
 - **Verified against**: `src/core/ai-ml-detectors.js` (`listInference`, `listLlmCalls`, `listTools`, `listChains`, `listEmbeddings`, `listModelsUsed`, `listPipelines`, `listExplainability`), `src/commands/metrics.js` (the `doList...` functions, `dropTests`), `src/index.js` (`aiMlCmds`), `src/argparse.js` (`defs`)
 
 ---
@@ -1209,7 +1242,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Couples with**: every list-producing command.
 - **Naming**: long form `--max-results`; short alias `-n`. Multiple aliases reflect frequent use.
 - **Note**: `--max-results 0` means no cap.
-- **Verified against**: `src/argparse.js:234`
+- **Verified against**: `src/argparse.js` (`max_results`)
 
 #### `--all-results`
 
@@ -1224,7 +1257,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Reading match context inline without re-running with `--extract`.
 - **Couples with**: search commands.
 - **Naming**: bare noun.
-- **Verified against**: `src/argparse.js:235`
+- **Verified against**: `src/argparse.js` (`context`)
 
 #### `--verbose` (alias: `-v`)
 
@@ -1232,7 +1265,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Drill-down when default output is too compact.
 - **Couples with**: many commands; semantics differ per command.
 - **Naming**: bare adjective, short alias `-v` (universal Unix convention).
-- **Verified against**: `src/argparse.js:236`
+- **Verified against**: `src/argparse.js` (`verbose`)
 
 #### `--full-lines`
 
@@ -1247,7 +1280,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: When path disambiguation matters (large monorepos, multiple files with the same name).
 - **Couples with**: every output-producing command.
 - **Naming**: hyphenated boolean.
-- **Verified against**: `src/argparse.js:237`
+- **Verified against**: `src/argparse.js` (`full_path`)
 
 #### `--filter <text>`
 
@@ -1255,7 +1288,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Narrowing list output without re-running with a different positional pattern. Often redundant with positional pattern, depending on command.
 - **Couples with**: most list / search commands. **Notable**: overlaps with positional pattern in `--functions [pattern]` — see Couplings.
 - **Naming**: bare verb-noun.
-- **Verified against**: `src/argparse.js:238`
+- **Verified against**: `src/argparse.js` (`filter`)
 
 #### `--include-path <patterns>...`
 
@@ -1263,7 +1296,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Restricting scope to certain subdirectories or file naming patterns. More precise than `--in` for multi-pattern filters.
 - **Couples with**: most query commands. Overlap with `--in` and `--filter` — see Couplings.
 - **Naming**: `--include-X` for opt-in, parallels `--exclude-path`.
-- **Verified against**: `src/argparse.js:239`
+- **Verified against**: `src/argparse.js` (`include_path`)
 
 #### `--exclude-path <patterns>...`
 
@@ -1271,7 +1304,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Skipping vendored code, test directories, or other noise.
 - **Couples with**: same as `--include-path`.
 - **Naming**: parallels `--include-path`.
-- **Verified against**: `src/argparse.js:240`
+- **Verified against**: `src/argparse.js` (`exclude_path`)
 
 #### `--dedup <mode>`
 
@@ -1279,7 +1312,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Suppressing duplicate hits when the codebase contains vendored copies or near-duplicate functions.
 - **Couples with**: most query commands.
 - **Naming**: bare noun.
-- **Verified against**: `src/argparse.js:241`
+- **Verified against**: `src/argparse.js` (`dedup`)
 
 #### `--min-terms <n>`
 
@@ -1287,7 +1320,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Partial-match multisect (find scopes containing N of K terms, not all K).
 - **Couples with**: `--multisect-search`, `--claim-analyze`.
 - **Naming**: terse.
-- **Verified against**: `src/argparse.js:242`
+- **Verified against**: `src/argparse.js` (`min_terms`)
 
 #### `--match-renames`
 
@@ -1295,7 +1328,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Finding hits via the inferred display names (e.g. `_CMD_AMAZON_BEDROCK`) when the literal source uses opaque names.
 - **Couples with**: `--multisect-search`, `--multisect-analyze`.
 - **Naming**: bare verb-noun.
-- **Verified against**: `src/argparse.js:243`
+- **Verified against**: `src/argparse.js` (`match_renames`)
 
 ### Provenance header
 
@@ -1303,7 +1336,7 @@ These modify how query results are rendered. They don't affect index state.
 
 - **Does**: Prints a header before the command's output: CodeExam version and time, the tool's source URL, the index and its file count, and the command line with API keys masked. An `AI:` line is added when `--llm`, `--model` or `--claude-model` is given. Off by default; in the GUI it puts the header on saved files.
 - **Good for**: Output that will be saved and handed to someone else.
-- **Couples with**: any command that loads the index first; `--gui`. `--overview-by-ai` runs before the header is printed, so it gets none.
+- **Couples with**: any command that loads the index first; `--gui`. `--overview-by-ai` prints the header above its answer (since 2026-12-26; before, it got none), without a file count, because that command does not load the index itself.
 - **Verified against**: `src/core/provenance.js` (`buildProvenanceHeader`, `sanitizedCommandLine`), `src/index.js`
 
 ---
@@ -1316,7 +1349,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Exploratory sessions where multiple commands run against the same loaded index.
 - **Couples with**: independent (replaces all command flags with REPL input).
 - **Naming**: `-i` short alias universal in shell tradition.
-- **Verified against**: `src/argparse.js:246`
+- **Verified against**: `src/argparse.js` (`interactive`)
 
 #### `--tour [name]`
 
@@ -1368,7 +1401,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Patent-litigation use case — turn a claim's natural language into multisect-ready terms.
 - **Couples with**: `--llm`, `--model`, `--api-key`, `--temperature`, `--vocab-tight`, `--no-vocabulary`, `--show-prompt`, `--exclude-tests` / `--no-tests` (since 2026-11-23: the TIGHT and BROAD searches leave test, benchmark, mock and example files out, and the closing Tip says how many of the index's files that is). (`--use-claude` and `--claim-model` are deprecated aliases for `--llm claude` and `--model` respectively.)
 - **Naming**: noun-noun.
-- **Verified against**: `src/argparse.js:279`
+- **Verified against**: `src/argparse.js` (`claim_search`)
 
 #### `--claim-file <path>`
 
@@ -1376,7 +1409,7 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: When the claim is long or contains special characters that shell quoting can't handle, and you want explicit "this is a file path" semantics rather than the `--claim-search @file.txt` shorthand.
 - **Couples with**: `--claim-search`. The `@file.txt` shorthand on `--claim-search` overlaps functionally but goes through a different code branch — both are supported because they were not actually redundant (see Couplings note below; my earlier deprecation framing was wrong).
 - **Naming**: noun-noun. Distinct first-class flag, not an alias.
-- **Verified against**: `src/argparse.js:280`
+- **Verified against**: `src/argparse.js` (`claim_file`)
 
 #### `--llm <provider>` (new — replaces `--use-claude`)
 
@@ -1384,24 +1417,24 @@ These modify how query results are rendered. They don't affect index state.
 - **Good for**: Cloud LLM path. **In litigation contexts (CodeClaim per #23), this is verboten** — use local GGUF via `--model` instead.
 - **Couples with**: `--claim-search`, `--claim-analyze`, `--analyze`, `--multisect-analyze`, `--file-analyze`. `--api-key` provides the credential.
 - **Naming**: bare noun (`--llm <name>`). Vendor-neutral by design; opens space for additional providers.
-- **Verified against**: `src/argparse.js:282`
+- **Verified against**: `src/argparse.js` (`llm`, `use_claude`)
 
 #### `--use-claude` *(deprecated)*
 
 Deprecated alias. Use `--llm claude` instead. The old form continues to work but prints a one-time stderr warning. Post-parse, the value is fanned out so both `args.use_claude = true` and `args.llm = 'claude'` are set, keeping legacy consumers working.
 
-- **Verified against**: `src/argparse.js:281`
+- **Verified against**: `src/argparse.js` (`use_claude`)
 
 #### `--api-key <key>`
 
 - **Does**: Anthropic API key, overrides `ANTHROPIC_API_KEY` env var.
   - With neither, a key file in the working directory is read: `claude.txt` (or `claude_key.txt`), and `openai.txt` / `gemini.txt` for those providers.
   - Every command that calls a cloud model reads it; `--claim-search` did not for Claude until 2026-11-29.
-  - *(Wording is current-state-vendor-specific; once `--llm` admits a second provider, this entry and the underlying env-var lookup will need to generalize. Not in scope for this audit pass.)*
+- **A note on wording**: *(Wording is current-state-vendor-specific; once `--llm` admits a second provider, this entry and the underlying env-var lookup will need to generalize. Not in scope for this audit pass.)*
 - **Good for**: Per-run key override (e.g. testing with a sandbox key).
 - **Couples with**: `--llm`.
 - **Naming**: vendor-neutral.
-- **Verified against**: `src/argparse.js:283`
+- **Verified against**: `src/argparse.js` (`api_key`)
 
 #### `--model <path.gguf>` (new — unifies `--claim-model` and `--analyze-model`)
 
@@ -1412,7 +1445,7 @@ Deprecated alias. Use `--llm claude` instead. The old form continues to work but
   - Before this (model-path-fail-fast, 2026-11-09) the check ran at load time, so `--hof --model chatgpt` ran the grouper and then failed every draft.
 - **Couples with**: `--claim-search`, `--claim-analyze`, `--analyze`, `--multisect-analyze`, `--file-analyze`. Post-parse, fans out to both `args.claim_model` and `args.analyze_model` for legacy consumers.
 - **Naming**: bare noun. Replaces the artificial split into per-pipeline model flags.
-- **Verified against**: `src/argparse.js:284`
+- **Verified against**: `src/argparse.js` (`model`, `claim_model`, `analyze_model`)
 
 #### `--gpu [backend]` and `--cpu`
 
@@ -1430,7 +1463,7 @@ Deprecated alias. Use `--llm claude` instead. The old form continues to work but
 
 Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (if `args.model` not already set) populates `args.model` for cross-pipeline consumers. Use `--model` instead. The two-flag pattern survives for users who genuinely need different models for term extraction vs. analysis.
 
-- **Verified against**: `src/argparse.js:285`
+- **Verified against**: `src/argparse.js` (`claim_model`)
 
 #### `--temperature <float>`
 
@@ -1438,7 +1471,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: Loosening LLM determinism for exploratory term generation.
 - **Couples with**: every LLM-using flag.
 - **Naming**: standard LLM-API term.
-- **Verified against**: `src/argparse.js:286`
+- **Verified against**: `src/argparse.js` (`temperature`)
 
 #### `--show-prompt`
 
@@ -1447,7 +1480,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: Auditing what gets sent to the LLM — reproducibility, prompt-engineering iteration, and litigation context (showing court what was asked).
 - **Couples with**: every LLM command — `--analyze`, `--claim-search`, `--claim-chart`, `--claim-locate`, `--synonymize`, `--pseudo-claims`, `--claims-loop`.
 - **Naming**: imperative verb-noun.
-- **Verified against**: `src/argparse.js:287`
+- **Verified against**: `src/argparse.js` (`show_prompt`)
 
 #### `--vocab-tight`
 
@@ -1455,7 +1488,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: Tighter term sets that lean on codebase-specific vocabulary (vs. claim-only language).
 - **Couples with**: `--claim-search`, `--claim-analyze`.
 - **Naming**: composite (vocab + tight).
-- **Verified against**: `src/argparse.js:288`
+- **Verified against**: `src/argparse.js` (`vocab_tight`)
 
 #### `--no-vocabulary` (alias: `--no-vocab`)
 
@@ -1463,7 +1496,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: A/B testing whether vocabulary guidance helps. Defaults that include vocabulary can be toggled off.
 - **Couples with**: `--claim-search`, `--claim-analyze`.
 - **Naming**: `--no-X` negation form.
-- **Verified against**: `src/argparse.js:289`
+- **Verified against**: `src/argparse.js` (`no_vocabulary`)
 
 #### `--no-claim-filter`
 
@@ -1491,7 +1524,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: Per-function natural-language summarization, especially of obfuscated or unfamiliar code.
 - **Couples with**: `--model`, `--llm`, `--with`, `--with-digest`, `--mask-all`, `--line-numbers`. (`--analyze-model` and `--use-claude` are deprecated aliases for `--model` and `--llm claude` respectively.)
 - **Naming**: bare verb.
-- **Verified against**: `src/argparse.js:292`
+- **Verified against**: `src/argparse.js` (`analyze`)
 
 #### `--ask-ai "<question>"` (alias: `--ask-AI`)
 
@@ -1501,7 +1534,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: Running a question from an Overview by AI's "Questions to start with" without the GUI; scripted or batch questions; an answer whose basis is recorded under it.
 - **Couples with**: `--index-path`; `--llm claude|openai|gemini` or `--model <file.gguf>`; `--grounding`, `--cpu`, `--context-size`, `--flash-attention`, `--reproducible`, `-v`.
 - **Naming**: verb-noun, like `--build-index`; "AI" names the engine family, as `--overview-by-ai` does.
-- **Verified against**: `src/argparse.js:494`
+- **Verified against**: `src/argparse.js` (`ask_ai`)
 
 #### `--claim-locate <claim>`
 
@@ -1622,7 +1655,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: The full claim-search-and-explain pipeline in one command.
 - **Couples with**: all LLM flags, all multisect flags, `--exclude-tests` / `--no-tests` (since 2026-11-23: the TIGHT, BROAD and neighbourhood searches leave test, benchmark, mock and example files out; the per-element arm already holds tests back unless `--include-tests` is given).
 - **Naming**: noun-verb.
-- **Verified against**: `src/argparse.js:293`
+- **Verified against**: `src/argparse.js` (`claim_analyze`)
 
 #### `--claim-chart <claim>`
 
@@ -1631,7 +1664,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Where it sits**: step 3 of the recommended path when given `--targets @file` from `--claim-locate --targets-out`; without `--targets` it is the one-command form, which finds its own targets and is wider and less exact. The commands are compared in [`CODEEXAM_CLAIM_CHARTS.md`](CODEEXAM_CLAIM_CHARTS.md) ("How the claim commands fit together").
 - **Couples with**: `--claim-locate` (which writes the `--targets` file), `--targets`, `--elements`, `--claim-family`, `--chart-notes`, `--chart-title`, `--chart-subtitle`, `--chart-format`, `--chart-md-layout`, `--include-tests`, `--include-op`, all LLM flags.
 - **Naming**: noun-noun.
-- **Verified against**: `src/argparse.js:666`
+- **Verified against**: `src/argparse.js` (`claim_chart`)
 
 #### `--targets <list>`
 
@@ -1750,16 +1783,19 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 
 - **Does**: The self-test, "huffing our own fumes", in one process (hof-cli-command, 2026-11-09; `scripts/hof.mjs` was the subprocess form from 2026-11-03 and stays until a parity run retires it): draft a pseudo-claim from every candidate group of the index (`--pseudo-claims --candidates`, then `--claims-only` with `--min-rank 0`, so a `--rank` tag is reported and never a floor), locate each draft with `--claim-locate --targets-out`, and score the drafter's grounded anchors against the located targets on the ladder of `scripts/anchor-recall.mjs`: function, class, file or miss per anchor; exact, near or elsewhere per target.
   - Needs `--llm <provider>` or `--model <gguf>`.
-  - **The preflight**: the grouper runs (no model), the command prints the group count, the model calls to come (one draft per group, two calls per locate run times `--runs`, and under `--synonymize-with` one rewrite per limitation, six per claim until the drafts exist) and their projected cost through the $2 claims guard, labelled an estimate from per-call sizes (the drafter projects its own exact figure before its first call), and stops above the guard unless `--force` (`CE_CLAIMS_COST_GUARD=<usd>` raises it); `--limit N` caps the groups, `--filter <text>` narrows them as `--mechanisms <filter>` does, `--dry-run` prints the plan with each step's equivalent `ce` command and calls nothing.
-  - **Where the files go**: `<index>/hof/<yymmdd-HHMM>/`, beside the index as `mechanisms.json` and `embeddings/` are, since the drafts paraphrase the code and the anchors name its functions, so a run on code under a protective order is itself PO material and belongs where the index is ([`SOURCE_CODE_PROTECTIVE_ORDERS.md`](SOURCE_CODE_PROTECTIVE_ORDERS.md)'s inventory): `cand.lst` (and `cand_firstN.lst` under `--limit`), `claims.txt` and `claims.txt.anchors.json`, `claim_N.txt` (and `claim_N.orig.txt` when synonymized), `locate_N.txt`, `logs/<step>.txt`, `pseudo_claims.md`, `hof_report.md` and `hof_report.json`; `--hof-out <dir>` puts them elsewhere, and an index loaded from a `.zip` is refused without it, since its cache is deleted.
-  - **What the number means**: without `--synonymize-with` the claims are located in the drafter's own words, the easier case, and the report's header says so; with `--synonymize-with <provider|gguf>` a second engine rewrites every draft through `--synonymize`'s machinery with the anchors withheld (one call per limitation, counted in the preflight, each claim re-joined one limitation per line so the locator splits it as drafted), and the report names drafter, synonymizer and locator.
   - Every report, on the terminal and in `hof_report.md`, ends with a fixed "How to read this" footer under ten lines: the rungs and the target classes defined, the rank tag as information and never a floor, what a match is not (files by basename; a documentation or constant anchor reaches file at most), and what HOF is not (a round trip from a claim written from the code is no expectation for a real patent claim, whose gap is register, [`describe-reach.md`](describe-reach.md)).
-  - Each step is echoed as the `ce` command it is the equivalent of, with its output in `logs/`, so any step can be reproduced by hand; the index loads once.
-  - A locate run whose selections do not parse (the locator's `No symbol selections were parseable` exit, no targets written) is run once more before the row reads `[claim-locate failed]`: a claim located on the second run reads `[retried]` in the table and the report, both runs stand in the Commands block and in `logs/` (`3-locate-N.retry.txt`), and the plan says the retry is outside the projection (hof-locate-retry-once, 2026-11-09; on the first full run two of 212 claims exited that way, a third of the miss rung).
-  - **The console** carries the run's story and nothing else (hof-console-progress-lines, 2026-11-09; the first full run echoed every step's whole output, 69,035 lines for 212 claims): the `hof:` lines, the preflight, each step's `$ ce …` echo and one result line under it (`  → exit 0, 21.1s`, with the step's own `# actual cost` line when it printed one, and on a failure the step's last line, such as `No symbol selections were parseable.`), then the table and the footer; every step's full output is in `logs/<step>.txt`, and `--verbose` echoes it all.
+- **The preflight**: the grouper runs (no model), the command prints the group count, the model calls to come (one draft per group, two calls per locate run times `--runs`, and under `--synonymize-with` one rewrite per limitation, six per claim until the drafts exist) and their projected cost through the $2 claims guard, labelled an estimate from per-call sizes (the drafter projects its own exact figure before its first call), and stops above the guard unless `--force` (`CE_CLAIMS_COST_GUARD=<usd>` raises it); `--limit N` caps the groups, `--filter <text>` narrows them as `--mechanisms <filter>` does, `--dry-run` prints the plan with each step's equivalent `ce` command and calls nothing.
+- **Where the files go**: `<index>/hof/<yymmdd-HHMM>/`, beside the index as `mechanisms.json` and `embeddings/` are.
+  - Why there: the drafts paraphrase the code and the anchors name its functions. A run on code under a protective order is therefore itself PO material and belongs where the index is ([`SOURCE_CODE_PROTECTIVE_ORDERS.md`](SOURCE_CODE_PROTECTIVE_ORDERS.md)'s inventory).
+  - The files: `cand.lst` (and `cand_firstN.lst` under `--limit`), `claims.txt` and `claims.txt.anchors.json`, `claim_N.txt` (and `claim_N.orig.txt` when synonymized), `locate_N.txt`, `logs/<step>.txt`, `pseudo_claims.md`, `hof_report.md` and `hof_report.json`.
+  - `--hof-out <dir>` puts them elsewhere. An index loaded from a `.zip` is refused without it, since its cache is deleted.
+- **What the number means**: without `--synonymize-with` the claims are located in the drafter's own words, the easier case, and the report's header says so; with `--synonymize-with <provider|gguf>` a second engine rewrites every draft through `--synonymize`'s machinery with the anchors withheld (one call per limitation, counted in the preflight, each claim re-joined one limitation per line so the locator splits it as drafted), and the report names drafter, synonymizer and locator.
+- **Reproducing a step**: Each step is echoed as the `ce` command it is the equivalent of, with its output in `logs/`, so any step can be reproduced by hand; the index loads once.
+- **A retried locate run**: A locate run whose selections do not parse (the locator's `No symbol selections were parseable` exit, no targets written) is run once more before the row reads `[claim-locate failed]`: a claim located on the second run reads `[retried]` in the table and the report, both runs stand in the Commands block and in `logs/` (`3-locate-N.retry.txt`), and the plan says the retry is outside the projection (hof-locate-retry-once, 2026-11-09; on the first full run two of 212 claims exited that way, a third of the miss rung).
+- **The console** carries the run's story and nothing else (hof-console-progress-lines, 2026-11-09; the first full run echoed every step's whole output, 69,035 lines for 212 claims): the `hof:` lines, the preflight, each step's `$ ce …` echo and one result line under it (`  → exit 0, 21.1s`, with the step's own `# actual cost` line when it printed one, and on a failure the step's last line, such as `No symbol selections were parseable.`), then the table and the footer; every step's full output is in `logs/<step>.txt`, and `--verbose` echoes it all.
   - `> file` keeps everything but the preflight's own lines, which go to stderr as every claims command's do; `2>&1` keeps those too.
-  - `--claims <claims.txt>` skips drafting and locates an existing claims file (its sidecar beside it), so the same drafts can be located by a second model and the reports compared.
-  - Not an MCP tool and not a GUI button: a run is long and costs money.
+- **Reusing drafted claims**: `--claims <claims.txt>` skips drafting and locates an existing claims file (its sidecar beside it), so the same drafts can be located by a second model and the reports compared.
+- **No tool or button**: Not an MCP tool and not a GUI button: a run is long and costs money.
 - **Good for**: Seeing, on your own index, how well CodeExam's claim features find their way back from a claim to the code it was written from, and reading the ladder rung by rung; comparing two engines on the same drafts; the rewritten-vocabulary test the drafter's own words cannot give.
 - **Couples with**: `--llm` / `--model`, `--synonymize-with`, `--limit`, `--filter`, `--rank`, `--form-rules`, `--claim-class`, `--blind`, `--runs`, `--include-tests`, `--claims`, `--hof-out`, `--dry-run`, `--force`, `--ndx`. `scripts/hof-stage1.mjs --index-path <dir>` reads the runs under `<index>/hof/` for the #359 feasibility check.
 - **Naming**: the test's own name, as the pages call it; `--hof-out` rather than `--out`, which `--harness-out` holds.
@@ -1784,7 +1820,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: When you have terms already (not a patent claim) and want the analyze pipeline.
 - **Couples with**: same as `--multisect-search` plus LLM flags; `--exclude-tests` / `--no-tests` leave test files out of the search (since 2026-11-23) and the closing Tip says how many of the index's files that is.
 - **Naming**: noun-verb, parallels `--claim-analyze`.
-- **Verified against**: `src/argparse.js:294`
+- **Verified against**: `src/argparse.js` (`multisect_analyze`)
 
 #### `--file-analyze <filepath>`
 
@@ -1792,13 +1828,13 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 - **Good for**: File-level summarization (especially with `--mask-all` for confidentiality).
 - **Couples with**: LLM flags, `--mask-all`.
 - **Naming**: parallels other `*-analyze` forms.
-- **Verified against**: `src/argparse.js:295`
+- **Verified against**: `src/argparse.js` (`file_analyze`)
 
 #### `--analyze-model <path.gguf>` *(deprecated)*
 
 Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and (if `args.model` not already set) populates `args.model`. Use `--model` instead.
 
-- **Verified against**: `src/argparse.js:296`
+- **Verified against**: `src/argparse.js` (`analyze_model`)
 
 #### `--with <text>` (alias: `--context-text`)
 
@@ -1806,7 +1842,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 - **Good for**: Asking "what does this function do *in relation to this thing*?" — the analyze prompt becomes context-aware.
 - **Couples with**: `--analyze`, others.
 - **Naming**: very terse preposition (`--with`). *(rationale: reads naturally — "analyze X with Y".)*
-- **Verified against**: `src/argparse.js:297`
+- **Verified against**: `src/argparse.js` (`analyze_context`)
 
 #### `--mask-all`
 
@@ -1814,7 +1850,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 - **Good for**: Confidentiality — avoiding sending verbatim source to a cloud LLM in litigation contexts.
 - **Couples with**: any `*-analyze` command.
 - **Naming**: imperative verb-pronoun.
-- **Verified against**: `src/argparse.js:298`
+- **Verified against**: `src/argparse.js` (`mask_all`)
 
 #### `--line-numbers`
 
@@ -1822,7 +1858,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 - **Good for**: When the LLM's response needs to reference specific lines.
 - **Couples with**: `*-analyze` commands.
 - **Naming**: bare noun-noun.
-- **Verified against**: `src/argparse.js:299`
+- **Verified against**: `src/argparse.js` (`line_numbers`)
 
 #### `--claim-text <text>`
 
@@ -1830,7 +1866,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 - **Good for**: Feeding the claim-analyze pipeline specifically. Where `--with` sets `args.analyze_context` (consumed by the general `--analyze` flow), `--claim-text` sets `args.claim_text` (consumed by the claim-analyze flow at `src/commands/analyze.js:1236`). They look interchangeable from a user perspective but route to different downstream code.
 - **Couples with**: `--claim-analyze`.
 - **Naming**: noun-noun. First-class flag — earlier framing as "deprecated alias for --with" was wrong; the two flags have distinct consumers.
-- **Verified against**: `src/argparse.js:300`
+- **Verified against**: `src/argparse.js` (`claim_text`)
 
 #### `--with-digest`
 
@@ -1838,7 +1874,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 - **Good for**: A/B testing the effect of CodeExam-provided context on local-LLM analysis quality. Composable with `--with`, `--mask-all`.
 - **Couples with**: `--analyze`, `--with`, `--mask-all`.
 - **Naming**: composer prefix `--with-X`.
-- **Verified against**: `src/argparse.js:301`
+- **Verified against**: `src/argparse.js` (`with_digest`)
 
 #### `--timeout <minutes>`
 
@@ -1857,14 +1893,14 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 #### `--claude-model <id>`
 
 - **Does**: Sets the Claude API model. Without it, most commands use `CLAIM_SEARCH_MODEL`, then `claude-sonnet-4-6`. `--ask-ai` and the command-line AI overview read `CE_AI_OVERVIEW_MODEL` instead of `CLAIM_SEARCH_MODEL`.
-- **Couples with**: `--llm claude`; `--claim-search`, `--analyze`, `--claim-chart`, `--pseudo-claims` and the other commands that call Claude; `--gui`, which passes it to the server (the GUI's AI overview does not use it). A local GGUF file is `--model`, not this.
+- **Couples with**: `--llm claude`; `--claim-search`, `--analyze`, `--claim-chart`, `--pseudo-claims` and the other commands that call Claude; `--gui`, which passes it to the server. The GUI's AI overview uses it when the request names no model (since 2026-12-26; before, it read only `CE_AI_OVERVIEW_MODEL`, so it could run a different model from the Chat beside it). A local GGUF file is `--model`, not this.
 - **Verified against**: `src/core/llm-runner.js` (`cloudDescriptor`), `src/commands/analyze.js`, `src/commands/claim.js`, `src/commands/ask.js`, `src/index.js`, `src/server.js`
 
 ### Local model settings
 
 #### `--context-size <n>`
 
-- **Does**: The context size to try first when loading a local GGUF model. If it cannot be allocated, smaller sizes are tried from 16384, 8192, 4096 and 2048; the default first try is 16384. The CLI `--overview-by-ai` falls back from 8192 down, so it skips 16384.
+- **Does**: The context size to try first when loading a local GGUF model. If it cannot be allocated, smaller sizes are tried from 16384, 8192, 4096 and 2048; the default first try is 16384. `--overview-by-ai` tries the size asked for and then each of those sizes below it (since 2026-12-26; before, it went from the size asked for straight to 8192).
 - **Good for**: Giving a tool-calling run more room when there is enough video memory.
 - **Couples with**: `--model` and every command that runs a local model (claim, analyze, `--ask-ai`, `--overview-by-ai`, `--gui`); `--flash-attention`.
 - **Verified against**: `src/core/llm-runner.js` (`ggufContextLadder`), `src/core/ai-overview-local.js` (`runAiOverviewLocal`), `src/commands/ask.js` (`loadLocalHolder`), `src/server.js`
@@ -1879,7 +1915,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 #### `--live-today-date`
 
 - **Does**: Lets the chat template of a local model put the current date into the system prompt. By default the date is pinned, so the same command does not change from day to day. Only the templates that carry a date are affected.
-- **Couples with**: `--model` with the claim, analyze and `--overview-by-ai` commands. `--ask-ai` does not pass it on, and `--gui` refuses it. `--reproducible` does not cover the date.
+- **Couples with**: `--model` with the claim, analyze, `--overview-by-ai` and `--ask-ai` commands (`--ask-ai` since 2026-12-26; before, it dropped the option and always pinned the date). `--gui` refuses it. `--reproducible` does not cover the date.
 - **Verified against**: `src/core/llm-runner.js` (`chatSessionOptions`), `src/core/ai-overview-local.js`, `src/core/chat-runner.js`, `src/commands/ask.js`
 
 #### `--local-reasoning <on|off>`
@@ -2224,7 +2260,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 
 Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep = '1'` when used. Use `--deep [N]` instead — same behavior with explicit depth control.
 
-- **Verified against**: `src/argparse.js:304`
+- **Verified against**: `src/argparse.js` (`follow_calls`)
 
 #### `--deep [N]`
 
@@ -2232,7 +2268,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Getting a function plus its dependencies in one extraction — useful for LLM prompts that need full context. Deeper N follows the call chain N levels.
 - **Couples with**: `--extract`. Canonical form post-batch-#1; `--follow-calls` is a deprecated alias equivalent to `--deep 1`.
 - **Naming**: bare adjective. Subsumed the older `--follow-calls` flag.
-- **Verified against**: `src/argparse.js:305`
+- **Verified against**: `src/argparse.js` (`deep`)
 
 #### `--comments-only [target]`
 
@@ -2245,7 +2281,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **JSDoc attribution (class / file)**: a JSDoc block (or any contiguous comment block) immediately preceding a method or top-level declaration is attributed to that method/decl in the output instead of falling under `(class scope)` / `(file scope)`.
   - The renderer walks backward from each method's `startLine` through contiguous comment-occupied lines (using a `commentLines` line-set the extractor exposes on the digest) and extends the method's effective start to the top of the block.
   - Walk-backward is capped at the previous method's `endLine + 1`, so attribution never overshoots.
-- **Verified against**: `src/argparse.js:306`
+- **Verified against**: `src/argparse.js` (`comments_only`)
 
 ### Native binaries
 
@@ -2279,7 +2315,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Identical file detection across an index (vendored libraries, copy-pasted modules).
 - **Couples with**: `--max-results`.
 - **Naming**: bare noun.
-- **Verified against**: `src/argparse.js:309`
+- **Verified against**: `src/argparse.js` (`dupefiles`)
 
 #### `--func-dupes <n>`
 
@@ -2287,7 +2323,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Identical function detection within the index.
 - **Couples with**: `--max-results`.
 - **Naming**: abbreviated noun-noun.
-- **Verified against**: `src/argparse.js:310`
+- **Verified against**: `src/argparse.js` (`func_dupes`)
 
 #### `--near-dupes <n>`
 
@@ -2295,7 +2331,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Finding functions that *should* be the same but drifted.
 - **Couples with**: same as `--func-dupes`.
 - **Naming**: parallels `--func-dupes`.
-- **Verified against**: `src/argparse.js:311`
+- **Verified against**: `src/argparse.js` (`near_dupes`)
 
 #### `--struct-dupes <n>`
 
@@ -2303,7 +2339,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Cross-codebase function similarity detection — finds functions whose shape matches even after rename / refactor.
 - **Couples with**: `--show-funcstring`, `--struct-diff`, `--struct-diff-all`, `--show-sources`, `--cross-source-only`.
 - **Naming**: abbreviated `struct-` prefix.
-- **Verified against**: `src/argparse.js:312`
+- **Verified against**: `src/argparse.js` (`struct_dupes`)
 
 #### `--show-funcstring [name|hash]`
 
@@ -2311,7 +2347,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Reading the structural fingerprint of a specific function.
 - **Couples with**: `--struct-dupes`, `--funcstr-hashes`.
 - **Naming**: verb-noun.
-- **Verified against**: `src/argparse.js:313`
+- **Verified against**: `src/argparse.js` (`show_funcstring`)
 
 #### `--struct-diff <name>`
 
@@ -2319,7 +2355,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: When you've found a structural dupe group and want to see what differs.
 - **Couples with**: `--struct-dupes`.
 - **Naming**: parallels `--struct-dupes`.
-- **Verified against**: `src/argparse.js:314`
+- **Verified against**: `src/argparse.js` (`struct_diff`)
 
 #### `--struct-diff-all <n>`
 
@@ -2327,7 +2363,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: High-level overview of all dupe-group differences.
 - **Couples with**: `--show-sources`, `--cross-source-only`.
 - **Naming**: same family.
-- **Verified against**: `src/argparse.js:315`
+- **Verified against**: `src/argparse.js` (`struct_diff_all`)
 
 #### `--show-sources`
 
@@ -2335,7 +2371,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Disambiguating which source each variant came from in cross-codebase analysis.
 - **Couples with**: `--struct-diff-all`, `--string-call-diff-all`.
 - **Naming**: imperative verb-noun.
-- **Verified against**: `src/argparse.js:316`
+- **Verified against**: `src/argparse.js` (`show_sources`)
 
 #### `--cross-source-only`
 
@@ -2343,7 +2379,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Hiding within-project duplicates to focus on cross-project matches.
 - **Couples with**: `--struct-diff-all`, `--string-call-diff-all`.
 - **Naming**: hyphenated boolean.
-- **Verified against**: `src/argparse.js:317`
+- **Verified against**: `src/argparse.js` (`cross_source_only`)
 
 #### `--string-call-dupes <n>`
 
@@ -2351,7 +2387,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Semantic-signature matching even when structure has been reshaped (bundlers/minifiers).
 - **Couples with**: `--string-call-diff-all`, `--show-sources`, `--cross-source-only`.
 - **Naming**: compound `string-call-` prefix.
-- **Verified against**: `src/argparse.js:318`
+- **Verified against**: `src/argparse.js` (`string_call_dupes`)
 
 #### `--string-call-diff-all <n>`
 
@@ -2359,7 +2395,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Detailed view of the matches that `--string-call-dupes` summarizes.
 - **Couples with**: `--show-sources`, `--cross-source-only`.
 - **Naming**: parallels `--struct-diff-all`.
-- **Verified against**: `src/argparse.js:319`
+- **Verified against**: `src/argparse.js` (`string_call_diff_all`)
 
 #### `--cmp-string-call-dupes <score>`
 
@@ -2367,7 +2403,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Deobfuscating bundled code against its source libraries.
 - **Couples with**: `--fingerprint-work`, `--fingerprint-ref`, `--fingerprint-min-tokens`, `--show-tokens`, `--load-fingerprints`.
 - **Naming**: `--cmp-X` prefix for "compare".
-- **Verified against**: `src/argparse.js:320`
+- **Verified against**: `src/argparse.js` (`cmp_string_call_dupes`)
 
 #### `--notable-funcstr-matches <n>`
 
@@ -2375,7 +2411,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Finding cross-codebase function reuse with surprising rename patterns.
 - **Couples with**: `--nf-min-lines`, `--nf-min-surprise`, `--nf-sort`, `--nf-tight`, `--filter`.
 - **Naming**: long descriptive name. The `--nf-*` modifier flags use an abbreviated namespace — see Couplings.
-- **Verified against**: `src/argparse.js:321`
+- **Verified against**: `src/argparse.js` (`notable_funcstr_matches`)
 
 #### `--nf-min-lines <n>` / `--nf-min-surprise <f>` / `--nf-sort <peak|mean|lines>` / `--nf-tight`
 
@@ -2383,7 +2419,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Tuning the notable-funcstr search to a specific corpus or use case.
 - **Couples with**: `--notable-funcstr-matches` (only meaningful in combination).
 - **Naming**: abbreviated `nf-` namespace.
-- **Verified against**: `src/argparse.js:318-321`
+- **Verified against**: `src/argparse.js` (`nf_min_lines`, `nf_min_surprise`, `nf_sort`, `nf_tight`)
 
 #### `--funcstr-hashes <min-lines>`
 
@@ -2391,7 +2427,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Cross-index funcstring intersection via shell pipelines (`awk`, `sort`, `join`).
 - **Couples with**: `--fh-tight`. Independent of the index modifications; pure data dump.
 - **Naming**: noun-noun.
-- **Verified against**: `src/argparse.js:326`
+- **Verified against**: `src/argparse.js` (`funcstr_hashes`)
 
 #### `--fh-tight`
 
@@ -2399,7 +2435,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Comparison with results from `--nf-tight` etc. when consistency of hashing strictness matters.
 - **Couples with**: `--funcstr-hashes`.
 - **Naming**: abbreviated `fh-` namespace.
-- **Verified against**: `src/argparse.js:327`
+- **Verified against**: `src/argparse.js` (`fh_tight`)
 
 #### `--fingerprint-min-tokens <n>`
 
@@ -2407,7 +2443,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Avoiding false positives from tiny-fingerprint functions where random overlap can score high.
 - **Couples with**: `--cmp-string-call-dupes`, `--build-fp-renames`.
 - **Naming**: long descriptive form.
-- **Verified against**: `src/argparse.js:328`
+- **Verified against**: `src/argparse.js` (`fingerprint_min_tokens`)
 
 #### `--fingerprint-work <pattern>` / `--fingerprint-ref <pattern>`
 
@@ -2415,7 +2451,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Restricting cross-source comparisons to specific reference libraries.
 - **Couples with**: `--cmp-string-call-dupes`, `--build-fp-renames`.
 - **Naming**: parallels — `work` and `ref` (reference) sides.
-- **Verified against**: `src/argparse.js:325-326`
+- **Verified against**: `src/argparse.js` (`fingerprint_work`, `fingerprint_ref`)
 
 #### `--show-tokens`
 
@@ -2423,7 +2459,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Auditing why a fingerprint match scored high.
 - **Couples with**: `--cmp-string-call-dupes`.
 - **Naming**: imperative verb-noun.
-- **Verified against**: `src/argparse.js:331`
+- **Verified against**: `src/argparse.js` (`show_tokens`)
 
 #### `--build-fp-renames [score]` (alias: `--build-fingerprint-renames`)
 
@@ -2431,7 +2467,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Adding fingerprint-derived renames to an existing rename map.
 - **Couples with**: `--dry-run`, `--fp-classes`, `--clean-fp`, `--fingerprint-min-tokens`, `--load-fingerprints`, `--fingerprint-work`, `--fingerprint-ref`.
 - **Naming**: parallels `--build-rename-map`.
-- **Verified against**: `src/argparse.js:332`
+- **Verified against**: `src/argparse.js` (`build_fp_renames`)
 
 #### `--dry-run`
 
@@ -2439,7 +2475,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Preview before commit. Universal Unix idiom.
 - **Couples with**: `--build-fp-renames`.
 - **Naming**: standard idiom.
-- **Verified against**: `src/argparse.js:333`
+- **Verified against**: `src/argparse.js` (`dry_run`)
 
 #### `--fp-classes`
 
@@ -2447,7 +2483,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Whole-class renaming when individual method matches concentrate within one class.
 - **Couples with**: `--build-fp-renames`.
 - **Naming**: abbreviated `fp-` namespace, parallel with `--nf-*`, `--fh-*`.
-- **Verified against**: `src/argparse.js:334`
+- **Verified against**: `src/argparse.js` (`fp_classes`)
 
 #### `--save-fingerprints <path>`
 
@@ -2455,7 +2491,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Building a library of `.fp.json` reference files for cross-codebase comparison without re-indexing.
 - **Couples with**: independent (operates on an existing index, writes out).
 - **Naming**: verb-noun.
-- **Verified against**: `src/argparse.js:335`
+- **Verified against**: `src/argparse.js` (`save_fingerprints`)
 
 #### `--load-fingerprints <path>...`
 
@@ -2463,7 +2499,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Comparing against multiple library `.fp.json` files in one run.
 - **Couples with**: `--cmp-string-call-dupes`, `--build-fp-renames`.
 - **Naming**: parallels `--save-fingerprints`. **Notable**: when combined with `--build-fp-renames`, each loaded file is copied into the index's `fingerprints/` subdirectory — see Couplings.
-- **Verified against**: `src/argparse.js:336`
+- **Verified against**: `src/argparse.js` (`load_fingerprints`)
 
 #### `--clean-fp`
 
@@ -2471,7 +2507,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Backing out a noisy `_FP_` pass without hand-editing.
 - **Couples with**: `--build-fp-renames`.
 - **Naming**: abbreviated `fp` namespace.
-- **Verified against**: `src/argparse.js:337`
+- **Verified against**: `src/argparse.js` (`clean_fp`)
 
 #### `--fc-common-df <n>`
 
@@ -2514,7 +2550,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Understanding the command surface of an unfamiliar codebase. Especially useful in reverse-engineering bundled tools.
 - **Couples with**: `--filter`.
 - **Naming**: noun-noun.
-- **Verified against**: `src/argparse.js:340`
+- **Verified against**: `src/argparse.js` (`command_catalog`)
 
 #### `--string-table [filter]` (alias: `--strings`)
 
@@ -2522,7 +2558,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Surfacing the literal vocabulary of a codebase — often a navigation signal (error messages, URLs, etc.).
 - **Couples with**: `--max-results`, `--filter`.
 - **Naming**: noun-noun primary; `--strings` alias for typing convenience.
-- **Verified against**: `src/argparse.js:341`
+- **Verified against**: `src/argparse.js` (`string_table`)
 
 #### `--breadcrumbs`
 
@@ -2530,7 +2566,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Understanding observability surface (telemetry calls, log levels, event categories).
 - **Couples with**: `--verbose` (expands per-function rollup), `--filter`. Known noisy on small / non-telemetry corpora — see issue #47.
 - **Naming**: metaphorical noun.
-- **Verified against**: `src/argparse.js:342`
+- **Verified against**: `src/argparse.js` (`breadcrumbs`)
 
 #### `--prompt-catalog` (alias: `--prompts`)
 
@@ -2538,7 +2574,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Auditing how an LLM-using codebase prompts the model — useful for reverse-engineering Claude Code, identifying jailbreak vectors, AI-safety analysis.
 - **Couples with**: independent.
 - **Naming**: noun-noun primary; `--prompts` alias for typing.
-- **Verified against**: `src/argparse.js:343`
+- **Verified against**: `src/argparse.js` (`prompt_catalog`)
 
 #### `--file-bookends [N]`
 
@@ -2546,7 +2582,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Quick head+tail view of files in an index, with renames applied. Useful for bundle analysis.
 - **Couples with**: `--filter`, `--include-path`.
 - **Naming**: metaphorical noun.
-- **Verified against**: `src/argparse.js:204`
+- **Verified against**: `src/argparse.js` (`file_bookends`)
 
 #### `--bundle-seams [FILE]`
 
@@ -2554,7 +2590,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Splitting a single huge bundled file into virtual sub-files for analysis.
 - **Couples with**: `--seam-verbose`, `--filter`, `--include-path`, `--exclude-path`.
 - **Naming**: noun-noun.
-- **Verified against**: `src/argparse.js:205`
+- **Verified against**: `src/argparse.js` (`bundle_seams`)
 
 #### `--seam-verbose`
 
@@ -2562,7 +2598,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Module-to-original-package attribution when bundlers leak hints (paths starting with `node_modules/...`, license comments).
 - **Couples with**: `--bundle-seams`.
 - **Naming**: descriptive.
-- **Verified against**: `src/argparse.js:206`
+- **Verified against**: `src/argparse.js` (`seam_verbose`)
 
 #### `--digest <target>`
 
@@ -2573,7 +2609,7 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 - **Good for**: Self-contained summary of any unit of code — function, class, or file — for human orientation, as LLM-analysis preamble, or for capturing point-in-time documentation. The unit-of-summary primitive.
 - **Couples with**: `--with-digest` (composer for `--analyze`; today function-only on the analyze side — class/file analyze-with-digest is future work). File digest's dependency-edges section uses the same import-graph data as `--file-map`. `-v` / `--verbose` includes the COMMENTS section inline (default: stubbed with hint pointing to `--comments-only`).
 - **Naming**: noun-only. Target type is auto-detected — no separate `--class-digest` / `--file-digest` flags. Path-shaped target (contains `/` or `\` or known file extension) routes to file digest; otherwise tries function/class index. Precedence on name ambiguity: class > function. Bare filename fuzzy-matches a unique suffix (e.g. `multisect.js` → `src/core/multisect.js` if unique; reports ambiguity otherwise).
-- **Verified against**: `src/argparse.js:207`
+- **Verified against**: `src/argparse.js` (`digest`)
 
 ---
 

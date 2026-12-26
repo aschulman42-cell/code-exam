@@ -143,6 +143,31 @@ test('local: --model selects the local loop with the loaded holder; no key is ne
   assert.match(text, /ⓘ Based on 1 model tool call: digest\./);
 });
 
+test('local: --live-today-date reaches the local loop, and is off without it', async () => {
+  // It was read by the claim, analyze and overview paths and dropped here, so
+  // a local --ask-ai always ran with the date pinned whatever was typed
+  // (cli-findings-left-open, 2026-12-26).
+  const holder = { _localModel: { contextSize: 8192 }, reproducible: false, ensureLocalModel: async () => ({ ok: true }), acquireSharedSequence: async () => ({}) };
+  const run = async (extra) => {
+    const c = capture(); const seen = {};
+    const runner = { runChatToolLoopLocal: async (o) => { seen.opts = o; return { answer: 'Local answer.', content: [] }; } };
+    const code = await doAskAi({ ask_ai: 'q?', index_path: fakeIndexDir(), llm: '', model: '/models/m.gguf', ...extra },
+      { ...c.deps, chatRunner: runner, localHolder: holder });
+    assert.equal(code, 0);
+    return seen.opts;
+  };
+  assert.equal((await run({ live_today_date: true })).liveTodayDate, true);
+  assert.equal((await run({})).liveTodayDate, false);
+});
+
+test('the local chat loop hands liveTodayDate to the session it opens', () => {
+  // No model is loaded in this suite, so this reads the one line that opens the
+  // session: the option must travel from the loop's parameters into chatSessionOptions.
+  const src = fs.readFileSync(new URL('../src/core/chat-runner.js', import.meta.url), 'utf8');
+  assert.match(src, /export async function runChatToolLoopLocal\(\{[^\n]*\bliveTodayDate = false\b/);
+  assert.match(src, /chatSessionOptions\(sequence, \{ systemPrompt: system, liveTodayDate \}\)/);
+});
+
 test('an openai-compatible engine goes to the OpenAI loop with its base URL for gemini', async () => {
   const c = capture();
   const seen = {};

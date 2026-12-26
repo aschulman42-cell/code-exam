@@ -21,6 +21,7 @@ import { aiOverviewPrompt, LOCAL_ENGINE_GROUNDING } from '../src/core/ai-overvie
 import fs from 'node:fs';
 import { ggufContextOptions, PINNED_TODAY_DATE, DATE_INJECTING_WRAPPERS, ggufDescriptor } from '../src/core/llm-runner.js';
 import { parseArgs } from '../src/argparse.js';
+import { overviewContextLadder } from '../src/core/ai-overview-local.js';
 
 // --flash-attention (#306 fix-list 17, F23). Frees 0.5 GB (Gemma-3-12B) to
 // 2.3 GB (gpt-oss-20b) of VRAM at ctx 16384 — the difference between a 20B
@@ -540,4 +541,17 @@ test('--local-reasoning off/on set and clear CE_DISABLE_LOCAL_REASONING (flag wi
     if (savedEnv === undefined) delete process.env.CE_DISABLE_LOCAL_REASONING;
     else process.env.CE_DISABLE_LOCAL_REASONING = savedEnv;
   }
+});
+
+test('the context sizes a local Overview by AI tries: the one asked for, then every standard size below it', () => {
+  // It was [asked, 8192, 4096, 2048] whatever was asked: a 24576 that did not
+  // fit dropped straight to 8192 past 16384, and a 4096 that did not fit went
+  // UP to 8192 and then tried 4096 a second time (cli-findings-left-open, 2026-12-26).
+  assert.deepStrictEqual(overviewContextLadder(16384), [16384, 8192, 4096, 2048]);   // the default: unchanged
+  assert.deepStrictEqual(overviewContextLadder(24576), [24576, 16384, 8192, 4096, 2048]);
+  assert.deepStrictEqual(overviewContextLadder(32768), [32768, 16384, 8192, 4096, 2048]);
+  assert.deepStrictEqual(overviewContextLadder(8192), [8192, 4096, 2048]);
+  assert.deepStrictEqual(overviewContextLadder(4096), [4096, 2048]);
+  assert.deepStrictEqual(overviewContextLadder(2048), [2048]);
+  assert.deepStrictEqual(overviewContextLadder(6000), [6000, 4096, 2048]);
 });

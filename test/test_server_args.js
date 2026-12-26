@@ -11,10 +11,11 @@
 // real server, since the refusal is only worth something if the launch obeys it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseServerArgs, closestServerOption, SERVER_OPTIONS } from '../src/core/server-args.js';
+import { parseServerArgs, closestServerOption, SERVER_OPTIONS, overviewCloudModel } from '../src/core/server-args.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const none = { existsSync: () => false };
@@ -119,6 +120,27 @@ describe('index paths and the default engine', () => {
     assert.strictEqual(local.error.code, 1);
     assert.match(local.error.message, /--llm selects a CLOUD provider/);
     assert.strictEqual(parse('--llm', 'nosuchprovider').error.code, 1);
+  });
+});
+
+describe('which cloud model the GUI Overview by AI runs', () => {
+  const llm = { defaultClaudeModel: 'claude-opus-x', defaultOpenAIModel: 'gpt-x', defaultGeminiModel: 'gemini-x' };
+  it('claude: the request, then the server --claude-model, then CE_AI_OVERVIEW_MODEL', () => {
+    assert.strictEqual(overviewCloudModel({ engine: 'claude', requested: 'asked', serverLLM: llm, env: { CE_AI_OVERVIEW_MODEL: 'env-m' } }), 'asked');
+    // The route skipped the server default: Chat and Analyze ran --claude-model
+    // and the Overview beside them ran something else (cli-findings-left-open).
+    assert.strictEqual(overviewCloudModel({ engine: 'claude', requested: '', serverLLM: llm, env: { CE_AI_OVERVIEW_MODEL: 'env-m' } }), 'claude-opus-x');
+    assert.strictEqual(overviewCloudModel({ engine: 'claude', requested: '', serverLLM: { ...llm, defaultClaudeModel: null }, env: { CE_AI_OVERVIEW_MODEL: 'env-m' } }), 'env-m');
+    assert.strictEqual(overviewCloudModel({ engine: 'claude', requested: '', serverLLM: { ...llm, defaultClaudeModel: null }, env: {} }), undefined);
+  });
+  it('openai and gemini: the request, then the server default for that engine', () => {
+    assert.strictEqual(overviewCloudModel({ engine: 'openai', requested: '', serverLLM: llm, env: { CE_AI_OVERVIEW_MODEL: 'env-m' } }), 'gpt-x');
+    assert.strictEqual(overviewCloudModel({ engine: 'gemini', requested: '', serverLLM: llm, env: {} }), 'gemini-x');
+    assert.strictEqual(overviewCloudModel({ engine: 'gemini', requested: 'asked', serverLLM: llm, env: {} }), 'asked');
+  });
+  it('the route in src/server.js chooses through it', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'server.js'), 'utf8');
+    assert.match(src, /const cloudModel = overviewCloudModel\(\{ engine: cloudEngine, requested: q\.model, serverLLM, env: process\.env \}\)/);
   });
 });
 

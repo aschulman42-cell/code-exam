@@ -434,7 +434,7 @@ const _asChatText = (c) => Array.isArray(c)
 // model drive a multi-turn function-calling loop via session.prompt(...,
 // { functions }). Returns the SAME { content, answer } shape as the Claude loop
 // so the routes and the GUI stay engine-agnostic. Air-gapped-safe: no cloud call.
-export async function runChatToolLoopLocal({ messages, index, indexName, fileCount, mode, onToolCall, maxTokens = null, local, withLock = (fn) => fn(), localToolNames = LOCAL_CHAT_TOOLS, log = console.log }) {
+export async function runChatToolLoopLocal({ messages, index, indexName, fileCount, mode, onToolCall, maxTokens = null, local, withLock = (fn) => fn(), localToolNames = LOCAL_CHAT_TOOLS, liveTodayDate = false, log = console.log }) {
   if (!local) throw new Error('local chat: no local model holder was supplied');
   // #248: serialize the entire local request (setIndex + shared-sequence chat)
   // so a concurrent local request can neither repoint the tool index mid-loop
@@ -558,7 +558,7 @@ export async function runChatToolLoopLocal({ messages, index, indexName, fileCou
   const sequence = await acquireSequence();
   let session;
   try {
-    session = new LlamaChatSession(await chatSessionOptions(sequence, { systemPrompt: system }));
+    session = new LlamaChatSession(await chatSessionOptions(sequence, { systemPrompt: system, liveTodayDate }));
     // node-llama-cpp's Gemma wrapper silently drops systemPrompt (verified on
     // 3.19.0 with the official QAT GGUF: system-turn instructions have no
     // effect; the same text in a user turn works). For Gemma only, fold the

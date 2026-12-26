@@ -436,6 +436,9 @@ export function doListTraining(index, args) {
 
   const loops = training.filter(t => t.kind === 'training-loop');
   const harnesses = training.filter(t => t.kind === 'training-harness');
+  // Tracking calls (MLflow, W&B, ...) are listed as rows too, so the summary counts them:
+  // it named loops and harnesses only, and a listing of nothing but tracking rows read "0 ... 0".
+  const tracking = training.filter(t => t.kind === 'tracking');
   const tierB = training.filter(t => t.tier === 'B').length;
   const byFam = {};
   for (const t of training) byFam[t.family] = (byFam[t.family] || 0) + 1;
@@ -446,8 +449,8 @@ export function doListTraining(index, args) {
     ? (Number(args.max_results) || 0) : 0;
   const shown = max > 0 ? training.slice(0, max) : training;
 
-  console.log(`\n${loops.length} training-loop sites, ${harnesses.length} harness defs (${famSummary}; ${tierB} heuristic .fit)`
-    + `${max > 0 && training.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  console.log(`\n${loops.length} training-loop sites, ${harnesses.length} harness defs${tracking.length ? `, ${tracking.length} experiment-tracking call${tracking.length === 1 ? '' : 's'}` : ''} (${famSummary}; ${tierB} heuristic .fit)`
+    + `${args.verbose && max > 0 && training.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -796,7 +799,7 @@ export function doListTools(index, args) {
   const shown = max > 0 ? tools.slice(0, max) : tools;
 
   console.log(`\n${tools.length} tool sites — ${kindSummary} (${fwSummary}; ${heur} heuristic)`
-    + `${max > 0 && tools.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && tools.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -843,7 +846,7 @@ export function doListLlmCalls(index, args) {
   const shown = max > 0 ? calls.slice(0, max) : calls;
 
   console.log(`\n${calls.length} LLM-call sites — ${kindSummary} (${provSummary}; ${heur} heuristic)`
-    + `${max > 0 && calls.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && calls.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -894,7 +897,7 @@ export function doListInference(index, args) {
   const shown = max > 0 ? inf.slice(0, max) : inf;
 
   console.log(`\n${gen.length} generation, ${infr.length} inference (${famSummary}; ${heur} heuristic)`
-    + `${max > 0 && inf.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && inf.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -944,7 +947,7 @@ export function doListDatasets(index, args) {
   const shown = max > 0 ? datasets.slice(0, max) : datasets;
 
   console.log(`\n${defs.length} dataset defs, ${loaders.length} loaders (${famSummary}; ${builtins} built-in)`
-    + `${max > 0 && datasets.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && datasets.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const d of shown) {
@@ -995,7 +998,7 @@ export function doListKernels(index, args) {
 
   console.log(`\n${defs.length} kernel defs (${defSummary}), ${launches.length} launches, `
     + `${devfns.length} device fns`
-    + `${max > 0 && kernels.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && kernels.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const k of shown) {
@@ -1042,7 +1045,7 @@ export function doListMultimodal(index, args) {
   const shown = max > 0 ? items.slice(0, max) : items;
 
   console.log(`\n${items.length} multimodal/vision site${items.length === 1 ? '' : 's'} (${kindSummary})`
-    + `${max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -1091,7 +1094,7 @@ export function doListExplainability(index, args) {
   const shown = max > 0 ? items.slice(0, max) : items;
 
   console.log(`\n${items.length} explainability/analysis site${items.length === 1 ? '' : 's'} (${kindSummary}) across ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}: ${libs.join(', ')}`
-    + `${max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -1133,7 +1136,7 @@ export function doListPostTraining(index, args) {
   const shown = max > 0 ? items.slice(0, max) : items;
 
   console.log(`\n${items.length} post-training/fine-tuning site${items.length === 1 ? '' : 's'} (${kindSummary})`
-    + `${max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -1179,7 +1182,7 @@ export function doListReasoning(index, args) {
   const shown = max > 0 ? items.slice(0, max) : items;
 
   console.log(`\n${items.length} reasoning-prompt site${items.length === 1 ? '' : 's'} (${kindSummary})`
-    + `${max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+    + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
 
   const printCaveat = () => {
     console.log('');
@@ -1249,7 +1252,7 @@ export function doListArtifacts(index, args) {
   const shown = max > 0 ? artifacts.slice(0, max) : artifacts;
 
   console.log(`\n${artifacts.length} artifact sites (${summary}; ${mech} mechanical, ${heur} heuristic)`
-    + `${max > 0 && artifacts.length > max ? `; showing ${shown.length}` : ''}:\n`);
+    + `${args.verbose && max > 0 && artifacts.length > max ? `; showing ${shown.length}` : ''}:\n`);
 
   if (args.verbose) {
     // -v: full per-site line with the source snippet.
@@ -1310,7 +1313,7 @@ export function doListModels(index, args) {
   const shown = max > 0 ? models.slice(0, max) : models;
 
   console.log(`\n${models.length} model classes (${summary})`
-    + `${max > 0 && models.length > max ? `; showing ${shown.length}` : ''}:\n`);
+    + `${args.verbose && max > 0 && models.length > max ? `; showing ${shown.length}` : ''}:\n`);
 
   if (args.verbose) {
     // -v: full inheritance chain per model (Class -> parent -> ... -> base),

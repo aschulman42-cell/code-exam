@@ -22,12 +22,30 @@ test('CI/CD: GitHub Actions / GitLab / CircleCI by path/filename', () => {
   assert.equal(kind('.circleci/config.yml', []), 'circleci');
 });
 
-test('Containers: docker-compose (bare Dockerfile is deferred — not indexed)', () => {
+test('Containers: docker-compose, and a Dockerfile by the names the index admits', () => {
   assert.equal(kind('docker-compose.yml', []), 'docker-compose');
   assert.equal(kind('deploy/compose.yaml', []), 'docker-compose');
-  // bare Dockerfile is intentionally NOT classified yet (#168 follow-up: needs
-  // a core indexer change to index extensionless files).
-  assert.equal(classifyInfraFile('Dockerfile', []), null);
+  // The index has admitted Dockerfile and *.dockerfile by name since 2026-10-18
+  // (DEPENDENCY_FILE_RE in src/utils.js), and this listing went on saying they
+  // were not indexed and reporting none (cli-findings-left-open, 2026-12-26).
+  assert.deepEqual(classifyInfraFile('Dockerfile', []), { cell: 'Containers', kind: 'dockerfile', tag: 'mechanical', line: 1 });
+  assert.equal(cell('services/api/dockerfile', []), 'Containers');
+  assert.equal(kind('docker/app.dockerfile', []), 'dockerfile');
+});
+
+test('Containers: only the Dockerfile names the index admits; a Jenkinsfile is still not indexed', async () => {
+  const { isDependencyFileName } = await import('../src/utils.js');
+  // Every name the classifier calls a Dockerfile must be one the index holds,
+  // or the cell would promise rows that can never appear.
+  for (const n of ['Dockerfile', 'dockerfile', 'app.dockerfile']) {
+    assert.ok(isDependencyFileName(n), n + ' is admitted by name');
+    assert.equal(kind(n, []), 'dockerfile');
+  }
+  // Dockerfile.dev is NOT admitted by name, so it is not claimed here either.
+  assert.equal(isDependencyFileName('Dockerfile.dev'), false);
+  assert.equal(classifyInfraFile('Dockerfile.dev', []), null);
+  assert.equal(isDependencyFileName('Jenkinsfile'), false);
+  assert.equal(classifyInfraFile('Jenkinsfile', []), null);
 });
 
 test('IaC: Terraform / Pulumi (mechanical), CloudFormation / Ansible (heuristic)', () => {

@@ -17,10 +17,11 @@
  * mirroring the AI/ML cells' tier honesty.
  *
  * Scope (first cut, #168): everything reachable from already-indexed YAML/JSON
- * plus Terraform (`.tf`/`.tfvars`, added to DEFAULT_EXTENSIONS). Extensionless
- * `Dockerfile`/`Jenkinsfile` are NOT yet indexed (would need a core `_walkDir`
- * change — out of this cut's scope, tracked as a #168 follow-up); docker-compose
- * covers the Containers cell and the `.yml` CI configs cover CI/CD meanwhile.
+ * plus Terraform (`.tf`/`.tfvars`, added to DEFAULT_EXTENSIONS), and since
+ * 2026-12-26 a `Dockerfile` / `*.dockerfile`, which the index has admitted by
+ * name since 2026-10-18 (DEPENDENCY_FILE_RE in src/utils.js). A `Jenkinsfile`
+ * and a `Dockerfile.dev` are still not indexed (no name rule admits them), so
+ * they are not classified here; the `.yml` CI configs cover CI/CD meanwhile.
  */
 
 export const INFRA_CELLS = ['Containers', 'Kubernetes', 'IaC', 'Cloud', 'CI/CD'];
@@ -100,9 +101,13 @@ export function classifyInfraFile(relPath, lines = []) {
   if (baseLower === '.travis.yml')
     return { cell: 'CI/CD', kind: 'travis', tag: 'mechanical', line: 1 };
 
-  // --- Containers (docker-compose; bare Dockerfile deferred — not indexed) ---
+  // --- Containers: docker-compose, and a Dockerfile under the two names the
+  // index admits (keep in step with DEPENDENCY_FILE_RE: a name classified here
+  // that the index never holds would be a row that can never appear) ---
   if (/^(docker-compose|compose)\.ya?ml$/.test(baseLower))
     return { cell: 'Containers', kind: 'docker-compose', tag: 'mechanical', line: 1 };
+  if (baseLower === 'dockerfile' || baseLower.endsWith('.dockerfile'))
+    return { cell: 'Containers', kind: 'dockerfile', tag: 'mechanical', line: 1 };
 
   // --- IaC: Terraform / Pulumi (mechanical) ---
   if (ext === '.tf' || ext === '.tfvars')

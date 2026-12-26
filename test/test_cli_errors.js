@@ -272,3 +272,48 @@ describe('values and combinations that used to be accepted in silence', () => {
     assert.doesNotMatch(String(two.note || ''), /no second numbered claim/);
   });
 });
+
+// The AI/ML listings group their rows by default and apply --max-results to the
+// -v rows only. Their headers said "showing N rows" either way, over a table that
+// showed all of them; and --training's summary counted loops and harnesses while
+// listing tracking calls too (cli-findings-left-open, 2026-12-26).
+describe('an AI/ML listing header says only what the listing does', () => {
+  let dir; let idx;
+  const run = (...a) => { const r = runCE('--index-path', idx, ...a); assert.equal(r.status, 0, r.stderr.slice(0, 300)); return r.stdout; };
+  before(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-aiml-hdr-'));
+    fs.mkdirSync(path.join(dir, 'src'));
+    fs.writeFileSync(path.join(dir, 'src', 'train.py'), [
+      'import torch', 'import mlflow', 'from transformers import AutoModel', '', '',
+      'def train(model, opt, data):', '    for x in data:', '        loss = model(x)', '        loss.backward()', '        opt.step()',
+      '    mlflow.log_metric("loss", 1.0)', '    mlflow.log_param("lr", 0.1)', '', '',
+      'def infer(model):', '    model.eval()', '    with torch.no_grad():', '        out = model.generate(max_new_tokens=5)',
+      '    torch.save(model, "m.pt")', '    other = AutoModel.from_pretrained("bert-base-uncased")', '    return out, other', '',
+    ].join('\n'));
+    idx = path.join(dir, '.idx');
+    const b = runCE('--build-index', path.join(dir, 'src'), '--index-path', idx);
+    assert.equal(b.status, 0, b.stderr.slice(0, 300));
+  });
+  after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+  const dataRows = (out) => out.split(/\r?\n/).filter((l) => /^~?(HF|PyTorch|MLflow|HF\/PyTorch)\s/.test(l)).length;
+
+  for (const [opt, rows] of [['--inference', 3], ['--artifacts', 2], ['--training', 3]]) {
+    it(`${opt} --max-results 1 without -v: every grouped row is listed, and the header does not say "showing"`, () => {
+      const all = run(opt);
+      const capped = run(opt, '--max-results', '1');
+      assert.equal(dataRows(all), rows, all);
+      assert.equal(dataRows(capped), rows, 'the limit is not applied to the grouped table');
+      assert.doesNotMatch(capped, /showing \d/);
+    });
+    it(`${opt} -v --max-results 1: the limit is applied, and the header says so`, () => {
+      assert.match(run(opt, '-v', '--max-results', '1'), /; showing 1( rows)?:/);
+    });
+  }
+
+  it('--training counts the experiment-tracking calls it lists', () => {
+    const out = run('--training');
+    assert.match(out, /2 training-loop sites, 0 harness defs, 2 experiment-tracking calls \(/);
+    assert.match(out, /^MLflow\s+tracking\s/m);
+  });
+});

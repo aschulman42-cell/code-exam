@@ -158,3 +158,18 @@ export function parseServerArgs(argv, { existsSync = fs.existsSync } = {}) {
 
   return { args, warnings, error };
 }
+
+/**
+ * Which cloud model the GUI's Overview by AI runs: what the request named, then
+ * the server's default for that engine, then (Claude only) CE_AI_OVERVIEW_MODEL.
+ * Undefined leaves the choice to the engine's own default. The route used to
+ * skip the server's --claude-model, so the Overview ran a different model from
+ * the Chat and Analyze beside it; the command line already read
+ * `--claude-model` first (src/index.js).
+ */
+export function overviewCloudModel({ engine, requested, serverLLM = {}, env = process.env } = {}) {
+  if (requested) return requested;
+  if (engine === 'openai') return serverLLM.defaultOpenAIModel || undefined;
+  if (engine === 'gemini') return serverLLM.defaultGeminiModel || undefined;
+  return serverLLM.defaultClaudeModel || env.CE_AI_OVERVIEW_MODEL || undefined;
+}

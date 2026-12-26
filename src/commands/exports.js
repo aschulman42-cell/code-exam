@@ -21,14 +21,15 @@ import { extractExports } from '../core/exports.js';
 import { extractImports } from '../core/imports.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
-import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, CATALOG_VERSION } from '../core/import-join.js';
+import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, whoUsesSnapshot, whoUsesLost, CATALOG_VERSION } from '../core/import-join.js';
 
 const CAP = 50;  // same default + explicit --max-results override as census
 
 // ---------------------------------------------------------------------------
 // --emit-catalog (#162): write the library-keyed, de-duped export catalog to
-// a JSON file instead of the console. Appendable — merges into an existing
-// file by index identity unless --catalog-replace.
+// a JSON file instead of the console. The library entries merge into an
+// existing file by index identity unless --catalog-replace. Who-uses data does
+// NOT carry across writes (see whoUsesSnapshot); each emit names what it dropped.
 // ---------------------------------------------------------------------------
 
 function loadCatalog(file, replace) {
@@ -103,9 +104,14 @@ function catalogSummary(catalog) {
 export function doEmitCatalog(index, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
   const libMap = buildCatalogEntry(index, { indexName: index.indexPath });
+  const usersBefore = whoUsesSnapshot(catalog);
   mergeCatalog(catalog, libMap);
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
+  for (const { library, indexes } of whoUsesLost(usersBefore, catalog)) {
+    process.stderr.write(`[emit-catalog] note: who-uses data for ${library} (from ${indexes.join(', ')}) was dropped: ` +
+      `a single-index emit rewrites the library's entry without it. Run the --multi-index emit again to record it.\n`);
+  }
   process.stderr.write(`[emit-catalog] wrote ${args.emit_catalog}\n`);
 }
 
@@ -113,6 +119,8 @@ export function doEmitCatalog(index, args) {
  *  indexes into ONE catalog file. Returns failure count. */
 export function doEmitCatalogMulti(indexPaths, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
+  // Taken before pass 1: merging an index's own entry back in already drops its who-uses data.
+  const usersBefore = whoUsesSnapshot(catalog);
   let failures = 0;
   const perIndexImports = [];   // {indexName, rows} stashed for the who-uses pass
   // Pass 1: build the library catalog (de-duped) + stash each index's imports.
@@ -140,6 +148,19 @@ export function doEmitCatalogMulti(indexPaths, args) {
   catalogSummary(catalog);
   const withUsers = Object.values(catalog.libraries).filter(l => l.usedBy && Object.keys(l.usedBy).length).length;
   process.stderr.write(`[multi-index] who-uses provenance on ${withUsers} librar${withUsers === 1 ? 'y' : 'ies'}; catalog written to ${args.emit_catalog}\n`);
+  // Who-uses is recomputed from THIS run's indexes. Credits the file carried
+  // from an index that is not in this run are gone, and that is worth a line:
+  // the library entries beside them were kept, so the loss does not show.
+  // (A credit from an index that IS in this run and no longer imports the name
+  // is a true change and is not reported.)
+  const ran = new Set(perIndexImports.map((x) => x.indexName));
+  const absent = new Set();
+  for (const { indexes } of whoUsesLost(usersBefore, catalog)) for (const n of indexes) if (!ran.has(n)) absent.add(n);
+  if (absent.size) {
+    process.stderr.write(`[multi-index] note: who-uses data from ${absent.size} index${absent.size === 1 ? '' : 'es'} not in this run ` +
+      `was dropped (${[...absent].sort().join(', ')}): a --multi-index emit records who uses what from its own list only. ` +
+      `Add ${absent.size === 1 ? 'it' : 'them'} to the list to keep ${absent.size === 1 ? 'it' : 'them'}.\n`);
+  }
   return failures;
 }
 

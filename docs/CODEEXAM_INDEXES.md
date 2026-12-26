@@ -155,6 +155,9 @@ C#, Go, Rust), while **export** extraction is **Python-only today** (no open iss
 catalog ships (a Python-only one would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
+Who-uses data is the exception: a `--multi-index` emit records it from the indexes in that run
+alone, and a single-index emit drops it for the library it rewrites, so build it in one
+`--multi-index` run over every index that should be counted. Each emit says what it dropped.
 For the GUI, start the server with `--exports-catalog <file>` to light up the "Used by" column;
 whenever a catalog is loaded, CodeExam notes which one on stderr, so the join's provenance is
 visible. Export catalogs and portable fingerprint files (`*.fp.json`) are separate, reusable

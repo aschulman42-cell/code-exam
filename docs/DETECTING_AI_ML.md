@@ -382,8 +382,9 @@ loader rows, named for the first name imported; before, only the attribute path
 
 Beyond the AI/ML cells, an **Infrastructure** view (`--infrastructure` / `--infra`)
 surfaces the non-AI operational stack — Containers, Kubernetes, IaC, Cloud, and CI/CD —
-detected mechanically from file shapes (Dockerfiles, K8s manifests, Terraform, CI configs)
-and cloud-SDK usage.
+detected mechanically from file shapes (docker-compose files and Dockerfiles, K8s manifests,
+Terraform, CI configs) and cloud-SDK usage. A Dockerfile is listed under the names the index
+holds by default, `Dockerfile` and `*.dockerfile`; a `Jenkinsfile` is not indexed by default.
 
 ## Handing off: `--emit-harness`
 

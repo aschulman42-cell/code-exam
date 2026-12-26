@@ -1850,11 +1850,15 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              the console — library-keyed and de-duped (one
                              entry per importable library; overlapping indexes
                              keep the richest copy, others noted in
-                             alsoProvidedBy). Appendable: merges into an
-                             existing file by index identity (--catalog-replace
-                             overwrites). Consumed by --imports (#162). A
-                             --multi-index emit also records who-uses
-                             provenance (#162b).
+                             alsoProvidedBy). The library entries merge into
+                             an existing file by index identity
+                             (--catalog-replace overwrites). Consumed by
+                             --imports (#162). A --multi-index emit also
+                             records who-uses provenance (#162b), from the
+                             indexes in that run only: it does not carry over
+                             from an earlier run, and a single-index emit
+                             drops it for its library. Each says what it
+                             dropped.
   --catalog-replace          With --emit-catalog: overwrite an existing catalog
                              file, where the default merges into it.
   --used-by <catalog>        With --exports: annotate each export with the
@@ -1883,7 +1887,9 @@ DISPLAY / FILTERING (query-time, does not affect index build):
   --infrastructure, --infra  Non-AI/ML operational stack (#168): Containers,
                              Kubernetes, IaC (Terraform/CloudFormation/Pulumi/
                              Ansible), and CI/CD (GitHub Actions/GitLab/CircleCI)
-                             by file shape, and a Cloud cell for code that uses a
+                             by file shape (Containers: docker-compose, Dockerfile
+                             and *.dockerfile; a Jenkinsfile is not indexed), and
+                             a Cloud cell for code that uses a
                              cloud provider's SDK. Mechanical findings unmarked,
                              heuristic (content-sniffed) marked ~. Skips vendored
                              and build folders (node_modules, vendor, dist, ...).

@@ -373,6 +373,35 @@ export function annotateUsedBy(catalog, indexName, importRows) {
   return catalog;
 }
 
+/**
+ * Who-uses data as it stands: library -> the indexes credited anywhere in its
+ * `usedBy`, sorted. Taken before a write so the write can say what it dropped
+ * (whoUsesLost): the catalog file is merged into across runs, who-uses data is
+ * not (a --multi-index emit recomputes it from that run's indexes alone, and a
+ * single-index emit rewrites its library's entry without it).
+ */
+export function whoUsesSnapshot(catalog) {
+  const out = {};
+  for (const [lib, entry] of Object.entries((catalog && catalog.libraries) || {})) {
+    const names = new Set();
+    for (const m of Object.values(entry.usedBy || {})) for (const k of Object.keys(m)) names.add(k);
+    if (names.size) out[lib] = [...names].sort();
+  }
+  return out;
+}
+
+/** The credits in a whoUsesSnapshot that the catalog no longer carries: [{library, indexes}]. */
+export function whoUsesLost(before, catalog) {
+  const now = whoUsesSnapshot(catalog);
+  const lost = [];
+  for (const lib of Object.keys(before).sort()) {
+    const kept = new Set(now[lib] || []);
+    const gone = before[lib].filter((n) => !kept.has(n));
+    if (gone.length) lost.push({ library: lib, indexes: gone });
+  }
+  return lost;
+}
+
 export function mergeCatalog(catalog, libMap) {
   catalog.libraries ||= {};
   for (const [lib, entry] of Object.entries(libMap)) {

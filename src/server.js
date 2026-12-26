@@ -66,7 +66,7 @@ import { formatFunctionDigest, formatClassDigest, formatFileDigest } from './com
 import { collectPrompts } from './commands/prompts.js';
 import { displayName, parseFuncSpec, claudeSupportsTemperature, MEDIA_BINARY_EXTENSIONS, ARCHIVE_EXTENSIONS, EXECUTABLE_EXTENSIONS } from './utils.js';
 import { PROVIDERS } from './core/providers.js';
-import { parseServerArgs } from './core/server-args.js';
+import { parseServerArgs, overviewCloudModel } from './core/server-args.js';
 import { BINSTRING_EXTENSIONS } from './binstrings.js';
 import { execCommand } from './commands/interactive.js';
 import {
@@ -2631,10 +2631,7 @@ routes['/api/ai-overview'] = (req, res) => {
   // gemini). Same agentic loop over CE's own mcp-server; runAiOverview
   // dispatches. Unknown/local already filtered above.
   const cloudEngine = (q.engine === 'openai' || q.engine === 'gemini') ? q.engine : 'claude';
-  const cloudModel = q.model
-    || (cloudEngine === 'openai' ? serverLLM.defaultOpenAIModel
-      : cloudEngine === 'gemini' ? serverLLM.defaultGeminiModel
-      : process.env.CE_AI_OVERVIEW_MODEL);
+  const cloudModel = overviewCloudModel({ engine: cloudEngine, requested: q.model, serverLLM, env: process.env });
   const cloudDisplayModel = cloudModel
     || (cloudEngine === 'openai' ? serverLLM.defaultOpenAIModel
       : cloudEngine === 'gemini' ? serverLLM.defaultGeminiModel

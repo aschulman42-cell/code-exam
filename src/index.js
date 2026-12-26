@@ -808,6 +808,21 @@ if (args.overview_by_ai) {
     }
     clearInterval(heartbeat);
     process.stderr.write(`[overview-by-ai] done in ${Math.round((Date.now() - startedAt) / 1000)}s${costSuffix}\n`);
+    // --provenance: this block runs and exits before the header every other
+    // command gets, so the option was dropped here. Printed with the answer and
+    // not before the run, so a run that fails leaves stdout empty. No file
+    // count: the index is not loaded in this process.
+    if (args.provenance) {
+      const _ovModel = localGguf ? localGguf
+        : cloudEngine === 'openai' ? (args.openai_model || process.env.CE_OPENAI_MODEL || null)
+        : cloudEngine === 'gemini' ? (args.gemini_model || null)
+        : (args.claude_model || process.env.CE_AI_OVERVIEW_MODEL || null);
+      process.stdout.write(buildProvenanceHeader({
+        version: CE_VERSION, indexPath: args.index_path, command: sanitizedCommandLine(),
+        engine: localGguf ? 'local' : cloudEngine, model: _ovModel,
+        subject: `Overview by AI (grounding ${grounding})`,
+      }) + '\n\n');
+    }
     process.stdout.write(prose + '\n');
     process.exit(0);
   } catch (e) {
