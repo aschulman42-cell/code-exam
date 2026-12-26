@@ -43,6 +43,7 @@ mechanism pages use (drafter, locator, anchor, sidecar, HOF) are on
 | `<var>` / "unresolved" | an identifier passed as a variable, not a string literal | `<var>`; "(unresolved variable)" |
 | `ⓘ` | a note in CodeExam's own voice under an AI answer: what it rests on, what CodeExam could or could not check | `ⓘ Based on 8 model tool calls: digest ×3, …` |
 | `(file scope)` | a call site at module level, inside no function | Called By: `(file scope)`; `--call-tree`: `(file scope) (2x)` |
+| `-> no definition in this index` | in `--imports`, `--imports-from`, `--exports` and the GUI's Exports rows (since 2026-12-26; before, `unresolved`): the library exports the name and no definition of it was found in the indexed source (compiled code, generated code, a re-export chain not followed). A resolved name, not a miss | `zeros -> no definition in this index (tier B)` |
 | `[unresolved]` / `unresolved` badge | a call with no definition reachable from its site | `push [unresolved] (13 definitions)` |
 | `[ambiguous]` / `ambiguous` badge / dashed edge / `name ?` | several reachable definitions; the closest pick is shown, not expanded | `[ambiguous: 2 definitions]`; Mermaid `-.->` to `fmt ?` |
 | `// … [cut at N chars; M more. Later in this function: …]` | a `--pseudo-claims` evidence-pack member cut to its head, with an outline of the rest from its own section comments | `L418 2) CLASS seeds…; L444 3) CATALOG seed…` |

@@ -223,6 +223,46 @@ export function classifyOne(ctx, sub, name) {
 export const CATALOG_VERSION = 2;
 
 /**
+ * Which import reader wrote a library entry or an index's who-uses data.
+ * 2 = long import lists read in full (long-import-lists-cut-at-50-lines,
+ * 2026-12-26). Before that a parenthesized list was read for 50 lines, so a
+ * library whose API is one long re-export list (numpy/__init__.py: 323 lines)
+ * was catalogued short. Not a CATALOG_VERSION bump: that would refuse every
+ * existing catalog for a defect touching a few libraries. The mark is per
+ * library and per index because a catalog is refreshed piecemeal.
+ */
+export const IMPORTS_READER = 2;
+
+/** What a listing prints where an export has no definition site in the index. */
+export const NO_DEFINITION = 'no definition in this index';
+
+/** The libraries and crediting indexes of a catalog recorded by an older import reader. */
+export function recordedByOldReader(catalog) {
+  const old = (x) => !x || !(x.importsReader >= IMPORTS_READER);
+  const libraries = Object.keys(catalog.libraries || {}).filter((l) => old(catalog.libraries[l])).sort();
+  const credited = new Set();
+  for (const l of Object.values(catalog.libraries || {})) for (const by of Object.values(l.usedBy || {})) for (const ix of Object.keys(by || {})) credited.add(ix);
+  for (const ix of Object.keys(catalog.users || {})) credited.add(ix);
+  const users = [...credited].filter((ix) => old((catalog.users || {})[ix])).sort();
+  const indexes = [...new Set([...libraries.map((l) => catalog.libraries[l].index).filter(Boolean), ...users])].sort();
+  return { libraries, users, indexes };
+}
+
+/** One line for a reader of such a catalog, or null when all of it is current. */
+export function oldReaderNote(catalog, { file = 'the catalog' } = {}) {
+  const { libraries, users, indexes } = recordedByOldReader(catalog);
+  if (!libraries.length && !users.length) return null;
+  const total = Object.keys(catalog.libraries || {}).length;
+  const few = (a, n = 6) => a.slice(0, n).join(', ') + (a.length > n ? ', and ' + (a.length - n) + ' more' : '');
+  const parts = [];
+  if (libraries.length) parts.push(libraries.length + ' of ' + total + ' librar' + (total === 1 ? 'y' : 'ies'));
+  if (users.length) parts.push('the who-uses data of ' + users.length + ' index' + (users.length === 1 ? '' : 'es'));
+  return 'note: ' + parts.join(' and ') + ' in ' + file + ' ' + (libraries.length + users.length === 1 ? 'was' : 'were') +
+    ' recorded before long import lists were read in full; a library whose public names are one long re-export list' +
+    ' (numpy is one) is missing names there. Emit again to correct it: ' + few(indexes);
+}
+
+/**
  * Build the serializable catalog contribution of one index: a map of
  * libraryName -> { language, index, insidePackage, exportCount, packages }.
  * An inside-package index contributes ONE library (its derived root alias),
@@ -241,6 +281,7 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
   // not insidePackage: a package label's first segment IS its library.
   const ensure = (lib) => (libs[lib] ||= {
     language, index: idx, insidePackage: ctx.roots.insidePackage,
+    importsReader: IMPORTS_READER,
     exportCount: 0, packages: {},
   });
 
@@ -427,7 +468,7 @@ export function forgetUser(catalog, indexName) {
 
 /** Record when an index's credits were taken and from what state of its index. */
 export function recordUser(catalog, indexName, stamp) {
-  (catalog.users ||= {})[indexName] = stamp;
+  (catalog.users ||= {})[indexName] = { ...stamp, importsReader: IMPORTS_READER };
   return catalog;
 }
 

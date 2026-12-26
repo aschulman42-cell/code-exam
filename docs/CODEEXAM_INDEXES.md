@@ -161,6 +161,9 @@ index that has changed on disk since. An index's data is as of its own last emit
 again after a library it uses gains exports; a catalog is best started with one `--multi-index`
 run, since one built an index at a time needs every index emitted twice. `--emit-catalog <file> --catalog-forget <index>`
 takes a retired codebase out.
+A catalog written before 2026-12-26 is short for any library whose public names are one long
+import list (numpy, sympy, transformers' `utils`): the list was read for 50 lines. `--imports`,
+`--used-by` and the next emit say so and name the indexes to emit again.
 For the GUI, start the server with `--exports-catalog <file>` to light up the "Used by" column;
 whenever a catalog is loaded, CodeExam notes which one on stderr, so the join's provenance is
 visible. Export catalogs and portable fingerprint files (`*.fp.json`) are separate, reusable

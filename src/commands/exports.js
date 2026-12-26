@@ -22,7 +22,7 @@ import { extractExports } from '../core/exports.js';
 import { extractImports } from '../core/imports.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
-import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION } from '../core/import-join.js';
+import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote } from '../core/import-join.js';
 
 const CAP = 50;  // same default + explicit --max-results override as census
 
@@ -189,7 +189,8 @@ export function doEmitCatalog(index, args) {
   catalogSummary(catalog);
   const ran = new Set([name]);
   const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
-  for (const l of [...lines, ...nameNotes(report, catalog, ran)]) process.stderr.write(`[emit-catalog] ${l}\n`);
+  const oldNote = oldReaderNote(catalog, { file: args.emit_catalog });
+  for (const l of [...lines, ...nameNotes(report, catalog, ran), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[emit-catalog] ${l}\n`);
   process.stderr.write(`[emit-catalog] wrote ${args.emit_catalog}\n`);
 }
 
@@ -228,7 +229,8 @@ export function doEmitCatalogMulti(indexPaths, args) {
   process.stderr.write(`[multi-index] who-uses provenance on ${withUsers} librar${withUsers === 1 ? 'y' : 'ies'}; catalog written to ${args.emit_catalog}\n`);
   const ran = new Set(perIndex.map((x) => x.indexName));
   const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
-  for (const l of [...lines, ...nameNotes(report, catalog, ran)]) process.stderr.write(`[multi-index] ${l}\n`);
+  const oldNote = oldReaderNote(catalog, { file: args.emit_catalog });
+  for (const l of [...lines, ...nameNotes(report, catalog, ran), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[multi-index] ${l}\n`);
   return failures;
 }
 
@@ -271,7 +273,7 @@ function pkgMatches(scope, pkgLabel) {
 }
 
 function site(s) {
-  return s ? `${s.file}:${s.line}` : 'unresolved';
+  return s ? `${s.file}:${s.line}` : NO_DEFINITION;
 }
 
 /** Merge declared+promoted duplicates of the same (package, name) into one
@@ -320,6 +322,8 @@ export function doExports(index, args) {
     const lookup = makeUsedByFor(cat, index);
     // Credits are as of each index's own last emit; say which of them may be out of date.
     usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));
+    const oldNote = oldReaderNote(cat, { file: args.used_by });
+    if (oldNote) usedByNotes.push(oldNote);
     usedByFor = (pkgLabel, name) => {
       const users = lookup(pkgLabel, name);
       // -v: the day each index's credits were recorded, since they are no longer all from one run.

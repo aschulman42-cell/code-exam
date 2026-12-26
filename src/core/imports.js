@@ -43,6 +43,25 @@ export function isPythonFile(filepath) {
 // Imports never legitimately contain `#` outside a comment.
 const stripComment = (s) => (s || '').replace(/\r+$/, '').replace(/#.*$/, '');
 
+/**
+ * How many lines a multi-line import statement is followed for. It was 50
+ * (Python) and 30 (Rust, JS/TS), which cut numpy/__init__.py's 323-line
+ * re-export list at its 50th line and lost the rest in silence
+ * (long-import-lists-cut-at-50-lines). The guard is now far above any real
+ * list and speaks when it is reached.
+ */
+export const MAX_IMPORT_JOIN = 5000;
+const _joinWarned = new Set();
+function joinLimit(opts) { return opts && opts.maxJoin > 0 ? opts.maxJoin : MAX_IMPORT_JOIN; }
+function joinLimitReached(opts, filepath, line, limit) {
+  const msg = '[imports] ' + filepath + ':' + line + ': an import statement longer than ' + limit +
+    ' lines was read only that far; names after it are not counted';
+  if (opts && typeof opts.warn === 'function') { opts.warn(msg); return; }
+  if (_joinWarned.has(filepath)) return;
+  _joinWarned.add(filepath);
+  console.error(msg);
+}
+
 // `Name` or `Name as Alias` (or `*`).
 const reNameAs = /^([A-Za-z_]\w*|\*)(?:\s+as\s+([A-Za-z_]\w*))?$/;
 // Plain-import path: `a.b.c` or `a.b.c as x`.
@@ -58,20 +77,25 @@ const rePathAs = /^([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_]\w*))?$/;
  */
 export function extractPythonImports(lines, filepath, opts = {}) {
   const rows = [];
-  const MAX_JOIN = 50;
+  const MAX_JOIN = joinLimit(opts);
   for (let i = 0; i < lines.length; i++) {
     if (!/^\s*(?:import|from)\s/.test(lines[i])) continue;
     const startLine = i + 1;
     let line = stripComment(lines[i]);
     // Join backslash continuations.
     let guard = 0;
-    while (/\\\s*$/.test(line) && i + 1 < lines.length && guard++ < MAX_JOIN) {
+    while (/\\\s*$/.test(line) && i + 1 < lines.length) {
+      if (guard++ >= MAX_JOIN) { joinLimitReached(opts, filepath, startLine, MAX_JOIN); break; }
       line = line.replace(/\\\s*$/, ' ') + stripComment(lines[++i]);
     }
     // Join a parenthesized from-import name list.
     if (/^\s*from\s/.test(line) && line.includes('(') && !line.includes(')')) {
       guard = 0;
-      while (!line.includes(')') && i + 1 < lines.length && guard++ < MAX_JOIN) {
+      while (!line.includes(')') && i + 1 < lines.length) {
+        // A list that never closes (a damaged or truncated file) ends at the
+        // next statement, which is then read in its own right.
+        if (/^\s*(?:import|from|def|class)\s/.test(lines[i + 1] || '')) break;
+        if (guard++ >= MAX_JOIN) { joinLimitReached(opts, filepath, startLine, MAX_JOIN); break; }
         line += ' ' + stripComment(lines[++i]);
       }
     }
@@ -239,7 +263,7 @@ function _expandRustUse(body, prefix, emit) {
  */
 export function extractRustImports(lines, filepath, opts = {}) {
   const rows = [];
-  const MAX_JOIN = 30;
+  const MAX_JOIN = joinLimit(opts);
   const push = (module, name, alias, star, line, relative) => {
     if (relative && !opts.includeRelative) return;
     rows.push({ target: name ? `${module}::${name}` : module, file: filepath, line, module, name: name || null, alias: alias || null, relative, star: !!star, lang: 'rust' });
@@ -252,7 +276,10 @@ export function extractRustImports(lines, filepath, opts = {}) {
     if ((m = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/.exec(s))) { push(m[1], null, null, false, startLine, true); continue; }
     if (!/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+/.test(s)) continue;
     let guard = 0;
-    while (!/;\s*$/.test(s) && i + 1 < lines.length && guard++ < MAX_JOIN) s += ' ' + stripSlashComment(lines[++i]);
+    while (!/;\s*$/.test(s) && i + 1 < lines.length) {
+      if (guard++ >= MAX_JOIN) { joinLimitReached(opts, filepath, startLine, MAX_JOIN); break; }
+      s += ' ' + stripSlashComment(lines[++i]);
+    }
     const body = s.replace(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+/, '').replace(/;\s*$/, '').trim();
     _expandRustUse(body, '', (path, alias, star) => {
       const segs = path.split('::').filter(Boolean);
@@ -297,7 +324,12 @@ const stripSlashComment = (s) => {
 /** JS/TS: import declarations, re-exports from a module, require(), dynamic import(). */
 export function extractJsImports(lines, filepath, opts = {}) {
   const rows = [];
-  const MAX_JOIN = 30;
+  const MAX_JOIN = joinLimit(opts);
+  // A clause that opens a brace list: "import {", "import type {",
+  // "import def, {", "export {", "export type {". Only these are followed by
+  // brace balance, so "export const table = {" is not read as a list.
+  const BRACE_LIST = /^\s*(?:import|export)\s+(?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?\{/;
+  const openBraces = (t) => (t.match(/\{/g) || []).length - (t.match(/\}/g) || []).length;
   const push = (module, name, alias, star, line) => {
     const relative = module.startsWith('./') || module.startsWith('../');
     if (relative && !opts.includeRelative) return;
@@ -318,13 +350,22 @@ export function extractJsImports(lines, filepath, opts = {}) {
     const startLine = i + 1;
     let line = stripSlashComment(lines[i]);
     if (!/^\s*(?:import\b|export\b.*\bfrom\b|(?:const|let|var)\b.*\brequire\s*\()/.test(line)
-      && !/\brequire\s*\(\s*['"]/.test(line) && !/\bimport\s*\(\s*['"]/.test(line)) continue;
+      && !/\brequire\s*\(\s*['"]/.test(line) && !/\bimport\s*\(\s*['"]/.test(line)
+      // A multi-line "export {" has no "from" on its first line: admit it by
+      // its open brace list; the join finds out whether a specifier follows.
+      && !(BRACE_LIST.test(line) && openBraces(line) > 0)) continue;
     // Join a multi-line import/export clause until its from-specifier lands.
     let guard = 0;
     while (/^\s*(?:import|export)\b/.test(line) && !/['"][^'"]*['"]/.test(line.split(/\bfrom\b/)[1] || '')
       && !/^\s*import\s*['"]/.test(line) && !/\bfrom\b\s*['"]/.test(line)
-      && i + 1 < lines.length && guard++ < MAX_JOIN
-      && /[{,]\s*$|^\s*(?:import|export)\s*$/.test(line.trimEnd())) {
+      && i + 1 < lines.length
+      // Until the brace list closes (the last name need not end in a comma);
+      // then, as before, while the clause visibly continues; and one more
+      // line after a closed list when "from" is written on its own line.
+      && ((BRACE_LIST.test(line) && openBraces(line) > 0)
+        || /[{,]\s*$|^\s*(?:import|export)\s*$/.test(line.trimEnd())
+        || (BRACE_LIST.test(line) && /\}\s*$/.test(line.trimEnd()) && /^\s*from\b/.test(lines[i + 1] || '')))) {
+      if (guard++ >= MAX_JOIN) { joinLimitReached(opts, filepath, startLine, MAX_JOIN); break; }
       line += ' ' + stripSlashComment(lines[++i]);
     }
     let m;

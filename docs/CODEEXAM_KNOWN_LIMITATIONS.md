@@ -96,7 +96,14 @@ plainly:
 - **Import / BoM coverage** (#165) — import extraction covers Python, JS/TS, C/C++,
   Java/Kotlin, C#, Go and Rust, plus the tags of indexed HTML and page templates; export
   extraction is Python-only; the static-catalog path still misses dynamically-exported names
-  (star-exports, lazy registries) that the live cross-index path resolves. The full list of
+  (star-exports, lazy registries) that the live cross-index path resolves. **Until 2026-12-26
+  a multi-line import list was read for its first 50 lines (Python) or 30 (Rust, JS/TS; a
+  longer JS/TS statement was dropped whole, and a multi-line `export { } from` was not read
+  at any length).** In two large Python indexes that was 16 lists in about 14,000 and 977
+  names, 272 of them numpy's own public names. Catalogs, `--imports`, `--exports`,
+  `--census-imports`, `--bom` and call resolution in such a file were short by those names;
+  a catalog emitted before that date says so when read and is corrected by emitting again. A
+  statement longer than 5,000 lines is still cut, and reported on stderr. The full list of
   what is not done is on [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md).
 - **A detector recognizes its own vocabulary** — every pattern-based catalog (the AI/ML and
   infrastructure detectors, breadcrumbs, referenced resources, the bill of materials'

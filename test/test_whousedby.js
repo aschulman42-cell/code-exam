@@ -248,3 +248,76 @@ describe('a catalog built one index at a time', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+// long-import-lists-cut-at-50-lines (2026-12-26). numpy/__init__.py re-exports
+// its public names in one 323-line list; only the first 50 lines were read, so
+// a catalog held numpy's names starting with "a" and few others.
+describe('a library whose API is one long re-export list', () => {
+  const N = 80;
+  const names = Array.from({ length: N }, (_, i) => 'fn' + String(i).padStart(2, '0'));
+  const setup = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-longlist-'));
+    const w = (rel, text) => { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+    const run = (...a) => spawnSync(process.execPath, [path.join(CE_ROOT, 'src', 'index.js'), ...a], { cwd: dir, encoding: 'utf8', timeout: 120000 });
+    // 70 names defined in Python, the last 10 "compiled": exported, no definition to find.
+    w('biglib/__init__.py', 'from biglib._core import (\n' + names.map((n) => '    ' + n + ',\n').join('') + ')\n');
+    w('biglib/_core.py', names.slice(0, 70).map((n) => 'def ' + n + '():\n    pass\n').join('\n'));
+    w('biglib/helpers.py', 'from biglib._core import fn00\ndef h():\n    return fn00()\n');
+    w('biglib/sub/__init__.py', 'from biglib.sub.impl import S\n__all__ = ["S"]\n');
+    w('biglib/sub/impl.py', 'from biglib.helpers import h\nclass S:\n    pass\n');
+    w('app/main.py', 'from biglib import fn05, fn60, fn75\ndef run():\n    return fn05() + fn60() + fn75()\n');
+    for (const n of ['biglib', 'app']) { const r = run('--build-index', n, '--index-path', '.' + n); assert.equal(r.status, 0, r.stderr.slice(0, 300)); }
+    return { dir, run };
+  };
+
+  it('every name is catalogued, a name past line 50 resolves, and one with no definition says so plainly', () => {
+    const { dir, run } = setup();
+    try {
+      const emit = run('--index-path', '.biglib', '--exports', '--all-results', '--emit-catalog', 'cat.json');
+      assert.equal(emit.status, 0, emit.stderr.slice(0, 300));
+      const cat = JSON.parse(fs.readFileSync(path.join(dir, 'cat.json'), 'utf8'));
+      const lib = cat.libraries.biglib;
+      assert.ok(lib, 'biglib is a library: ' + Object.keys(cat.libraries).join(','));
+      const all = new Set(); for (const p of Object.values(lib.packages)) for (const n of Object.keys(p)) all.add(n);
+      assert.deepEqual(names.filter((n) => !all.has(n)), [], 'no name of the 80 is missing');
+      assert.equal(lib.importsReader, 2);
+      assert.doesNotMatch(emit.stderr, /recorded before long import lists/);
+
+      const imp = run('--index-path', '.app', '--imports', 'cat.json');
+      assert.equal(imp.status, 0, imp.stderr.slice(0, 300));
+      assert.match(imp.stdout, /fn60\s+->\s+\S*_core\.py:\d+ \(tier B\)/, 'a name from line 62 of the list resolves to its definition');
+      assert.match(imp.stdout, /fn75\s+->\s+no definition in this index \(tier B\)/);
+      assert.doesNotMatch(imp.stdout, /unresolved/);
+      assert.doesNotMatch(imp.stdout, /not found in biglib/);
+      assert.match(imp.stdout, /"no definition in this index" is a resolved name/);
+      assert.doesNotMatch(imp.stdout, /recorded before long import lists/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('a catalog written before the fix is named as such by --imports, --used-by and the next emit, until its indexes are emitted again', () => {
+    const { dir, run } = setup();
+    try {
+      const file = path.join(dir, 'cat.json');
+      fs.writeFileSync(path.join(dir, 'both.txt'), '.biglib\n.app\n');
+      const multi = run('--multi-index', '@both.txt', '--exports', '--emit-catalog', 'cat.json');
+      assert.equal(multi.status, 0, multi.stderr.slice(0, 300));
+      const cat = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(cat.users['.app'].importsReader, 2);
+      // As an older build wrote it: no mark on the library or on either index.
+      delete cat.libraries.biglib.importsReader;
+      for (const u of Object.values(cat.users)) delete u.importsReader;
+      fs.writeFileSync(file, JSON.stringify(cat));
+
+      const NOTE = /1 of \d librar(?:y|ies) and the who-uses data of 2 indexes in cat\.json were recorded before long import lists were read in full.*Emit again to correct it: \.app, \.biglib/;
+      assert.match(run('--index-path', '.app', '--imports', 'cat.json').stdout, NOTE);
+      assert.match(run('--index-path', '.biglib', '--exports', '--used-by', 'cat.json').stdout, NOTE);
+
+      // Emitting one index corrects that index only, and says what is left.
+      const one = run('--index-path', '.app', '--exports', '--emit-catalog', 'cat.json');
+      assert.match(one.stderr, /1 of \d librar(?:y|ies) and the who-uses data of 1 index in cat\.json were recorded before.*Emit again to correct it: \.biglib/);
+      const two = run('--index-path', '.biglib', '--exports', '--emit-catalog', 'cat.json');
+      assert.doesNotMatch(two.stderr, /recorded before long import lists/);
+      assert.doesNotMatch(run('--index-path', '.app', '--imports', 'cat.json').stdout, /recorded before long import lists/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});

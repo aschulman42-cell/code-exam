@@ -1070,3 +1070,64 @@ describe('--why-depends <package>: lockfile chains, import sites, operations (bo
     }
   });
 });
+
+// long-import-lists-cut-at-50-lines (2026-12-26): the readers joined a
+// multi-line list for at most 50 (Python) or 30 (Rust, JS/TS) lines and lost
+// the rest in silence. numpy/__init__.py re-exports its API in one 323-line list.
+describe('long import lists are read in full', async () => {
+  const { extractPythonImports, extractRustImports } = await import('../src/core/imports.js');
+  const names = (n) => Array.from({ length: n }, (_, i) => 'name' + String(i).padStart(3, '0'));
+  const got = (rows) => rows.map((r) => r.name).filter((x) => /^name\d+$/.test(x || '')).length;
+
+  for (const n of [60, 400]) {
+    it(`Python: a parenthesized list of ${n} names on ${n + 2} lines returns all ${n}`, () => {
+      const rows = extractPythonImports(['from somelib import (', ...names(n).map((x) => '    ' + x + ','), ')', 'import after'], 'a.py');
+      assert.equal(got(rows), n);
+      assert.ok(rows.some((r) => r.module === 'after'), 'the statement after the list is still read');
+    });
+  }
+  it('Python: a backslash continuation longer than 50 lines returns every name', () => {
+    const ns = names(70);
+    const rows = extractPythonImports(['from somelib import \\', ...ns.map((x, i) => '    ' + x + (i < 69 ? ', \\' : ''))], 'a.py');
+    assert.equal(got(rows), 70);
+  });
+  it('Python: a parenthesis inside a comment neither ends nor prolongs the list', () => {
+    const rows = extractPythonImports(['from somelib import (', '    alpha,  # see foo(bar)', '    beta,   # closing ) here', '    gamma,', ')', 'x = 1'], 'a.py');
+    assert.deepEqual(rows.map((r) => r.name), ['alpha', 'beta', 'gamma']);
+  });
+  it('Python: a list that never closes stops at the next statement and does not swallow it', () => {
+    const rows = extractPythonImports(['from somelib import (', '    alpha,', '    beta,', 'import os', 'def f():', '    pass'], 'a.py');
+    assert.deepEqual(rows.map((r) => r.name || r.module), ['alpha', 'beta', 'os']);
+  });
+  it('JS: a 40-name import is returned whole, where it used to be dropped whole', () => {
+    const rows = extractJsImports(['import {', ...names(40).map((x) => '  ' + x + ','), "} from 'somelib';", "import { after } from 'other';"], 'a.js');
+    assert.equal(got(rows), 40);
+    assert.ok(rows.some((r) => r.name === 'after'));
+  });
+  it('JS: a barrel file, export { 40 names } from, returns all 40', () => {
+    const rows = extractJsImports(['export {', ...names(40).map((x) => '  ' + x + ','), "} from './impl.js';"], 'index.js', { includeRelative: true });
+    assert.equal(got(rows), 40);
+  });
+  it('JS: a short multi-line export-from, and a list whose last name has no trailing comma', () => {
+    const ex = extractJsImports(['export {', '  alpha,', '  beta', "} from 'wide-lib';"], 'index.js');
+    assert.deepEqual(ex.map((r) => r.name), ['alpha', 'beta']);
+    const im = extractJsImports(['import {', '  alpha,', '  beta', "} from 'wide-lib';"], 'z.js');
+    assert.deepEqual(im.map((r) => r.name), ['alpha', 'beta']);
+  });
+  it('JS: an exported object literal or a local export list is not read as an import', () => {
+    const rows = extractJsImports(['export const table = {', "  a: 'x',", "  b: 'y',", '};', 'export {', '  one,', '  two', '};', "import z from 'real';"], 'a.js');
+    assert.deepEqual(rows.map((r) => r.module), ['real']);
+  });
+  it('Rust: a grouped use of 40 names on 42 lines returns all 40', () => {
+    const rows = extractRustImports(['use somecrate::{', ...names(40).map((x) => '    ' + x + ','), '};', 'use other::after;'], 'lib.rs');
+    assert.equal(got(rows), 40);
+    assert.ok(rows.some((r) => r.name === 'after'));
+  });
+  it('a list longer than the guard is reported once, with the file and line, and what was read is kept', () => {
+    const warned = [];
+    const rows = extractPythonImports(['from somelib import (', ...names(30).map((x) => '    ' + x + ','), ')'], 'pkg/big.py', { maxJoin: 10, warn: (m) => warned.push(m) });
+    assert.equal(warned.length, 1);
+    assert.match(warned[0], /pkg\/big\.py:1\b.*longer than 10 lines/);
+    assert.ok(got(rows) >= 9 && got(rows) < 30, 'the part that was read is kept: ' + got(rows));
+  });
+});

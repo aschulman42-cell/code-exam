@@ -27,7 +27,7 @@ import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractImports } from '../core/imports.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
-import { buildJoinContext, subPathInB, classifyOne, norm } from '../core/import-join.js';
+import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
 
 const CAP = 50;  // census/exports cap convention: explicit --max-results raises
 
@@ -110,7 +110,7 @@ export function doImportsFrom(index, args) {
     return;
   }
 
-  const site = (s) => (s ? `${s.file}:${s.line}` : 'unresolved');
+  const site = (s) => (s ? `${s.file}:${s.line}` : NO_DEFINITION);
   const tag = (j) => (j.testSites && j.testSites === j.siteCount ? '  [test-only]' : '');
   let printed = 0, truncated = false;
   const emit = (j, glyph, detail) => {

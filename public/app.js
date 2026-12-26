@@ -954,13 +954,14 @@ const FILEPATH_SITE_COLS = [
 ];
 // #153 Exports: per-export rows inside a package. tier glyph(s) + name +
 // dotted path (where the idiom carries one) + resolved def site. The row
-// click jumps to defSite (#153 decision 5); 'unresolved' names (in __all__
-// but no definition found — a latent bug) show as such.
+// click jumps to defSite (#153 decision 5); a name that is exported and has
+// no definition in the index (compiled code, generated, or a latent bug)
+// shows as "no definition in this index", the CLI's wording (NO_DEFINITION).
 const EXPORT_SITE_COLS = [
   { get: s => s.tiers || s.tier || '', style: 'flex:0 0 34px;font-family:var(--font-mono);font-size:10px;color:var(--accent,#6cf)' },
   { get: s => s.name || '', className: 'name clickable', style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' },
   { get: s => s.dottedPath || '', style: 'flex-shrink:0;max-width:200px;font-size:10px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis' },
-  { get: s => s.filepath ? `${shortPath(s.filepath)}:${s.line}` : 'unresolved', className: 'filepath', style: 'flex-shrink:0;max-width:240px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left' },
+  { get: s => s.filepath ? `${shortPath(s.filepath)}:${s.line}` : 'no definition in this index', className: 'filepath', style: 'flex-shrink:0;max-width:240px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left' },
 ];
 // #166 Exports "Used by": tier glyph + name + the corpus codebases that import
 // each export (the de facto API) + def site. Drops the dotted-path column (vs
@@ -978,7 +979,7 @@ const EXPORT_SITE_COLS_USEDBY = [
   { get: s => s.usedBy ? `← used by ${s.usedBy}` : '', className: 'muted',
     title: s => s.usedBy ? `Used by (named imports): ${s.usedBy}` : '',
     style: 'flex:1 1 0;min-width:0;margin-right:10px;font-family:var(--font-mono);font-size:10px;white-space:normal;word-break:break-word;text-align:left' },
-  { get: s => s.filepath ? `${shortPath(s.filepath)}:${s.line}` : 'unresolved', className: 'filepath', style: 'flex-shrink:0;max-width:200px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left' },
+  { get: s => s.filepath ? `${shortPath(s.filepath)}:${s.line}` : 'no definition in this index', className: 'filepath', style: 'flex-shrink:0;max-width:200px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left' },
 ];
 // siteOpts is forwarded to renderDrilldownSites: { columns } (flat) or
 // { subgroupBy } (collapse repeated snippets — Tools/Artifacts/Datasets).
