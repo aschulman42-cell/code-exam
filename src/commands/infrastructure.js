@@ -24,8 +24,9 @@ export function doInfrastructure(index, args) {
   if (found.length === 0) {
     console.log(`Infrastructure: no Containers / Kubernetes / IaC / CI-CD artifacts found` +
       `${args.filter ? ` (filter '${args.filter}')` : ''}.`);
-    console.log(`  Scanned ${filesScanned} indexed files. Note: bare Dockerfile/Jenkinsfile ` +
-      `aren't indexed yet (extensionless) — see #168.`);
+    console.log(`  Scanned ${filesScanned} indexed files. Note: a bare Dockerfile or Jenkinsfile is not ` +
+      `reported here, whether or not the index holds it: this listing reads docker-compose, ` +
+      `Kubernetes, infrastructure-as-code and CI files (#168).`);
     return;
   }
 

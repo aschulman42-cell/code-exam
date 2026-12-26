@@ -406,6 +406,36 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
   process.exit(2);
 }
 
+// Values and combinations that were accepted in silence and then meant something else, or
+// nothing (found while writing docs/cli.md's entries from the code, 2026-12-26). Refused here,
+// before any index is loaded or model asked:
+//   --group-by <anything but concept> was read as multi;
+//   --loop-k 0 and --sponge-t 0 were read as the defaults;
+//   --ask-ai --grounding <typo> ran as grounded (--overview-by-ai already refused it);
+//   --emit-catalog without --exports ran no command and wrote no file.
+{
+  const bad = [];
+  const given = (k) => args._explicit.has(k);
+  if (given('group_by') && !['multi', 'concept'].includes(String(args.group_by))) {
+    bad.push(`--group-by takes multi (the default) or concept; got "${args.group_by}".`);
+  }
+  for (const [k, flag, dflt] of [['loop_k', '--loop-k', 3], ['sponge_t', '--sponge-t', 2]]) {
+    if (given(k) && !/^[1-9]\d*$/.test(String(args[k]))) bad.push(`${flag} takes a whole number of 1 or more (default ${dflt}); got "${args[k]}".`);
+  }
+  if (args.ask_ai && given('grounding') && !['grounded', 'augmented', 'attributed'].includes(String(args.grounding))) {
+    bad.push(`--grounding takes grounded (the default), augmented or attributed; got "${args.grounding}".`);
+  }
+  if (given('emit_catalog') && !given('exports')) {
+    bad.push(`--emit-catalog <file> goes with --exports: it writes the export catalog to the file in place of the listing. Nothing was written. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog "${args.emit_catalog}"`);
+  }
+  if (bad.length) {
+    printBanner(process.stderr);
+    for (const b of bad) process.stderr.write(`\n${b}\n`);
+    process.stderr.write(`Run 'ce --help' for usage.\n`);
+    process.exit(2);
+  }
+}
+
 // --exclude-tests / --no-tests given to a command that does not read them: say so, once, before
 // the command runs (they were accepted in silence; multisect-test-options-do-nothing, 2026-11-19).
 {
@@ -837,12 +867,12 @@ if (args.add_extensions) {
 // A build-only option given without --build-index used to be ignored without a word
 // (`--index-path .CE --add-extensions .html` loaded the index and changed nothing).
 {
-  const buildOnly = [['extensions', '--extensions'], ['add_extensions', '--add-extensions'], ['exclude_extensions', '--exclude-extensions'], ['regex_parser', '--regex-parser']]
+  const buildOnly = [['extensions', '--extensions'], ['add_extensions', '--add-extensions'], ['exclude_extensions', '--exclude-extensions'], ['regex_parser', '--regex-parser'], ['split_bundle', '--split-bundle']]
     .filter(([k]) => args._explicit.has(k));
   if (buildOnly.length && !args.build_index && !args.gui) {
     const many = buildOnly.length > 1;
     const flags = buildOnly.map(([, f]) => f).join(', ');
-    const given = buildOnly.map(([k, f]) => (k === 'regex_parser' ? f : `${f} "${args[k]}"`)).join(' ');
+    const given = buildOnly.map(([k, f]) => (typeof args[k] === 'boolean' ? f : `${f} "${args[k]}"`)).join(' ');
     process.stderr.write(`Note: ${flags} ${many ? 'apply' : 'applies'} only while an index is being built, and no --build-index was given, so ${many ? 'they have' : 'it has'} no effect on this run.\n` +
       `      To build an index with ${many ? 'them' : 'it'}:  ${exeBase()} --build-index <source folder> --index-path <index> ${given}\n` +
       `      (--index-path names the index to write; an existing index of that name is replaced.)\n\n`);
@@ -1034,6 +1064,7 @@ if (index.files.size === 0 && !args.build_index) {
 if (args.provenance) {
   const _provEngine = args.llm || (args.model ? 'local' : null);
   const _provModel = _provEngine === 'openai' ? (args.openai_model || null)
+    : _provEngine === 'gemini' ? (args.gemini_model || null)   // was missing: the AI line of a Gemini run named --claude-model
     : _provEngine === 'local' ? (args.model || null)
     : (args.claude_model || null);
   console.log(buildProvenanceHeader({

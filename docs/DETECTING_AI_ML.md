@@ -83,15 +83,17 @@ quasi-source.
 
 ## The component detectors
 
-Each is a GUI accordion and a CLI flag (every flag has a `--list-<name>` alias); the
+Each is a GUI accordion and a CLI flag (the older `--list-<name>` spelling of each still
+runs and prints a deprecation warning, as do `--agents` for `--chains`, `--vectors` for
+`--embeddings` and `--analysis` for `--explainability`); the
 Pipelines view above is synthesized from their co-occurrence.
 
 | Detector | Flag | What it finds |
 |---|---|---|
 | LLM Calls | `--llm-calls` | SDK calls / endpoints (`messages.create`, `ChatOpenAI`, `LlamaChatSession` and the `session.prompt(` that asks it, llama.cpp's `llama_chat_apply_template`; hosted hosts, Ollama's `localhost:11434` and its `/api/chat` family in a file that names Ollama, LM Studio's client and its `localhost:1234` in a file that names LM Studio) |
 | Tools | `--tools` | tool / function-calling defs and dispatch (`@tool`, `input_schema`, MCP) |
-| Chains / Agents | `--chains` (`--agents`) | orchestration (LangChain / LangGraph / DSPy / CrewAI) |
-| Embeddings / Vectors | `--embeddings` (`--vectors`) | embedding + vector-search sites: cloud SDKs and frameworks (`OpenAIEmbeddings`, `embeddings.create`, `SentenceTransformer`), local runtimes (node-llama-cpp `createEmbeddingContext`, llama.cpp `llama_get_embeddings`, Ollama `/api/embed`, an OpenAI-compatible `/v1/embeddings`), an embedding model named by file or id (`nomic-embed-text-v1.5.Q8_0.gguf`, `BAAI/bge-small-en-v1.5`), vector stores (FAISS / Chroma), similarity search |
+| Chains / Agents | `--chains` | orchestration (LangChain / LangGraph / DSPy / CrewAI) |
+| Embeddings / Vectors | `--embeddings` | embedding + vector-search sites: cloud SDKs and frameworks (`OpenAIEmbeddings`, `embeddings.create`, `SentenceTransformer`), local runtimes (node-llama-cpp `createEmbeddingContext`, llama.cpp `llama_get_embeddings`, Ollama `/api/embed`, an OpenAI-compatible `/v1/embeddings`), an embedding model named by file or id (`nomic-embed-text-v1.5.Q8_0.gguf`, `BAAI/bge-small-en-v1.5`), vector stores (FAISS / Chroma), similarity search |
 | Structured Output | `--structured-output` | schema-constrained output (`with_structured_output`, `response_format`) and grammar-constrained output of the local runtimes (`createGrammarForJsonSchema`, `LlamaGrammar`, `json_schema_to_grammar`) |
 | Inference | `--inference` | local generation / prediction (`generate`, `no_grad`, `.predict`; the llama.cpp C API `llama_decode` / `llama_sampler_sample`; MLX and ctranslate2 in a file that imports them) |
 | Training | `--training` | training sites (PyTorch loops, HF `Trainer`, `.fit`); a loop over the code's own `backward` reads `own code` |

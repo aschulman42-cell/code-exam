@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
+import { chartScope } from '../src/commands/claim-chart.js';
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.js');
 // A cwd with no default .code_search_index — so a pre-fix run would hit the
@@ -217,9 +218,57 @@ describe('--classes [pattern]', () => {
     assert.deepEqual(rows(ce('--list-classes', 'adaptive').stdout), ['AdaptiveSelector']);
   });
 
+  // Rides here because this group has an index: the provenance header's AI line named
+  // --claude-model on a Gemini run (found 2026-12-26 while writing docs/cli.md from the code).
+  it('--provenance names the Gemini model on a Gemini run, not the Claude one', () => {
+    const out = ce('--provenance', '--llm', 'gemini', '--gemini-model', 'gem-X', '--claude-model', 'claude-Y', '--classes').stdout;
+    assert.match(out, /^AI: gemini — gem-X/m);
+    assert.doesNotMatch(out, /^AI: .*claude-Y/m);
+  });
+
   it('an option after --classes is not taken as its word', () => {
     const r = ce('--classes', '--verbose');
     assert.equal(r.status, 0, r.stderr);
     assert.equal(rows(r.stdout).length, 3);
+  });
+});
+
+// Found while writing docs/cli.md's entries from the code (2026-12-26): each of these was
+// accepted without a word and then meant something else, or nothing. All are refused before
+// an index is loaded, so they run here with no index at all.
+describe('values and combinations that used to be accepted in silence', () => {
+  const refused = (r, re) => { assert.equal(r.status, 2, r.stdout + r.stderr); assert.match(r.stderr, re); assert.doesNotMatch(r.stdout + r.stderr, /No index found/); };
+
+  it('--group-by with a value that is neither multi nor concept is refused (it was read as multi)', () => {
+    refused(runCE('--candidates', '-', '--group-by', 'zzz'), /--group-by takes multi \(the default\) or concept; got "zzz"/);
+  });
+  it('--loop-k 0 and --sponge-t 0 are refused (they were read as the defaults)', () => {
+    refused(runCE('--claims-loop', 'x.md', '--loop-k', '0'), /--loop-k takes a whole number of 1 or more \(default 3\); got "0"/);
+    refused(runCE('--claims-loop', 'x.md', '--sponge-t', '0'), /--sponge-t takes a whole number of 1 or more \(default 2\); got "0"/);
+    refused(runCE('--claims-loop', 'x.md', '--loop-k', 'two'), /--loop-k takes a whole number/);
+  });
+  it('--ask-ai with a mistyped --grounding is refused, as --overview-by-ai already did (it ran as grounded)', () => {
+    refused(runCE('--ask-ai', 'what is this', '--grounding', 'groundd'), /--grounding takes grounded \(the default\), augmented or attributed; got "groundd"/);
+  });
+  it('--emit-catalog without --exports is refused and writes nothing (it ran no command)', () => {
+    const out = path.join(CLEAN_CWD, 'cat.json');
+    refused(runCE('--emit-catalog', out), /--emit-catalog <file> goes with --exports/);
+    assert.equal(fs.existsSync(out), false);
+  });
+  it('several at once are all named', () => {
+    const r = runCE('--candidates', '-', '--group-by', 'zzz', '--loop-k', '0');
+    refused(r, /--group-by takes/); assert.match(r.stderr, /--loop-k takes/);
+  });
+  it('--split-bundle with no --build-index says it has no effect (it was ignored without a word)', () => {
+    const r = runCE('--split-bundle', '--version');
+    const r2 = runCE('--split-bundle', '--index-path', path.join(CLEAN_CWD, 'no-such-index'), '--stats');
+    assert.match(r.stderr + r2.stderr, /--split-bundle applies only while an index is being built/);
+  });
+  it('--claim-family on an input with one numbered claim says there are no dependents to chart', () => {
+    const one = chartScope('1. A method comprising: receiving a request; and sending a reply.', { family: true });
+    assert.match(one.note, /--claim-family: the input holds no second numbered claim/);
+    assert.equal(chartScope('1. A method comprising: receiving a request.', { family: false }).note, null);
+    const two = chartScope('1. A method comprising: receiving a request.\n2. The method of claim 1, wherein the request is signed.', { family: true });
+    assert.doesNotMatch(String(two.note || ''), /no second numbered claim/);
   });
 });

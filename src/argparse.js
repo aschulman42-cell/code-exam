@@ -1487,8 +1487,13 @@ SEARCH:
                              @file with one candidate per line ('#' lines skipped).
                              Without it, the candidates are the index's mechanism entries.
   --embed-model <name|path|list>
-                             With --embed-distance: the local embedding model.
-                             nomic (default) | jina | coderank | qwen06 | qwen4 |
+                             The local embedding model, for --embed-distance,
+                             --semantic-search, --build-embeddings, --carve
+                             clusters and --claim-locate --embed-candidates.
+                             With --embed-distance:
+                             nomic (its default; --build-embeddings and
+                             --semantic-search prefer gemma, see their entries) |
+                             jina | coderank | qwen06 | qwen4 |
                              gemma | gemma-search (EmbeddingGemma with its code-retrieval
                              or its general search prompt) | <path.gguf>, a comma list,
                              or installed (every model under models/ that the bundled
@@ -1663,8 +1668,9 @@ BROWSE:
                              guessing; augmented = + general knowledge; attributed
                              = + general knowledge with provenance flagged. Same
                              modes as the GUI chat's Grounding selector.
-  --cost / --no-cost         With --overview-by-ai: show (default) or suppress the
-                             cost/usage line on stderr after the run. For the
+  --cost / --no-cost         With --overview-by-ai: the cost/usage line on stderr
+                             after the run is shown by default, so --cost only
+                             states the default; --no-cost hides it. For the
                              cloud engine: estimated $ + token counts; for a local
                              --model GGUF: output token count only (air-gapped, no
                              API cost). stderr-only, so --multi-index stdout
@@ -1674,12 +1680,13 @@ BROWSE:
                              would exceed <amount>. Default $5; also settable via
                              the CE_OVERVIEW_MAX_BUDGET env var (this flag wins).
                              Local --model GGUF is air-gapped — no cap.
-  --air-gapped               Block ALL cloud AI calls this run (claim/analyze
-                             LLM, chat, Overview by AI); ANTHROPIC_API_KEY is
-                             ignored. Use a local --model GGUF (or a localhost
-                             LLM endpoint) to still get AI. Refuses to start if
-                             the internet is reachable — pass --allow-connected
-                             to override. Does NOT isolate your environment (see
+  --air-gapped               Block ALL cloud AI calls this run (claim/analyze LLM,
+                             chat, Overview by AI); the Anthropic, OpenAI and
+                             Gemini API keys are ignored. Use a local --model GGUF
+                             (or a localhost LLM endpoint) to still get AI. Refuses
+                             to start if api.anthropic.com:443 can be reached (the
+                             only connectivity check) — pass --allow-connected to
+                             override. Does NOT isolate your environment (see
                              AIR_GAPPED.md). For litigation / protective-order use.
   --allow-connected          With --air-gapped: proceed even if the internet is
                              reachable (the block stays active). For deliberately
@@ -1876,9 +1883,11 @@ DISPLAY / FILTERING (query-time, does not affect index build):
   --infrastructure, --infra  Non-AI/ML operational stack (#168): Containers,
                              Kubernetes, IaC (Terraform/CloudFormation/Pulumi/
                              Ansible), and CI/CD (GitHub Actions/GitLab/CircleCI)
-                             by file shape. Mechanical findings unmarked,
-                             heuristic (content-sniffed) marked ~. Honors
-                             --filter; -v lists all rows per cell.
+                             by file shape, and a Cloud cell for code that uses a
+                             cloud provider's SDK. Mechanical findings unmarked,
+                             heuristic (content-sniffed) marked ~. Skips vendored
+                             and build folders (node_modules, vendor, dist, ...).
+                             Honors --filter; -v lists all rows per cell.
   --dedup <mode>             Dedup mode: none, exact, structural
 
 MODE:
@@ -1922,12 +1931,12 @@ MODE:
                              0, fixed seed) so the same question over the same
                              index/model/config repeats the same answer on this
                              machine. Default: sampling on (answers vary).
-  --openai-key <key>         GUI server: OpenAI API key for the ChatGPT engine
-                             (or set OPENAI_API_KEY / create openai.txt).
-  --openai-model <id>        GUI server: OpenAI / ChatGPT model id (default
-                             gpt-5.1; or set CE_OPENAI_MODEL). Used by the
-                             ChatGPT engine in Chat, Analyze, and Overview
-                             by AI.
+  --openai-key <key>         OpenAI API key for --llm openai and the GUI's ChatGPT
+                             engine (or set OPENAI_API_KEY / create openai.txt).
+  --openai-model <id>        OpenAI / ChatGPT model id (default gpt-5.1; or set
+                             CE_OPENAI_MODEL). Used by --llm openai on the command
+                             line, and by the ChatGPT engine in the GUI's Chat,
+                             Analyze, and Overview by AI.
   --gemini-key <key>         Gemini API key for --llm gemini (or set
                              GEMINI_API_KEY / create gemini.txt). #246
   --gemini-model <id>        Gemini model id (default gemini-2.5-flash).
@@ -2044,11 +2053,12 @@ METRICS / DISCOVERY:
                              strings and call names with no model; often
                              noisy, cut at 240 characters.
   --data-structs             List data structures (struct/enum/union/typedef/
-                             trait/interface/record) ranked by reference count
-                             (alias: --structs)
+                             trait/interface/record) ranked by number of files,
+                             then by reference count (alias: --structs)
   --client-server            Map the HTTP surface: server routes declared,
                              client calls made, and client calls with no
-                             matching server route (alias: --routes)
+                             matching server route; then socket/TLS, RPC and IPC
+                             uses, by client or server side (alias: --routes)
   --referenced-resources [subsections]
                              Map the codebase's EXTERNAL surface — the things it
                              points to but doesn't contain: URLs/hosts,
@@ -2115,10 +2125,15 @@ METRICS / DISCOVERY:
   --domain-fns [n]           Top N domain-specific functions (score / sqrt(name defs), default 20)
 
 AI/ML DETECTORS (list AI/ML constructs; each has a --list-<name> alias):
-  --pipelines                Connected AI/ML pipelines (RAG/training/inference/agent/LLM-app) by cell co-occurrence
-  --explainability           Analysis/interpretability/dim-reduction usage (SHAP/LIME/Captum attribution;
-                             PCA/t-SNE/UMAP) — import-gated: a Tier-A library import in the file anchors its
-                             Tier-B calls, so prose/tokenizer-JSON don't false-positive (alias --analysis)
+  --pipelines                Connected AI/ML pipelines (RAG, low-level,
+                             fine-tuning, training, agent, inference, reasoning,
+                             LLM-app) by cell co-occurrence
+  --explainability           Analysis, interpretability and dim-reduction usage
+                             (SHAP, LIME, Captum, SAE, PCA, t-SNE, UMAP and others;
+                             PyTorch hooks). Mostly import-gated: a Tier-A library
+                             import in the file anchors its Tier-B calls, so
+                             prose/tokenizer-JSON don't false-positive (--analysis
+                             is the old spelling: it runs and warns)
   --prompt-catalog           Detect and display LLM prompts in the codebase:
                              system prompts ("You are..."), getSystemPrompt methods,
                              systemPrompt: properties, role:"system" messages, and
@@ -2129,22 +2144,31 @@ AI/ML DETECTORS (list AI/ML constructs; each has a --list-<name> alias):
   --reasoning                Reasoning-prompt language (CoT "think step by step", reflection/reflexion,
                              scratchpad) — HEURISTIC (prompt prose, not constructs); misses Tree-of-Thoughts
   --tools                    Tool defs / function-calling (@tool, input_schema, MCP, tool_use)
-  --chains                   Chains/agents (LangChain/LangGraph/DSPy/CrewAI; framework-based only)
+  --chains                   Chains/agents (LangChain, LangGraph, DSPy, CrewAI,
+                             AutoGen, LlamaIndex, smolagents; plus a heuristic
+                             hand-rolled agent row)
   --embeddings               Embedding & vector-search use in the examined code (cloud SDKs,
                              local runtimes, named embedding models, FAISS/Chroma,
                              similarity_search, distance). Not CodeExam's own embedding
                              models: for those, --embed-model list.
   --structured-output        Structured output / schemas (with_structured_output, response_format, parsers)
   --inference                Local inference/generation (generate, no_grad, .predict)
-  --training                 Training sites (PyTorch loop, Trainer, .fit)
+  --training                 Training sites (training loops and step methods,
+                             Trainer, .fit, experiment tracking such as MLflow/W&B)
   --post-training            Post-training/fine-tuning (LoRA/PEFT, SFT/DPO/PPO/GRPO, distillation) [alias: --finetuning]
   --datasets                 Datasets (Dataset/IterableDataset, tf.data, ML loaders)
-  --artifacts                Model load/save sites (from_pretrained, GGUF, safetensors)
-  --models                   ML model classes (nn.Module / keras / sklearn subclasses)
+  --artifacts                Model load/save sites (from_pretrained,
+                             torch.save/load, GGUF, safetensors, weight files),
+                             quantization and model-registry/serving calls
+  --models                   ML model classes (PyTorch, TensorFlow, Keras,
+                             scikit-learn and other base classes; ~ marks one told
+                             by what its methods do)
   --models-used              Models USED — named models loaded/called across the cells, plus
                              ids declared as defaults/fallbacks, deduped (api/local)
   --kernels                  GPU kernels (CUDA __global__, Triton @triton.jit, numba)
-  --multimodal               Multimodal/vision (CLIP/ViT/ResNet/YOLO/diffusion/VLM) [alias: --vision]
+  --multimodal               Vision, detection, image-generation and audio (CLIP,
+                             ViT, ResNet, YOLO, diffusion, VLM, Whisper) [alias:
+                             --vision]
 
 CLAIM SEARCH (LLM-based patent claim analysis):
   --claim-search <text>      Extract search terms from patent claim text
@@ -2152,8 +2176,9 @@ CLAIM SEARCH (LLM-based patent claim analysis):
   --claim-file <path>        Read patent claim text from file (alternative
                              to --claim-search @file.txt; specific to the
                              claim-search code path).
-  --claim-number <n>         --claim-search / --claim-analyze: which claim of
-                             a multi-claim input to use (default: the first).
+  --claim-number <n>         --claim-search / --claim-analyze / --claim-chart /
+                             --claim-file: which claim of a
+                             multi-claim input to use (default: the first).
                              A dependent claim is used with every limitation
                              it inherits up its chain, and the output names
                              the claims it inherited from; the other claims
@@ -2176,6 +2201,8 @@ CLAIM SEARCH (LLM-based patent claim analysis):
                              (e.g. claude-sonnet-4-6). Distinct from --model
                              (which is a local GGUF path). Overrides the
                              CLAIM_SEARCH_MODEL env var; default claude-sonnet-4-6.
+                             --ask-ai and --overview-by-ai read
+                             CE_AI_OVERVIEW_MODEL instead of CLAIM_SEARCH_MODEL.
   --temperature <float>      LLM temperature (default: 0.0)
   --show-prompt              Display the LLM prompt and exit (no API call). Works on
                              every LLM command — analyze, claim-search / -chart /
@@ -2198,9 +2225,10 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
                              "file@func;file@func" (a single claim) or
                              @anchors.lst (one file@func per line; a "# Label"
                              line starts a new claim, so one file yields many
-                             claims). Each anchor must resolve to a real function
-                             in the index; unresolved/ambiguous anchors are
-                             dropped with a message. Anchors may be supplied
+                             claims). Each anchor must resolve to one function in
+                             the index, or be a line range (path@L10-20);
+                             unresolved/ambiguous anchors are dropped with a
+                             message. Anchors may be supplied
                              explicitly OR identified with --candidates (below).
                              --rank annotates candidates with a priority and a
                              signal; --min-rank (default P2) selects at draft
@@ -2225,18 +2253,24 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
   --dry-run                  With --pseudo-claims: emit the caveat + evidence
                              packs only, skipping the model draft even when one
                              is configured.
-  --candidates <file>        With --pseudo-claims: identify candidate mechanisms
-                             as unranked groups (deterministic, no LLM) and write
-                             them to <file>. <file> is an OUTPUT FILENAME, not a
-                             count. The written file IS an anchors list: hand-prune
-                             it, then draft with --pseudo-claims @<file> --llm
-                             claude (or --model <gguf>). Add --filter <text> to
+  --candidates <file>        Identify candidate mechanisms as unranked groups
+                             (deterministic, no LLM) and write them to <file>.
+                             <file> is an OUTPUT FILENAME, not a count. The
+                             written file IS an anchors list: hand-prune it, then
+                             draft with --pseudo-claims @<file> --llm claude (or
+                             --model <gguf>). Works alone or with
+                             --pseudo-claims; with --llm or --model also given it
+                             goes on to DRAFT claims from the same groups, which
+                             costs money on a cloud engine. Add --filter <text> to
                              keep only candidate groups whose header matches
-                             (substring, or /regex/); with a model, --pseudo-claims
-                             --filter <text> --llm claude drafts straight from the
-                             filtered set with no interim file.
-  --group-by <mode>          With --candidates: 'multi' (default: name-token +
-                             class seeds) | 'concept' (token-only baseline).
+                             (substring, or /regex/); with a model,
+                             --pseudo-claims --filter <text> --llm claude drafts
+                             straight from the filtered set with no interim file.
+                             Under --claims-loop it names that command's input
+                             list instead.
+  --group-by <mode>          With --candidates: 'multi' (default: name tokens,
+                             classes, commands, file headers) | 'concept' (name
+                             tokens only, a baseline). Any other value is refused.
   --include-vendored         With --candidates: KEEP third-party subtrees that
                              would otherwise be excluded from candidate
                              discovery. A subtree is called third-party when it
@@ -2250,14 +2284,16 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
                              search/digest still see it.
   --group-max <n>            With --candidates: split any group larger than <n>
                              functions by re-grouping over its own members
-                             (default 15; 0 disables). MEASURED: a group over 15
+                             (default 15; 0 disables). Command ([cmd]) groups are
+                             never split. MEASURED: a group over 15
                              functions gets only ~34% of its functions cited by
                              the claim drafted from it, against ~85% for smaller
                              groups. A group that will not divide is emitted
                              intact and named in the file header. This is a
                              COVERAGE control, not a claim-length control.
   --file-seed                With --candidates: per-file groups for EVERY file
-                             under the size cap (noisy on large C/C++ trees).
+                             of at most 20 candidate functions, at least half of
+                             them still ungrouped (noisy on large C/C++ trees).
                              Default without it: a file seeds a group only when
                              it opens with a doc comment that says what the
                              module is for (any size; license-only headers do
@@ -2313,7 +2349,8 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
   --pack-budget <chars>      With --pseudo-claims: the per-group evidence-pack
                              budget --pack-fill spends (default 24,000). The
                              default is sized for a local model; a cloud engine
-                             with a large context can be given more.
+                             with a large context can be given more. Under 8,000
+                             is refused unless --pack-anchor is lowered too.
   --pack-anchor <chars>      With --pseudo-claims: the most one anchor may take
                              of the pack (default 8,000; at most the budget).
                              The 600-character floor of even fill is fixed.
@@ -2359,13 +2396,14 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
                              matching documentation sections as path@L<a>-<b>
                              anchors (docs cited as evidence in packs and
                              charts; opt-in).
-  --rank                     With --candidates: score each candidate's exploration
-                             PRIORITY via --llm/--model, emit sorted + tagged
-                             (observe-only; a surface heuristic to order where to
-                             look first, NOT a novelty/worth judgment).
-  --ground-truth <file>      With --candidates: score candidate recall/precision
-                             vs a hand-authored anchors.lst (dev/eval) instead of
-                             writing candidates.
+  --rank                     With --candidates (alone or with --pseudo-claims):
+                             score each candidate's exploration PRIORITY via
+                             --llm/--model, emit sorted + tagged (observe-only; a
+                             surface heuristic to order where to look first, NOT a
+                             novelty/worth judgment). Drafts nothing.
+  --ground-truth <file>      With --candidates (it also runs without it): score
+                             candidate recall/precision vs a hand-authored
+                             anchors.lst (dev/eval) instead of writing candidates.
   --include-evidence-pack    With --pseudo-claims: append each claim's evidence
                              pack to the drafted output (absent by default;
                              --dry-run always shows it). The model receives the
@@ -2390,7 +2428,8 @@ PSEUDO-CLAIMS (illustrative patent-style claim drafting — NOT legal analysis):
                              judgment of novelty or worth: DROP means "look at
                              the others first". --shape-profile applies.
   --claims-only <file>       With --pseudo-claims: ALSO write a machine-readable
-                             claims file — one claim per line, no caveat text,
+                             claims file — one claim per line under a "#" comment
+                             header (which carries the NOT legal analysis lines),
                              no anchor tables — plus '<file>.anchors.json'
                              carrying each claim's GROUNDED anchors. The claims
                              file feeds straight into --synonymize; the sidecar
@@ -2475,34 +2514,38 @@ LLM ANALYSIS:
                              landscape: claim language | evidence, one row per
                              limitation; same verdicts, same disclosures,
                              agreement detail folded away)
-  --chart-title <text>       page title for --chart-html / --chart-html-from
+  --chart-title <text>       title of the written chart: --chart-html,
+                             --chart-md and --chart-html-from
                              (e.g. "US 8,752,101, claim 1 — read against
                              ExoPlayer"); default derives from the index name.
-                             --chart-subtitle <text> sets the serif subtitle;
-                             default is the claim's first line
-  --chart-subtitle <text>    subtitle for --chart-html / --chart-html-from;
-                             default is the claim's first line.
-  --claim-family             --claim-chart: chart claim 1 AND every dependent
-                             claim beneath it (a claims file with numbered
-                             claims). Claim 1 is charted as always; each
-                             dependent's rows are its parent's rows plus what it
-                             contributes: an ADDITION adds a row, a MODIFICATION
-                             re-evaluates the one inherited row it narrows
-                             (against the dependent's language, on the code the
-                             parent row cited), inherited rows carry the
-                             parent's verdict. Costs claim 1 plus the deltas.
-                             Without it, a numbered claims file charts its
-                             FIRST claim only (--claim-number <n> picks
-                             another; a dependent charts its chain).
+                             --chart-subtitle <text> sets the subtitle.
+  --chart-subtitle <text>    subtitle of the written chart: --chart-html,
+                             --chart-md and --chart-html-from. Default on the
+                             HTML page: the claim's first line; the Markdown file
+                             has none.
+  --claim-family             --claim-chart: chart an independent claim AND every
+                             dependent claim beneath it (a claims file with
+                             numbered claims). The root is the first claim, or the
+                             independent claim --claim-number names. It is charted
+                             as always; each dependent's rows are its parent's
+                             rows plus what it contributes: an ADDITION adds a
+                             row, a MODIFICATION re-evaluates the one inherited
+                             row it narrows (against the dependent's language, on
+                             the code the parent row cited), inherited rows carry
+                             the parent's verdict. Costs the root claim plus the
+                             deltas. Without it, a numbered claims file charts its
+                             FIRST claim only (--claim-number <n> picks another;
+                             a dependent charts its chain).
   --targets <list>           --claim-chart: "file@fn;file@fn" or @targets.txt.
                              Omit it to let CE retrieve evidence PER ELEMENT
                              instead (see --elements); supplying it keeps the
                              chart's behaviour exactly as before.
-  --elements @file.txt       --claim-chart (and --embed-distance @file): take the
-                             claim's element list from a file, one limitation per
-                             line ('#' lines are comments carried into the
-                             provenance header), instead of splitting the claim
-                             heuristically. No
+  --elements @file.txt       --claim-chart, --synonymize (one claim only),
+                             --semantic-search @file and --embed-distance @file:
+                             take the claim's element list from a file, one
+                             limitation per line ('#' lines are comments carried
+                             into the provenance header), instead of splitting the
+                             claim heuristically. No
                              regex reaches a practitioner's construction of a
                              claim, and letting a MODEL choose rows would make
                              two engines' charts undiffable — a file gives
@@ -2528,11 +2571,11 @@ LLM ANALYSIS:
                              file can sit below its own depth cut while the file
                              is the strongest cross-element candidate. 0 disables.
   --verdicts-out <file>      --claim-chart: write the raw per-target verdicts
-                             (analysis order, nominations, drops; the merge's
-                             INPUT, no derived winners) as JSON. With
-                             --claim-family, a "family" block is appended. This
-                             is what merge-rule replays and the loop scorer
-                             consume.
+                             (analysis order, nominations, drops) as JSON; facts
+                             worked out after the merge are added to it. With
+                             --claim-family, a "family" block is appended.
+                             --chart-html-from, merge-rule replays and the loop
+                             scorer read the file.
   --dep-synonyms             --claim-chart: let MODIFICATION dependents donate
                              species vocabulary to the parent rows they narrow
                              (claim differentiation). OFF by default: measured
@@ -2541,27 +2584,30 @@ LLM ANALYSIS:
                              family pass's own delta rows are unaffected and
                              remain the useful half of dependent language.
   --no-dep-synonyms          --claim-chart: explicit off (the default)
-  --whole-claim-targets <n>  --claim-chart, per-element retrieval only: ALSO add
-                             up to <n> targets found by the CLAIM'S OWN words over
-                             the whole symbol table (default 5), on top of the
-                             per-element budget. The per-element words are what a
-                             model predicts per element; this arm is the claim's
-                             literal vocabulary, rarity-ranked, and finds code the
-                             per-element words miss. Attributed on the chart as
-                             "whole claim" / "(whole-claim arm)". 0 disables it.
+  --whole-claim-targets <n>  --claim-chart, per-element retrieval only: ALSO add up
+                             to <n> targets found by the CLAIM'S OWN words over the
+                             whole symbol table and function bodies (default 5), on
+                             top of the per-element budget. The per-element words
+                             are what a model predicts per element; this arm is the
+                             claim's literal vocabulary, rarity-ranked, and finds
+                             code the per-element words miss. Attributed on the
+                             chart as "whole claim" / "(whole-claim arm)". 0
+                             disables it.
   --targets-per-element <n>  --claim-chart, per-element retrieval only: how many
                              ranked candidates to analyse per claim element
                              (default 3). Charting is where cost trades against
                              depth, so both halves of that trade are flags.
   --max-retrieved-targets <n>
-                             --claim-chart: COST ceiling on the total target
-                             count (default 30). The total is normally derived
-                             as --targets-per-element x elements; this caps it,
-                             because every target is a model call — on a 24B
+                             --claim-chart: COST ceiling on the targets picked
+                             element by element (default 30). That number is
+                             normally --targets-per-element x elements; this caps
+                             it, because every target is a model call — on a 24B
                              local model ~27 targets is roughly half an hour.
                              Lower it for casual use. When the ceiling binds,
                              the chart's provenance says BUDGET-LIMITED and
-                             names the depth it could not reach.
+                             names the depth it could not reach. Whole-claim,
+                             concentration and drill-down targets are added on
+                             top and do not count against it.
   --include-op               --claim-chart / --claim-locate / --claim-analyze:
                              admit CE's own .op pseudo-source (binstrings
                              string-dumps of binaries) as retrieval
@@ -2578,7 +2624,8 @@ LLM ANALYSIS:
                               the chart (e.g. that the index is one component of
                               a larger claimed system) instead of the model
                               re-deriving it on every element. Does not change
-                              any verdict.
+                              any verdict. A --chart-html-from re-render does not
+                              carry it.
   --targets-note <text>      --claim-chart: a line of your own added under
                               "Target provenance" in the chart's record of the
                               run, saying where the targets came from. Does not
@@ -2706,7 +2753,8 @@ LLM ANALYSIS:
                              hand-made claims file.
   --single-claim             --synonymize: read the input as ONE claim even if it
                              looks like a corpus. Use for a claim that happens to
-                             occupy a single line.
+                             occupy a single line. It also skips the check that
+                             refuses a --pseudo-claims report as input.
   --no-per-element           --claim-analyze: skip the per-element search arm and
                              use whole-claim retrieval alone (pre-arm behaviour).
   --per-element-n <n>        --claim-analyze: how many per-element candidates to add
@@ -2759,10 +2807,10 @@ LLM ANALYSIS:
                               suppression; ABSENT-heavy + retrieval-silent
                               claims land in a "Needs redraft" section.
   --loop-k <n>               --claims-loop: group functions analyzed per claim,
-                              namesake first (default 3).
+                             namesake first (default 3). A whole number, 1 or more.
   --sponge-t <n>             --claims-loop: a function hitting more than N claims'
-                              searches is suppressed as a vocabulary sponge
-                              (default 2).
+                             searches is suppressed as a vocabulary sponge
+                             (default 2). A whole number, 1 or more.
   --loop-save-analyses       --claims-loop: save every raw per-anchor analysis
                               to <chart>_looped_analyses/ so fills can be
                               audited against the model's justification.
@@ -2775,10 +2823,11 @@ LLM ANALYSIS:
                               re-analyzed; the redraft is kept only if
                               element coverage improves. Original prose is
                               preserved in the output for audit.
-  Cost guard (cloud models)  --rank, --pseudo-claims drafting, and --claims-loop
-                              print a projected cost up front and STOP if it
-                              exceeds $2. --force proceeds anyway; the
-                              CE_CLAIMS_COST_GUARD env var (USD) sets the
+
+  Cost guard (cloud models)  Applies to --rank, --pseudo-claims drafting and
+                              --claims-loop: each prints a projected cost up front
+                              and STOPS if it exceeds $2. --force proceeds anyway;
+                              the CE_CLAIMS_COST_GUARD env var (USD) sets the
                               threshold. An actual-cost line prints at the end.
                               Local GGUF runs are free and never gated.
   --multisect-analyze <terms> Search for functions matching terms, analyze top hits.
@@ -2795,12 +2844,14 @@ LLM ANALYSIS:
   --no-line-numbers          Suppress source line numbers even on the paths where
                               they now default on (saves prompt tokens; the model
                               will then cite quotes, or fabricate line numbers).
-  --force                    With --analyze / --file-analyze (Claude): bypass the
-                             projected-cost guard. By default an analysis whose
-                             estimated cost exceeds ~$0.50 is blocked with the
-                             estimate shown; --force sends it anyway. Override the
-                             threshold with the CE_ANALYZE_COST_GUARD env var.
-                             Local (air-gapped) analysis has no cost guard.
+  --force                    Send a cloud-model run even when its projected cost
+                             is over the guard: for --analyze and --file-analyze,
+                             ~$0.50 (CE_ANALYZE_COST_GUARD); for the claim
+                             commands, --describe, --synonymize and
+                             --toward-code, $2 (CE_CLAIMS_COST_GUARD). The
+                             blocked run shows the estimate. Claude, OpenAI and
+                             Gemini alike. Local (air-gapped) models have no
+                             cost guard.
   --with-digest              Prepend the --digest output (static-analysis facts:
                              identity, callers/callees, strings, breadcrumbs,
                              comments, dupes) to the --analyze prompt. Use to
@@ -2883,7 +2934,8 @@ DEDUP / DUPLICATES:
                              NOVEL (not in the corpus). Handles both shapes:
                              "=== .index ===" sections (each a product) and
                              headerless files (whole file = one product). Tune
-                             with --fc-common-df / --fc-rare-df; -v lists COMMON.
+                             with --fc-common-df / --fc-rare-df. The first 25
+                             COMMON and RARE-SHARED are listed; -v lists all.
   --fc-common-df <n>         With --funcstr-corpus: a function is COMMON when its
                              structure is in at least <n> other products
                              (default 5).

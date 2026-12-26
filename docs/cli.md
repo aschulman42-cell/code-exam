@@ -220,7 +220,7 @@ This file is the reference for every CodeExam command-line option. Every option 
 
 - **Does**: During a build, looks for esbuild-style module wrappers in `.js`, `.mjs` and `.cjs` files of 10,000 lines or more. A file with at least two top-level wrappers is replaced in the index by virtual files named `<orig>::<name>.js`; for bundles of the IIFE kind, substantial code between wrappers gets virtual files too. Off by default.
 - **Good for**: A large bundled application that would otherwise be one file, so that search, vocabulary and the file map can tell its modules apart.
-- **Couples with**: `--build-index`.
+- **Couples with**: `--build-index`. Without it the option has no effect, and a note on stderr says so (since 2026-12-26; before, it was ignored without a word).
 - **Verified against**: `src/core/CodeSearchIndex.js` (`buildIndex`)
 
 ---
@@ -265,20 +265,21 @@ This file is the reference for every CodeExam command-line option. Every option 
 - **Does**: Searches the index for text by meaning, under a local embedding model, with no network call.
   - It ranks the index's mechanism entries (groups of functions) the way `--embed-distance --function-text` does, each by its label and member names and by its best member function's text together, and prints the result as places in the code.
   - A row is the function that scored, with its file and line range; under it, the groups that hold that function, each named by its mechanism record id and its label (`in m185 [file] air-gapped.js (6 fn)`; the id since 2026-11-21) (entries whose best function is the same one are one row, the smallest group first), the next-best functions of those groups, and, when the index has descriptions, the smallest group's sentence.
-  - `id:<mechanism>` in place of the text (`--semantic-search id:m70`, since 2026-11-21) searches from that mechanism and not from words: its full entry is printed first, it is left out of its own results, each group's name is compared with its name and each group's best function with the mean of its functions' vectors, and the output says the tiers are untested for this use ([`CODEEXAM_SEMANTIC_SEARCH.md`](CODEEXAM_SEMANTIC_SEARCH.md#searching-from-a-mechanism-idm70)). Rows are in two tiers.
+- **The tiers**: Rows are in two tiers.
   - With the best row's score and the typical score (the median, what an unrelated group scores for this text), a HIT is within 15% of the way from the best down to the typical, a NEAR HIT within 35%.
   - The tiers are relative to this index and this text: they say which code is closest, and the header says a hit is a place to read and not a finding.
   - No absolute line is drawn, because none separated found from not found when one was looked for (the band's history in `src/commands/embed-distance.js`, and the wrong-codebase runs of 2026-11-16 in [`CODEEXAM_MECHANISMS_TESTS.md`](CODEEXAM_MECHANISMS_TESTS.md)).
   - When more hits tie the best than a tier shows, the listing says nothing stands out.
-  - `@<file>` reads a claim and searches for every element (CodeExam's split, or `--elements @list` verbatim): a listing per element, then `ACROSS THE N ELEMENTS`, the places within the first 25 results for the most elements, each with a `#` or `.` per element (on a small index the view looks no deeper than a fifth of the results, at least 3, and its heading says how deep: on the 29-group demo the first 25 were nearly everything).
-  - The model is the index's own: gemma when the index has gemma embeddings and the model file is installed, said in the header without being asked for; otherwise whichever model the index has embeddings for, named, with the command that would build gemma's. `--embed-model <name>` chooses.
+- **Searching from a mechanism**: `id:<mechanism>` in place of the text (`--semantic-search id:m70`, since 2026-11-21) searches from that mechanism and not from words: its full entry is printed first, it is left out of its own results, each group's name is compared with its name and each group's best function with the mean of its functions' vectors, and the output says the tiers are untested for this use ([`CODEEXAM_SEMANTIC_SEARCH.md`](CODEEXAM_SEMANTIC_SEARCH.md#searching-from-a-mechanism-idm70)).
+- **A claim file**: `@<file>` reads a claim and searches for every element (CodeExam's split, or `--elements @list` verbatim): a listing per element, then `ACROSS THE N ELEMENTS`, the places within the first 25 results for the most elements, each with a `#` or `.` per element (on a small index the view looks no deeper than a fifth of the results, at least 3, and its heading says how deep: on the 29-group demo the first 25 were nearly everything).
+- **The model and its embeddings**: The model is the index's own: gemma when the index has gemma embeddings and the model file is installed, said in the header without being asked for; otherwise whichever model the index has embeddings for, named, with the command that would build gemma's. `--embed-model <name>` chooses.
   - A search builds nothing: with no embeddings for the model, or with more than 200 texts not yet embedded because the index changed, it prints the `--build-embeddings` command and says to run the search again (up to 200 missing texts are embedded on the spot, and the header counts them).
-  - Test, mock, benchmark and example code is left out by the one rule for test code (see "Test code: when it is listed and when it is left out"), and the output ends with a Tip saying how many groups and functions; `--include-tests` brings it in.
-  - With `--toward-code restate|label` (or `@file` of saved rewrites; `--spec <file>` as for `--embed-distance`) a model first rewords each text toward the index's names, one call per text, and the search is by the rewording: the header says so and carries the option's caution, and each listing marks the text `as written` and prints under it `SEARCHED AS (a model's rewording; the results below are for this, not for the text above):` and the rewording, or `SEARCHED AS WRITTEN:` and the reason when the model did not reword it.
+- **Test code**: Test, mock, benchmark and example code is left out by the one rule for test code (see "Test code: when it is listed and when it is left out"), and the output ends with a Tip saying how many groups and functions; `--include-tests` brings it in.
+- **Rewording first**: With `--toward-code restate|label` (or `@file` of saved rewrites; `--spec <file>` as for `--embed-distance`) a model first rewords each text toward the index's names, one call per text, and the search is by the rewording: the header says so and carries the option's caution, and each listing marks the text `as written` and prints under it `SEARCHED AS (a model's rewording; the results below are for this, not for the text above):` and the rewording, or `SEARCHED AS WRITTEN:` and the reason when the model did not reword it.
   - It is the same step `--embed-distance --toward-code` runs, with the same cost gate and the same refusal of a cloud model under `--air-gapped`; it runs after the embeddings check, so a search that stops for a missing build spends nothing.
   - On one element of the '101 claim against ExoPlayer 3 the label form moved the first `AdaptiveTrackSelection` function from 129th to 11th (2026-11-17, one run); it has helped on public codebases and is untested on code a model has not seen.
-  - The output ends with any steps that use a language model and might help, each with its command: `--describe` when the index has no descriptions, and `--toward-code label` when the text reads like a patent claim or when nothing stood out for it (not when the run was already reworded); under `--air-gapped` only the local-model form is named.
-  - An option given that does nothing here is named in the header and not dropped silently: `--function-text` (already how a search ranks), `--against` and `--no-prefix` (they belong to `--embed-distance`); an unknown `--toward-code` form is refused.
+- **What the output ends with**: The output ends with any steps that use a language model and might help, each with its command: `--describe` when the index has no descriptions, and `--toward-code label` when the text reads like a patent claim or when nothing stood out for it (not when the run was already reworded); under `--air-gapped` only the local-model form is named.
+- **Options that do nothing here**: An option given that does nothing here is named in the header and not dropped silently: `--function-text` (already how a search ranks), `--against` and `--no-prefix` (they belong to `--embed-distance`); an unknown `--toward-code` form is refused.
 - **Good for**: Finding where a codebase does something described in ordinary words, when the words are not the code's own ("refuse to send code to a cloud model" on CodeExam's index puts `air-gapped.js`'s `assertLocalOnly` second, where the group listing of `--embed-distance` had `[file] air-gapped.js` 39th).
   - A first look at which part of a codebase a patent claim concerns.
   - It is weaker on a claim than on a plain description: on the public claim charts the entry holding a cited function was within the first 25 for 58% of cited names ([`describe-reach.md`](describe-reach.md)), the ranking finds the part of the code a claim is about and does not tie one limitation to its code, and on the '101 claim against ExoPlayer 3 the listings were mostly short getters and setters matched on single words (2026-11-17). Code that is badly named and uncommented is not found.
@@ -1103,7 +1104,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Does**: `--emit-catalog` writes the export catalog to a JSON file in place of the console listing, one entry per library. An existing file is merged into: the same index replaces its own entry, and when two indexes provide one library the entry with more exports is kept and the other is named in `alsoProvidedBy`. `--catalog-replace` starts the file over.
 - **Who uses what**: Only a `--multi-index` run records which indexes import each export. It recomputes that from the indexes in that run alone, and a single-index emit drops it for the library it rewrites.
 - **Good for**: Building the catalog once and reading it from `--imports` and `--used-by`.
-- **Couples with**: `--exports` (without it `--emit-catalog` does nothing), `--multi-index`.
+- **Couples with**: `--exports` (without it `--emit-catalog` is refused before any index is loaded, since 2026-12-26; before, the run did nothing and said nothing), `--multi-index`.
 - **Verified against**: `src/commands/exports.js` (`doEmitCatalog`, `doEmitCatalogMulti`, `loadCatalog`), `src/core/import-join.js` (`mergeCatalog`, `annotateUsedBy`)
 
 #### `--used-by <catalog>`
@@ -1657,7 +1658,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.claim_model` and (
 
 - **Does**: Charts an independent claim and every dependent beneath it, from claims text with numbered claims. A dependent inherits its parent's rows and verdicts, and only the rows it adds or narrows are judged. The root is the first claim unless `--claim-number <n>` names another independent claim.
 - **Good for**: Charting a claim set for the cost of the root claim plus the differences.
-- **Couples with**: `--claim-chart`, `--claim-number`, `--verdicts-out`. The dependents have their own cost check; if it declines, the root is charted alone.
+- **Couples with**: `--claim-chart`, `--claim-number`, `--verdicts-out`. The dependents have their own cost check; if it declines, the root is charted alone. On an input with no second numbered claim there are no dependents, and a line on stderr says so (since 2026-12-26).
 - **Verified against**: `src/commands/claim-chart.js` (`chartScope`, `chartFamily`, `doClaimChart`)
 
 #### `--no-callees`
@@ -1899,7 +1900,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 
 #### `--grounding <mode>`
 
-- **Does**: Sets how far the model may go beyond the code. `grounded` (default) keeps to what the tools show; `augmented` allows general knowledge; `attributed` allows it and asks for it to be marked. `--overview-by-ai` stops on any other value; `--ask-ai` treats it as `grounded`.
+- **Does**: Sets how far the model may go beyond the code. `grounded` (default) keeps to what the tools show; `augmented` allows general knowledge; `attributed` allows it and asks for it to be marked. Any other value is refused by both commands (by `--ask-ai` since 2026-12-26; before, it ran as `grounded` without a word).
 - **Couples with**: `--overview-by-ai`, `--ask-ai`.
 - **Verified against**: `src/index.js`, `src/commands/ask.js` (`doAskAi`), `src/core/ai-overview.js` (`aiOverviewPrompt`)
 
@@ -1949,7 +1950,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 
 #### `--group-by <mode>`
 
-- **Does**: `multi` (default) groups by name tokens, classes, commands and file headers. `concept` groups by name tokens only, as a baseline. Any value other than `concept` is treated as `multi`, with no error.
+- **Does**: `multi` (default) groups by name tokens, classes, commands and file headers. `concept` groups by name tokens only, as a baseline. Any other value is refused (since 2026-12-26; before, it was read as `multi` without a word).
 - **Couples with**: `--candidates`. Under `concept` the file, command, string-literal and body-match options have no effect.
 - **Verified against**: `src/commands/pseudo-claims.js` (`computeCandidateGroups`), `src/core/mechanism-grouper.js` (`groupMechanisms`, `conceptSeededGroups`, `multiSeedGroups`)
 
@@ -2170,13 +2171,13 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 
 #### `--loop-k <n>`
 
-- **Does**: Sets how many functions of a claim's group are analyzed (default 3; `0` also gives 3). The function named in the group label comes first. The rest are ordered by how many of the claim's words their name and source share.
+- **Does**: Sets how many functions of a claim's group are analyzed (default 3; a value that is not a whole number of 1 or more is refused, since 2026-12-26; before, `0` was read as 3). The function named in the group label comes first. The rest are ordered by how many of the claim's words their name and source share.
 - **Couples with**: `--claims-loop`.
 - **Verified against**: `src/commands/claims-loop.js` (`doClaimsLoop`, `pickAnchors`)
 
 #### `--sponge-t <n>`
 
-- **Does**: A function that turns up in the searches of more than `<n>` claims is treated as a "vocabulary sponge" and left out of the agreement count (default 2; `0` also gives 2).
+- **Does**: A function that turns up in the searches of more than `<n>` claims is treated as a "vocabulary sponge" and left out of the agreement count (default 2; a value that is not a whole number of 1 or more is refused, since 2026-12-26; before, `0` was read as 2).
 - **Couples with**: `--claims-loop`.
 - **Verified against**: `src/commands/claims-loop.js` (`doClaimsLoop`, `detectSponges`)
 

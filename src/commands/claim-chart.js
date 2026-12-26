@@ -1733,7 +1733,9 @@ export function chartScope(claimText, { claim = null, family = false } = {}) {
     if (claim != null && parts.length === 1 && Number(claim) !== parts[0].n) {
       throw new Error(`claim ${claim} is not in the input (only claim ${parts[0].n} is present)`);
     }
-    return { text: String(claimText || '').trim(), note: null, family: null };
+    // --claim-family on an input with no second numbered claim did nothing and said nothing.
+    const alone = family ? '--claim-family: the input holds no second numbered claim, so there are no dependents to chart; charting the one claim' : null;
+    return { text: String(claimText || '').trim(), note: alone, family: null };
   }
   if (!family) {
     const s = resolveClaimScope(claimText, { claim });
