@@ -198,6 +198,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 
 ## test — the suite (node:test, `npm test`)
 
+- `test/helpers/option-table.js` — the one reader of the option table in src/argparse.js for the tests that hold --help and docs/cli.md to it
 - `test/test_ai_ml_self_detect.js` — AI/ML detectors: a pattern-table line is not a framework instance (#227)
 - `test/test_air_gapped.js` — air-gap guard: flag state, assertLocalOnly gate, API-key scrub, disclaimer content
 - `test/test_anchor_recall.js` — anchor-recall scorer: output parsing, four-rung tier ladder, gap accounting
@@ -225,6 +226,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_class_digest.js` — #198 class digest targets the class not its constructor; listClasses start line
 - `test/test_class_scope.js` — multisect class-level scope: terms spread across methods of one class, dedupe
 - `test/test_cli_errors.js` — CLI bad input fails before index load: banner, error, run-help, exit 2
+- `test/test_cli_md_options.js` — docs/cli.md has an entry for every registered option, and no entry for an option that is no longer registered
 - `test/test_client_server.js` — client/server detector: route + call detection, unmatched-call reconciliation
 - `test/test_concepts.js` — --concepts: the concepts on their own, each one's top files, its mechanisms as what to hunt for, one concept in full, the cap, test code
 - `test/test_concepts_recall.js` — the arithmetic of scripts/concepts-recall.mjs: which files are documentation, what a heading and a term are, when a term and a concept are the same word, the shares at each cut

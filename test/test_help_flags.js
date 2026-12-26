@@ -12,9 +12,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readOptionRows, HIDDEN_OPTIONS } from './helpers/option-table.js';
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.js');
 function run(...args) {
@@ -174,22 +174,16 @@ describe('the embed options each have a help entry, and --embed-model list', () 
 // help-entry-for-every-option (2026-12-25): the class, not the instance. An option that is registered in the
 // parser's table and has no entry of its own in --help is found only by someone who already knows its name.
 describe('every registered option has a --help entry of its own', () => {
-  const HERE = path.dirname(fileURLToPath(import.meta.url));
-  const src = readFileSync(path.join(HERE, '..', 'src', 'argparse.js'), 'utf8');
-  // A row of the table: ['key', 'type', ['--canonical', ...], ['--deprecated', ...]?]
-  const rows = [...src.matchAll(/^\s*\['([a-z0-9_]+)',\s*'([a-z_]+)',\s*\[([^\]]*)\]/gm)]
-    .map((m) => ({ key: m[1], aliases: [...m[3].matchAll(/'(--?[^']+)'/g)].map((a) => a[1]) }));
+  // The table is read by test/helpers/option-table.js, shared with test_cli_md_options.js.
+  const rows = readOptionRows();
   // The flags at the left margin: "  --a <x>", "  -v, --verbose", "  --cost / --no-cost".
   const heads = new Set();
   for (const l of run('--help').stdout.split(/\r?\n/)) {
     const m = /^  (-{1,2}[A-Za-z0-9][A-Za-z0-9-]*(?:(?:, | \/ )-{1,2}[A-Za-z0-9][A-Za-z0-9-]*)*)/.exec(l);
     if (m) for (const f of m[1].split(/, | \/ /)) heads.add(f);
   }
-  // Kept out of --help on purpose. Each needs its reason here; silence is not a reason.
-  const HIDDEN = {
-    skip_semantic: 'does nothing; accepted so scripts from before the semantic index was removed still run (#322)',
-    use_tree_sitter: 'names the default parser; accepted for old recipes, and --regex-parser is the documented opt-out',
-  };
+  // Kept out of --help on purpose, each with its reason: the list is in the shared helper.
+  const HIDDEN = HIDDEN_OPTIONS;
 
   it('the table is read: several hundred rows, and the known ones are among them', () => {
     assert.ok(rows.length > 250, `only ${rows.length} rows read; the table's shape changed and this test reads nothing`);

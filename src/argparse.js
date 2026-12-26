@@ -531,6 +531,13 @@ export function parseArgs() {
 
   // Definitions: [argName, type, aliases]
   // type: 'flag', 'value', 'optional_value', 'list'
+  //
+  // An option needs three things, and two tests hold the last two to this table:
+  //   1. a row here;
+  //   2. an entry of its own in the help text below (test/test_help_flags.js), or a line in
+  //      HIDDEN_OPTIONS in test/helpers/option-table.js saying why it has none;
+  //   3. an entry in docs/cli.md, named in a heading there (test/test_cli_md_options.js).
+  // Both tests read this table as text, so keep one row per line in the shape below.
   const defs = [
     ['build_index',          'value',          ['--build-index']],
     ['rebuild_functions',    'flag',           ['--rebuild-functions']],
