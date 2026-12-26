@@ -16,20 +16,21 @@
  */
 
 import fs from 'fs';
+import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractExports } from '../core/exports.js';
 import { extractImports } from '../core/imports.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
-import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, whoUsesSnapshot, whoUsesLost, CATALOG_VERSION } from '../core/import-join.js';
+import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION } from '../core/import-join.js';
 
 const CAP = 50;  // same default + explicit --max-results override as census
 
 // ---------------------------------------------------------------------------
 // --emit-catalog (#162): write the library-keyed, de-duped export catalog to
 // a JSON file instead of the console. The library entries merge into an
-// existing file by index identity unless --catalog-replace. Who-uses data does
-// NOT carry across writes (see whoUsesSnapshot); each emit names what it dropped.
+// existing file by index identity unless --catalog-replace, and so does who-uses
+// data: an emit replaces the credits of its own indexes and keeps the rest.
 // ---------------------------------------------------------------------------
 
 function loadCatalog(file, replace) {
@@ -100,18 +101,95 @@ function catalogSummary(catalog) {
     `${overlapped.length ? `, ${overlapped.length} de-duped across overlapping indexes` : ''}\n`);
 }
 
+// Who-uses data carries across emits (see the block above carriedUsers in
+// core/import-join.js). An emit replaces the credits of the indexes it ran and
+// keeps the rest; the helpers below stamp an index and say what was carried.
+
+/** Where an index's own files are, for a cheap "has it changed" check that loads nothing. */
+function indexFileState(indexName) {
+  try {
+    const st = fs.statSync(indexName);
+    const file = st.isDirectory() ? fs.statSync(path.join(indexName, 'literal_index.json')) : st;
+    return { size: file.size, mtimeMs: Math.round(file.mtimeMs) };
+  } catch { return null; }
+}
+
+function userStamp(indexName, index) {
+  return { recordedAt: new Date().toISOString(), files: index.files ? index.files.size : 0, indexFile: indexFileState(indexName) };
+}
+
+const day = (iso) => (iso ? String(iso).slice(0, 10) : 'date not recorded');
+const few = (names, n = 6) => names.slice(0, n).join(', ') + (names.length > n ? `, and ${names.length - n} more` : '');
+
+/**
+ * What a reader of carried who-uses data should know: which indexes' credits
+ * were not taken in this run and from when, which of those indexes have changed
+ * on disk since (rebuilt or copied: the check is the size and date of the
+ * index's own file, nothing is loaded), and which could not be found to check.
+ * Nothing is dropped on any of these grounds.
+ */
+export function carriedNotes(catalog, ran, { file, exe = 'ce' } = {}) {
+  const carried = carriedUsers(catalog, ran);
+  const lines = [];
+  if (!carried.length) return { carried, lines };
+  const dates = carried.map((u) => u.recordedAt).filter(Boolean).sort();
+  const when = !dates.length ? 'date not recorded'
+    : dates.length === carried.length && day(dates[0]) === day(dates[dates.length - 1]) ? `recorded ${day(dates[0])}`
+    : `oldest recorded ${day(dates[0])}${dates.length < carried.length ? ', some with no date' : ''}`;
+  lines.push(`carried who-uses data from ${carried.length} index${carried.length === 1 ? '' : 'es'} not in this run (${when}): ${few(carried.map((u) => u.index))}`);
+  const missing = [];
+  for (const u of carried) {
+    const now = indexFileState(u.index);
+    if (!now) { missing.push(u.index); continue; }
+    if (u.indexFile && (now.size !== u.indexFile.size || now.mtimeMs !== u.indexFile.mtimeMs)) {
+      lines.push(`note: ${u.index} has changed on disk since its who-uses data was recorded (${day(u.recordedAt)}): rebuilt or copied. ` +
+        `To refresh it:  ${exe} --index-path ${u.index} --exports --emit-catalog ${file}`);
+    }
+  }
+  if (missing.length) {
+    lines.push(`note: ${missing.length} carried index${missing.length === 1 ? '' : 'es'} could not be found from here and ` +
+      `${missing.length === 1 ? 'was' : 'were'} not checked: ${few(missing)}`);
+  }
+  return { carried, lines };
+}
+
+/** The lines an emit prints about names: credits dropped with a removed export, and what carried indexes cannot yet show. */
+function nameNotes(report, catalog, ran) {
+  const lines = [];
+  for (const r of report) {
+    if (r.droppedNames.length) {
+      lines.push(`note: ${r.library} no longer exports ${few(r.droppedNames)}; who-uses data for ${r.droppedNames.length === 1 ? 'that name' : 'those names'} was dropped`);
+    }
+  }
+  // Every index recorded earlier and not in this run, whether or not it has
+  // credits yet: one emitted before its library arrived has none, and is
+  // exactly the index this note is for.
+  const fresh = report.filter((r) => r.added || r.newNames.length).map((r) => r.library);
+  const others = Object.keys(catalog.users || {}).filter((n) => !ran.has(n)).sort();
+  if (fresh.length && others.length) {
+    const one = others.length === 1;
+    lines.push(`note: ${few(fresh)} ${fresh.length === 1 ? 'has' : 'have'} exports new since ${others.length} other index${one ? ' was' : 'es were'} recorded ` +
+      `(${few(others)}); ${one ? 'its' : 'their'} use of those is not counted until ${one ? 'it is' : 'they are'} emitted again`);
+  }
+  return lines;
+}
+
 /** Single-index emit: --index-path .foo --exports --emit-catalog file. */
 export function doEmitCatalog(index, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
-  const libMap = buildCatalogEntry(index, { indexName: index.indexPath });
-  const usersBefore = whoUsesSnapshot(catalog);
-  mergeCatalog(catalog, libMap);
+  const name = index.indexPath;
+  const report = [];
+  mergeCatalog(catalog, buildCatalogEntry(index, { indexName: name }), report);
+  // This index's own imports, credited to whatever libraries the file holds
+  // (a single-index emit used to credit nothing).
+  forgetUser(catalog, name);
+  annotateUsedBy(catalog, name, extractImports(index).rows);
+  recordUser(catalog, name, userStamp(name, index));
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
-  for (const { library, indexes } of whoUsesLost(usersBefore, catalog)) {
-    process.stderr.write(`[emit-catalog] note: who-uses data for ${library} (from ${indexes.join(', ')}) was dropped: ` +
-      `a single-index emit rewrites the library's entry without it. Run the --multi-index emit again to record it.\n`);
-  }
+  const ran = new Set([name]);
+  const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
+  for (const l of [...lines, ...nameNotes(report, catalog, ran)]) process.stderr.write(`[emit-catalog] ${l}\n`);
   process.stderr.write(`[emit-catalog] wrote ${args.emit_catalog}\n`);
 }
 
@@ -119,10 +197,9 @@ export function doEmitCatalog(index, args) {
  *  indexes into ONE catalog file. Returns failure count. */
 export function doEmitCatalogMulti(indexPaths, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
-  // Taken before pass 1: merging an index's own entry back in already drops its who-uses data.
-  const usersBefore = whoUsesSnapshot(catalog);
   let failures = 0;
-  const perIndexImports = [];   // {indexName, rows} stashed for the who-uses pass
+  const report = [];
+  const perIndex = [];   // {indexName, rows, stamp} stashed for the who-uses pass
   // Pass 1: build the library catalog (de-duped) + stash each index's imports.
   for (let i = 0; i < indexPaths.length; i++) {
     const p = indexPaths[i];
@@ -130,8 +207,8 @@ export function doEmitCatalogMulti(indexPaths, args) {
     try {
       const idx = new CodeSearchIndex({ indexPath: p });
       if (idx.files.size === 0) { failures++; process.stderr.write(`[multi-index] '${p}' has no loadable index — skipped\n`); continue; }
-      mergeCatalog(catalog, buildCatalogEntry(idx, { indexName: p }));
-      perIndexImports.push({ indexName: p, rows: extractImports(idx).rows });
+      mergeCatalog(catalog, buildCatalogEntry(idx, { indexName: p }), report);
+      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx) });
     } catch (err) {
       failures++;
       process.stderr.write(`[multi-index] '${p}' failed: ${err.message}\n`);
@@ -139,29 +216,42 @@ export function doEmitCatalogMulti(indexPaths, args) {
   }
   // Pass 2: who-uses provenance — credit each index's named imports of a
   // catalogued library to that library's exports (#162b). Done after the
-  // catalog is complete so every provider is known.
+  // catalog is complete so every provider is known. The credits of the
+  // indexes in THIS run are replaced; every other index's are left as they are.
   catalog.libraries ||= {};
-  for (const lib of Object.values(catalog.libraries)) delete lib.usedBy;   // recompute fresh
-  for (const { indexName, rows } of perIndexImports) annotateUsedBy(catalog, indexName, rows);
+  for (const { indexName } of perIndex) forgetUser(catalog, indexName);
+  for (const { indexName, rows, stamp } of perIndex) { annotateUsedBy(catalog, indexName, rows); recordUser(catalog, indexName, stamp); }
 
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
   const withUsers = Object.values(catalog.libraries).filter(l => l.usedBy && Object.keys(l.usedBy).length).length;
   process.stderr.write(`[multi-index] who-uses provenance on ${withUsers} librar${withUsers === 1 ? 'y' : 'ies'}; catalog written to ${args.emit_catalog}\n`);
-  // Who-uses is recomputed from THIS run's indexes. Credits the file carried
-  // from an index that is not in this run are gone, and that is worth a line:
-  // the library entries beside them were kept, so the loss does not show.
-  // (A credit from an index that IS in this run and no longer imports the name
-  // is a true change and is not reported.)
-  const ran = new Set(perIndexImports.map((x) => x.indexName));
-  const absent = new Set();
-  for (const { indexes } of whoUsesLost(usersBefore, catalog)) for (const n of indexes) if (!ran.has(n)) absent.add(n);
-  if (absent.size) {
-    process.stderr.write(`[multi-index] note: who-uses data from ${absent.size} index${absent.size === 1 ? '' : 'es'} not in this run ` +
-      `was dropped (${[...absent].sort().join(', ')}): a --multi-index emit records who uses what from its own list only. ` +
-      `Add ${absent.size === 1 ? 'it' : 'them'} to the list to keep ${absent.size === 1 ? 'it' : 'them'}.\n`);
-  }
+  const ran = new Set(perIndex.map((x) => x.indexName));
+  const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
+  for (const l of [...lines, ...nameNotes(report, catalog, ran)]) process.stderr.write(`[multi-index] ${l}\n`);
   return failures;
+}
+
+/**
+ * --emit-catalog <file> --catalog-forget <index>: take one index's who-uses
+ * credits out of the file (a codebase retired from the corpus). Its library
+ * entries, if it provides any, are left: forgetting is about who uses what.
+ * Loads no index. Returns the exit code.
+ */
+export function doCatalogForget(args) {
+  const file = args.emit_catalog; const name = String(args.catalog_forget);
+  if (!fs.existsSync(file)) { process.stderr.write(`[emit-catalog] ${file} does not exist; nothing to forget.\n`); return 1; }
+  const catalog = loadCatalog(file, false);
+  const known = !!(catalog.users && catalog.users[name]);
+  const removed = forgetUser(catalog, name);
+  if (!removed && !known) {
+    const have = carriedUsers(catalog, new Set()).map((u) => u.index).sort();   // the indexes that credit something
+    process.stderr.write(`[emit-catalog] ${name} has no who-uses data in ${file}${have.length ? `. Indexes that do: ${few(have, 12)}` : ''}. Nothing was changed.\n`);
+    return 0;
+  }
+  fs.writeFileSync(file, JSON.stringify(catalog, null, 1));
+  process.stderr.write(`[emit-catalog] forgot ${name}: ${removed} who-uses credit${removed === 1 ? '' : 's'} removed from ${file}\n`);
+  return 0;
 }
 
 const TIER_GLYPH = { declared: 'A', promoted: 'B', heuristic: 'C' };
@@ -222,14 +312,19 @@ export function doExports(index, args) {
   // codebases that import it (the de facto API). Per-library `usedBy` keyed by
   // bare name; we match the current index's library by its derived root alias.
   let usedByFor = null;
+  let usedByNotes = [];
   if (args.used_by) {
     let cat;
     try { cat = loadUsedByCatalog(args.used_by); }
     catch (e) { console.log(`Error: ${e.message}`); return; }
     const lookup = makeUsedByFor(cat, index);
+    // Credits are as of each index's own last emit; say which of them may be out of date.
+    usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));
     usedByFor = (pkgLabel, name) => {
       const users = lookup(pkgLabel, name);
-      return users && users.map(u => `${u.index}(${u.count})`);
+      // -v: the day each index's credits were recorded, since they are no longer all from one run.
+      const when = (ix) => (args.verbose && cat.users && cat.users[ix] && cat.users[ix].recordedAt ? `, recorded ${String(cat.users[ix].recordedAt).slice(0, 10)}` : '');
+      return users && users.map(u => `${u.index}(${u.count}${when(u.index)})`);
     };
   }
 
@@ -347,6 +442,7 @@ export function doExports(index, args) {
     console.log(`\n  De facto API: ${usedCount} export(s) imported elsewhere in the corpus, ` +
       `${unusedCount} declared-but-unused (no corpus importer). 'used by' counts NAMED imports ` +
       `(qualified attribute access is a #162b refinement).`);
+    for (const l of usedByNotes) console.log(`  ${l[0].toUpperCase()}${l.slice(1)}`);
   }
   if (!listNames) {
     console.log(`\n  Tip: --exports <package> lists that package's names resolved to definitions; -v adds idiom + declaration sites.`);

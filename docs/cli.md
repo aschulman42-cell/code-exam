@@ -1132,20 +1132,28 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Couples with**: `--index-path`, `--filter`, `--max-results`, `--verbose` (use sites, and the library's exports that are never imported).
 - **Verified against**: `src/commands/imports-from.js` (`doImportsFrom`)
 
-#### `--emit-catalog <file>`, `--catalog-replace`
+#### `--emit-catalog <file>`, `--catalog-replace`, `--catalog-forget <index>`
 
 - **Does**: `--emit-catalog` writes the export catalog to a JSON file in place of the console listing, one entry per library. An existing file is merged into: the same index replaces its own entry, and when two indexes provide one library the entry with more exports is kept and the other is named in `alsoProvidedBy`. `--catalog-replace` starts the file over.
-- **Who uses what**: Only a `--multi-index` run records which indexes import each export. It recomputes that from the indexes in that run alone, and a single-index emit drops it for the library it rewrites. Each says on stderr what it dropped (since 2026-12-26): a `--multi-index` run names the indexes missing from its list whose data is gone, and a single-index emit names the library.
+- **Who uses what**: Every emit records which of its indexes import each export, and keeps what the file already holds from other indexes (since 2026-12-26). One codebase can be added or refreshed without loading the rest.
+  - An emit replaces the data of the indexes it ran: a `--multi-index` run for its whole list, a single-index emit for that one index.
+  - The file records, per index, when its data was taken (a UTC date), its file count, and the size and date of the index's own file.
+  - An emit says on stderr how many indexes' data it carried and from when, and names any of them that has changed on disk since (rebuilt, or copied) with the command that refreshes it. An index that cannot be found from the working directory is named as not checked. None of this drops anything.
+  - Before 2026-12-26 a `--multi-index` run recomputed everything from its own list and a single-index emit recorded nothing and dropped its library's data.
+- **What carried data cannot show**: An index's data is as of its own last emit. When a library gains exports, or a library is added to the file, an index emitted before that is not credited with using them until it is emitted again; the emit that adds them says so and names those indexes.
+  - So a file built one index at a time needs each index emitted twice, or one `--multi-index` run to start with. Measured 2026-12-26 on seven Python indexes (dspy, keras, scikit-learn, langchain, llama_index and two small ones; 9 libraries, 57 credits): built by single emits it was missing 24 of the 57, a second round of single emits made it identical to the one-run file, and a one-run file re-emitted piecemeal stayed identical. When a library stops exporting a name, the data for that name is dropped and the name is given.
+- **Taking an index out**: `--emit-catalog <file> --catalog-forget <index>`, with no `--exports`, removes that index's who-uses data from the file and loads no index. Name the index as it was emitted (`.app2`). Its library entries, if it provides any, are left. An index with no data in the file is reported, with the ones that have some.
 - **Good for**: Building the catalog once and reading it from `--imports` and `--used-by`.
-- **Couples with**: `--exports` (without it `--emit-catalog` is refused before any index is loaded, since 2026-12-26; before, the run did nothing and said nothing), `--multi-index`.
-- **Verified against**: `src/commands/exports.js` (`doEmitCatalog`, `doEmitCatalogMulti`, `loadCatalog`), `src/core/import-join.js` (`mergeCatalog`, `annotateUsedBy`)
+- **Couples with**: `--exports` (without it `--emit-catalog` is refused before any index is loaded, since 2026-12-26, unless `--catalog-forget` is given; before, the run did nothing and said nothing), `--multi-index`, `--used-by`.
+- **Verified against**: `src/commands/exports.js` (`doEmitCatalog`, `doEmitCatalogMulti`, `doCatalogForget`, `carriedNotes`, `loadCatalog`), `src/core/import-join.js` (`mergeCatalog`, `annotateUsedBy`, `forgetUser`, `carriedUsers`), `test/test_whousedby.js`
 
 #### `--used-by <catalog>`
 
-- **Does**: With `--exports`: under each exported name, lists the other indexes that import it, with counts, or `(none in corpus)`, and totals both at the end. It reads a catalog of the current version written by a `--multi-index` emit. Only imports by name are counted.
+- **Does**: With `--exports`: under each exported name, lists the other indexes that import it, with counts, or `(none in corpus)`, and totals both at the end. It reads a catalog of the current version. Only imports by name are counted.
+  - The data may come from several emits (since 2026-12-26): `-v` adds the date each index's data was recorded, and a line after the totals names any index that has changed on disk since, with the command that refreshes it.
 - **Good for**: Telling which exports other codebases really use and which nobody imports.
-- **Couples with**: `--exports`, `--emit-catalog`, `--multi-index`.
-- **Verified against**: `src/commands/exports.js` (`doExports`, `loadUsedByCatalog`, `makeUsedByFor`)
+- **Couples with**: `--exports`, `--emit-catalog`, `--multi-index`, `--verbose`. In the GUI the same data is the "Used by" column; the GUI does not show the dates or the changed-index line.
+- **Verified against**: `src/commands/exports.js` (`doExports`, `loadUsedByCatalog`, `makeUsedByFor`, `carriedNotes`)
 
 ### Carve settings and row text
 

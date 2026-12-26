@@ -60,7 +60,7 @@ import {
 import { doBuildFpRenames } from './commands/build_fp_renames.js';
 import { doEmitHarness, doListHarnessable } from './commands/harness.js';
 import { doCensusImports, doCensusImportsMulti } from './commands/census.js';
-import { doExports, doEmitCatalog, doEmitCatalogMulti } from './commands/exports.js';
+import { doExports, doEmitCatalog, doEmitCatalogMulti, doCatalogForget } from './commands/exports.js';
 import { doImportsFrom } from './commands/imports-from.js';
 import { doImports, doBom } from './commands/imports.js';
 import { doWhy } from './commands/why.js';
@@ -425,7 +425,13 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
   if (args.ask_ai && given('grounding') && !['grounded', 'augmented', 'attributed'].includes(String(args.grounding))) {
     bad.push(`--grounding takes grounded (the default), augmented or attributed; got "${args.grounding}".`);
   }
-  if (given('emit_catalog') && !given('exports')) {
+  if (given('catalog_forget') && !given('emit_catalog')) {
+    bad.push(`--catalog-forget <index> goes with --emit-catalog <file>: it takes that index's who-uses data out of the file. Try:  ${exeBase()} --emit-catalog <file> --catalog-forget ${args.catalog_forget}`);
+  }
+  if (given('catalog_forget') && given('exports')) {
+    bad.push('--catalog-forget does not go with --exports: it only removes an index\'s who-uses data from the file. Run the emit as a second command.');
+  }
+  if (given('emit_catalog') && !given('exports') && !given('catalog_forget')) {
     bad.push(`--emit-catalog <file> goes with --exports: it writes the export catalog to the file in place of the listing. Nothing was written. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog "${args.emit_catalog}"`);
   }
   if (bad.length) {
@@ -434,6 +440,8 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
     process.stderr.write(`Run 'ce --help' for usage.\n`);
     process.exit(2);
   }
+  // --emit-catalog <file> --catalog-forget <index>: edits the file, loads no index.
+  if (given('catalog_forget')) process.exit(doCatalogForget(args));
 }
 
 // --exclude-tests / --no-tests given to a command that does not read them: say so, once, before

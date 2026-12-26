@@ -288,6 +288,7 @@ export function parseArgs() {
     infrastructure: false,
     emit_catalog: null,
     catalog_replace: false,
+    catalog_forget: null,
     used_by: null,
     include_path: null,
     top_n: null,
@@ -651,6 +652,7 @@ export function parseArgs() {
     ['infrastructure',       'flag',           ['--infrastructure', '--infra']],
     ['emit_catalog',         'value',          ['--emit-catalog']],
     ['catalog_replace',      'flag',           ['--catalog-replace']],
+    ['catalog_forget',       'value',          ['--catalog-forget']],
     ['used_by',              'value',          ['--used-by']],
     ['call_tree',            'value',          ['--call-tree']],
     ['class_tree',           'optional_value', ['--class-tree']],
@@ -1853,18 +1855,28 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              alsoProvidedBy). The library entries merge into
                              an existing file by index identity
                              (--catalog-replace overwrites). Consumed by
-                             --imports (#162). A --multi-index emit also
-                             records who-uses provenance (#162b), from the
-                             indexes in that run only: it does not carry over
-                             from an earlier run, and a single-index emit
-                             drops it for its library. Each says what it
-                             dropped.
+                             --imports (#162). Every emit also records
+                             who-uses provenance (#162b) for the indexes it
+                             ran, and keeps what the file holds from other
+                             indexes: one codebase can be added or refreshed
+                             without loading the rest. The file records when
+                             each index's data was taken; an emit, and
+                             --used-by, name any index that has changed on
+                             disk since. An index's data is as of its own
+                             last emit, so emit it again after a library it
+                             uses gains exports.
   --catalog-replace          With --emit-catalog: overwrite an existing catalog
                              file, where the default merges into it.
+  --catalog-forget <index>   With --emit-catalog <file>, and no --exports: take
+                             one index's who-uses data out of the file (a
+                             codebase no longer in the corpus). Name the index
+                             as it was emitted. Loads no index; the library
+                             entries are left.
   --used-by <catalog>        With --exports: annotate each export with the
                              corpus codebases that import it (the de facto
-                             API), read from a who-uses catalog (--multi-index
-                             --emit-catalog). Surfaces declared-but-unused
+                             API), read from a who-uses catalog (--exports
+                             --emit-catalog). -v adds the date each index's
+                             data was recorded. Surfaces declared-but-unused
                              exports (public surface nobody imports). Needs a
                              v2 catalog.
   --imports-from <index>     Cross-index join (#154): resolve THIS index's

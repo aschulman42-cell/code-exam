@@ -375,10 +375,7 @@ export function annotateUsedBy(catalog, indexName, importRows) {
 
 /**
  * Who-uses data as it stands: library -> the indexes credited anywhere in its
- * `usedBy`, sorted. Taken before a write so the write can say what it dropped
- * (whoUsesLost): the catalog file is merged into across runs, who-uses data is
- * not (a --multi-index emit recomputes it from that run's indexes alone, and a
- * single-index emit rewrites its library's entry without it).
+ * `usedBy`, sorted.
  */
 export function whoUsesSnapshot(catalog) {
   const out = {};
@@ -390,37 +387,120 @@ export function whoUsesSnapshot(catalog) {
   return out;
 }
 
-/** The credits in a whoUsesSnapshot that the catalog no longer carries: [{library, indexes}]. */
-export function whoUsesLost(before, catalog) {
-  const now = whoUsesSnapshot(catalog);
-  const lost = [];
-  for (const lib of Object.keys(before).sort()) {
-    const kept = new Set(now[lib] || []);
-    const gone = before[lib].filter((n) => !kept.has(n));
-    if (gone.length) lost.push({ library: lib, indexes: gone });
-  }
-  return lost;
+// ---------------------------------------------------------------------------
+// Who-uses data across emits (catalog-who-uses-carries-across-emits, 2026-12-26).
+// A credit is library.usedBy[exportName][creditingIndex] = count, so it is
+// already recorded per crediting index. An emit REPLACES the credits of the
+// indexes in that run (forgetUser, then annotateUsedBy) and leaves every other
+// index's credits in place. `catalog.users[index]` says when an index's credits
+// were recorded and what its index looked like then, so a kept credit can be
+// checked against the index as it is now. Additive: CATALOG_VERSION stays 2,
+// and a catalog written before this has credits with no `users` entry
+// (carriedUsers reports those with no date).
+//
+// What carrying cannot do: an index's credits are as of ITS last emit. A name a
+// library gained since then, or a library added since then, is not credited to
+// an index that has not been emitted again (the emit says so).
+// ---------------------------------------------------------------------------
+
+/** The bare export names of a library entry (all its packages). */
+export function exportNames(entry) {
+  const names = new Set();
+  for (const pkg of Object.values((entry && entry.packages) || {})) for (const n of Object.keys(pkg)) names.add(n);
+  return names;
 }
 
-export function mergeCatalog(catalog, libMap) {
+/** Remove one index's credits from every library, and its `users` record. Returns the credits removed. */
+export function forgetUser(catalog, indexName) {
+  let removed = 0;
+  for (const entry of Object.values((catalog && catalog.libraries) || {})) {
+    if (!entry.usedBy) continue;
+    for (const [name, m] of Object.entries(entry.usedBy)) {
+      if (indexName in m) { delete m[indexName]; removed++; }
+      if (!Object.keys(m).length) delete entry.usedBy[name];
+    }
+    if (!Object.keys(entry.usedBy).length) delete entry.usedBy;
+  }
+  if (catalog && catalog.users) delete catalog.users[indexName];
+  return removed;
+}
+
+/** Record when an index's credits were taken and from what state of its index. */
+export function recordUser(catalog, indexName, stamp) {
+  (catalog.users ||= {})[indexName] = stamp;
+  return catalog;
+}
+
+/**
+ * The crediting indexes that were NOT in a run, so whose credits are carried:
+ * [{index, recordedAt, files, indexFile}], undated first, then oldest first.
+ */
+export function carriedUsers(catalog, ran) {
+  const credited = new Set();
+  for (const list of Object.values(whoUsesSnapshot(catalog))) for (const n of list) credited.add(n);
+  const users = (catalog && catalog.users) || {};
+  return [...credited].filter((n) => !ran.has(n))
+    .map((n) => ({ index: n, recordedAt: null, ...(users[n] || {}) }))
+    .sort((x, y) => String(x.recordedAt || '').localeCompare(String(y.recordedAt || '')) || x.index.localeCompare(y.index));
+}
+
+/**
+ * Credits that survive a library entry being rewritten: those to names the new
+ * entry still exports, less any from an index that is now a copy of the library
+ * (self-use). Sets `to.usedBy`; returns the names whose credits were dropped.
+ */
+function carryUsedBy(from, to) {
+  const had = (from && from.usedBy) || null;
+  if (!had) return [];
+  const names = exportNames(to);
+  const self = new Set([to.index, ...(to.alsoProvidedBy || [])]);
+  const kept = {}; const dropped = [];
+  for (const [name, m] of Object.entries(had)) {
+    if (!names.has(name)) { dropped.push(name); continue; }
+    const mm = {};
+    for (const [ix, n] of Object.entries(m)) if (!self.has(ix)) mm[ix] = n;
+    if (Object.keys(mm).length) kept[name] = mm;
+  }
+  if (Object.keys(kept).length) to.usedBy = kept; else delete to.usedBy;
+  return dropped.sort();
+}
+
+/**
+ * Merge one index's library entries into a catalog. `report`, when given,
+ * receives one {library, added, newNames, droppedNames} per library whose
+ * entry this call wrote: `droppedNames` are exports that had who-uses credits
+ * and are gone, `newNames` are exports no earlier emit could have credited.
+ */
+export function mergeCatalog(catalog, libMap, report = null) {
   catalog.libraries ||= {};
   for (const [lib, entry] of Object.entries(libMap)) {
     const prev = catalog.libraries[lib];
-    if (!prev) { catalog.libraries[lib] = entry; continue; }
+    if (!prev) {
+      catalog.libraries[lib] = entry;
+      if (report) report.push({ library: lib, added: true, newNames: [...exportNames(entry)].sort(), droppedNames: [] });
+      continue;
+    }
+    const before = exportNames(prev);
+    let winner;
     // Same index re-emitted → replace outright (appendable refresh).
     if (prev.index === entry.index) {
       entry.alsoProvidedBy = prev.alsoProvidedBy || [];
-      catalog.libraries[lib] = entry;
-      continue;
+      winner = entry;
+    } else {
+      // Different index also provides this library → keep the richer, note the other.
+      let loser;
+      [winner, loser] = entry.exportCount > prev.exportCount ? [entry, prev] : [prev, entry];
+      const also = new Set(winner.alsoProvidedBy || []);
+      for (const x of (loser.alsoProvidedBy || [])) also.add(x);
+      also.add(loser.index);
+      also.delete(winner.index);
+      winner.alsoProvidedBy = [...also].sort();
     }
-    // Different index also provides this library → keep the richer, note the other.
-    const [winner, loser] = entry.exportCount > prev.exportCount ? [entry, prev] : [prev, entry];
-    const also = new Set(winner.alsoProvidedBy || []);
-    for (const x of (loser.alsoProvidedBy || [])) also.add(x);
-    also.add(loser.index);
-    also.delete(winner.index);
-    winner.alsoProvidedBy = [...also].sort();
+    const droppedNames = carryUsedBy(prev, winner);
     catalog.libraries[lib] = winner;
+    if (report && winner === entry) {
+      report.push({ library: lib, added: false, newNames: [...exportNames(entry)].filter((n) => !before.has(n)).sort(), droppedNames });
+    }
   }
   return catalog;
 }
