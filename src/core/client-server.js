@@ -34,6 +34,7 @@
  * `_isNoiseDoc`, the same gate the vocabulary and data-structs detectors use.
  */
 import { _isNoiseDoc } from './vocabulary.js';
+import { makeFilterMatcher } from './filter-match.js';
 
 const _JS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue', '.svelte']);
 const _ext = (fp) => { const i = fp.lastIndexOf('.'); return i < 0 ? '' : fp.slice(i).toLowerCase(); };
@@ -474,6 +475,29 @@ function _pathMatches(clientPath, serverSegs) {
  *              raw socket/TLS networking (no path to reconcile; surfaces the
  *              boundary + which side). #201 Part B.
  */
+/**
+ * The lists of extractClientServer narrowed by a --filter value (a substring in any case, or a
+ * /regex/): a route by its path, a client call by its URL or the name it was passed under, an
+ * unmatched call by its path, a socket / RPC / IPC entry by its API and detail, and every row by
+ * the file it is in. `total` keeps the unfiltered counts for the headers. The command line and
+ * the MCP tool both narrow here, so the two cannot drift.
+ */
+export function filterClientServer(result, filter) {
+  const total = { server: result.server.length, client: result.client.length, unmatched: result.unmatched.length,
+    sockets: result.sockets.length, rpc: result.rpc.length, ipc: result.ipc.length };
+  if (!filter) return { ...result, total };
+  const match = makeFilterMatcher(filter);
+  const transport = (e) => match(e.api, e.detail, e.filepath);
+  return {
+    ...result,
+    server: result.server.filter((s) => match(s.path, s.filepath)),
+    client: result.client.filter((c) => match(c.url, c.name, c.filepath)),
+    unmatched: result.unmatched.filter((u) => match(u.pathOnly, u.filepath)),
+    sockets: result.sockets.filter(transport), rpc: result.rpc.filter(transport), ipc: result.ipc.filter(transport),
+    total,
+  };
+}
+
 export function extractClientServer(idx, { } = {}) {
   const server = [];
   const client = [];

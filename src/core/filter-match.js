@@ -47,6 +47,26 @@ export function filteredEmptyNotice(noun, total, filter) {
   return `No ${noun} match filter ${JSON.stringify(String(filter))} (${tail}).`;
 }
 
+/**
+ * filterMatchedOnNote(filter, rows, fields) — one line saying which field of the kept rows a
+ * filter matched: "Filter "quant" matched on: class name 6, file path 30 (24 by file path
+ * alone)." `fields` is [[label, row => text], ...], the first being the field a reader expects
+ * (the name). A listing that matches on more than the name prints this, so that a row kept by
+ * its folder is not read as kept by its name. Empty with no filter or no rows.
+ */
+export function filterMatchedOnNote(filter, rows, fields) {
+  if (!filter || !rows || !rows.length) return '';
+  const match = makeFilterMatcher(filter);
+  const parts = [];
+  fields.forEach(([label, get], i) => {
+    const hit = rows.filter((r) => match(get(r)));
+    if (!hit.length) return;
+    const alone = i === 0 ? 0 : hit.filter((r) => !fields.some(([, g], j) => j !== i && match(g(r)))).length;
+    parts.push(label + ' ' + hit.length + (alone ? ' (' + alone + ' by ' + label + ' alone)' : ''));
+  });
+  return parts.length ? 'Filter ' + JSON.stringify(String(filter)) + ' matched on: ' + parts.join(', ') + '.' : '';
+}
+
 export function makeFilterMatcher(filter) {
   if (!filter) return () => true;
   const m = /^\/(.*)\/([a-z]*)$/.exec(filter);

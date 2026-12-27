@@ -29,7 +29,7 @@ import { catalogSections } from './core/breadcrumbs-commands.js';
 import { buildOverview, formatOverview } from './core/overview.js';
 import { extractConcepts, conceptLabel, isIntrinsicName } from './core/vocabulary.js';
 import { extractDataStructures } from './core/data-structs.js';
-import { extractClientServer } from './core/client-server.js';
+import { extractClientServer, filterClientServer } from './core/client-server.js';
 import { extractReferencedResources } from './core/referenced-resources.js';
 import { parseMultisectTerms } from './commands/multisect.js';
 import { modelsUsedNegative } from './commands/metrics.js';
@@ -361,7 +361,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         n: { type: 'number', description: 'How many of each list to show (default 50)' },
-        filter: { type: 'string', description: 'Filter by path/url substring' },
+        filter: { type: 'string', description: 'Keep the rows whose path, URL or API holds this text (any case; /regex/ works), or whose file does' },
       },
     },
   },
@@ -1354,14 +1354,11 @@ function handleToolRaw(name, args) {
     }
 
     case 'client_server': {
-      let { server, client, unmatched, sockets, rpc, ipc, stats } = extractClientServer(index);
-      if (args.filter) {
-        const f = args.filter.toLowerCase();
-        const apiMatch = (e) => e.api.toLowerCase().includes(f) || e.filepath.toLowerCase().includes(f);
-        server = server.filter(s => s.path.toLowerCase().includes(f));
-        client = client.filter(c => c.url.toLowerCase().includes(f));
-        unmatched = unmatched.filter(u => (u.pathOnly || '').toLowerCase().includes(f));
-        sockets = sockets.filter(apiMatch); rpc = rpc.filter(apiMatch); ipc = ipc.filter(apiMatch);
+      // The filter is the command line's (filterClientServer): path / URL / API, or the file a row is in.
+      const csAll = extractClientServer(index);
+      const { server, client, unmatched, sockets, rpc, ipc, stats, total: csTotal } = filterClientServer(csAll, args.filter || null);
+      if (args.filter && !(server.length + client.length + unmatched.length + sockets.length + rpc.length + ipc.length) && (csTotal.server + csTotal.client + csTotal.sockets + csTotal.rpc + csTotal.ipc)) {
+        return filteredEmptyNotice('client/server rows', csTotal.server + csTotal.client + csTotal.sockets + csTotal.rpc + csTotal.ipc, args.filter);
       }
       if (!server.length && !client.length && !sockets.length && !rpc.length && !ipc.length) return 'No client/server surface found';
       const n = args.n || 50;

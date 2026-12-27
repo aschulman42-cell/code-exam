@@ -87,12 +87,17 @@ describe('a word after an option that takes no value', () => {
     assert.match(r.stderr, /To narrow its list: --command-catalog --filter extract/);
   });
 
-  it('for a listing that does not honour --filter, names the option and offers nothing', () => {
-    const r = runCE('--data-structs', 'foo');
-    assert.equal(r.status, 2);
-    assert.match(r.stderr, /Unexpected argument 'foo': --data-structs takes no value\./);
-    assert.doesNotMatch(r.stderr, /--filter/);
-  });
+  // filter-on-client-server-and-data-structs-record (2026-12-26). These five were recorded as printing the
+  // same with --filter as without, from a run on an index that had no rows for four of them. Four always
+  // honoured --filter; --client-server does since that date.
+  for (const opt of ['--data-structs', '--client-server', '--models', '--kernels', '--datasets']) {
+    it(opt + ' honours --filter, so a word after it gets the command', () => {
+      const r = runCE(opt, 'foo');
+      assert.equal(r.status, 2);
+      assert.match(r.stderr, new RegExp("Unexpected argument 'foo': " + opt + ' takes no value\\.'));
+      assert.match(r.stderr, new RegExp('To narrow its list: ' + opt + ' --filter foo'));
+    });
+  }
 
   it('for an option that is not a listing, names the option and offers nothing', () => {
     const r = runCE('--mermaid', 'foo');

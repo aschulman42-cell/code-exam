@@ -243,6 +243,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_explainability.js` — explainability cell: import gating, kinds, variants, data/prose file skip
 - `test/test_extract_roundtrip.js` — #241 parse safety: emitted file@func copy-targets round-trip through doExtract
 - `test/test_file_resolution.js` — #238 file-target resolution: exact match wins, leading `/` anchors to repo root
+- `test/test_filter_matched_on.js` — the line that says which field of a row a --filter value matched
 - `test/test_first_run.js` — first-run UX: bare `ce` welcome, demo auto-load, bad --index-path, no auto-REPL
 - `test/test_follow_calls.js` — --follow-calls (--deep) and --comments-only over extracted functions
 - `test/test_function_bounds.js` — function-end detection: masked tokenizer, brace / arrow / indentation ends, prose-in-template guard, hybrid-merge dedupe, tree-sitter macro names and parse-error counts

@@ -14,11 +14,11 @@
 
 import path from 'path';
 import { eprint, quotePathIfNeeded } from '../utils.js';
-import { makeFilterMatcher, filteredEmptyNotice } from '../core/filter-match.js';
+import { makeFilterMatcher, filteredEmptyNotice, filterMatchedOnNote } from '../core/filter-match.js';
 import { effectiveCount, effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractConcepts, conceptLabel } from '../core/vocabulary.js';
 import { extractDataStructures } from '../core/data-structs.js';
-import { extractClientServer } from '../core/client-server.js';
+import { extractClientServer, filterClientServer } from '../core/client-server.js';
 import { isTestPath, leavesTestsOut, optionTestsTip, printTip } from '../core/test-paths.js';
 import { OWN_CODE, constructedModelsLines, ownImplementationNote, groupSites, groupPipelines, KERNELS_DRILLDOWN, MULTIMODAL_DRILLDOWN, POSTTRAINING_DRILLDOWN, REASONING_DRILLDOWN, MODELS_DRILLDOWN, ARTIFACTS_DRILLDOWN, DATASETS_DRILLDOWN, TOOLS_DRILLDOWN, TRAINING_DRILLDOWN, INFERENCE_DRILLDOWN, LLMCALLS_DRILLDOWN, CHAINS_DRILLDOWN, EMBEDDINGS_DRILLDOWN, STRUCTURED_OUTPUT_DRILLDOWN, EXPLAINABILITY_DRILLDOWN } from '../core/ai-ml-detectors.js';
 
@@ -68,6 +68,23 @@ function noTestsTip(rows, args, what = 'sites') {
   if (leavesTestsOut(args)) { printTip(optionTestsTip(args, (rows && rows.testsLeft) || 0, what.replace(/ \(.*$/, ''))); return; }
   const n = (rows || []).filter(r => r.isTest).length;
   if (n) console.log(`\n  Tip: ${n} of ${rows.length} ${what} are in test/example code and are listed; add --no-tests to leave them out.`);
+}
+
+/**
+ * Under an AI/ML listing's header, when --filter is on: which field of the kept rows held the
+ * text. These listings match on more than the name (the family or provider, the kind, the marker,
+ * the file path, the code line), so a row kept by its folder or by a word in its code line is
+ * said to be, not left to look as if its name had matched.
+ */
+const MATCHED_ON_FIELDS = [
+  ['name', (r) => r.name], ['artifact path', (r) => r.path], ['format', (r) => r.format],
+  ['family', (r) => r.family || r.provider || r.framework], ['kind', (r) => r.kind], ['marker', (r) => r.marker],
+  ['file path', (r) => r.filepath], ['code line', (r) => r.snippet],
+];
+// `not`: the fields this listing's filter does not read (listArtifacts reads no name, listKernels no marker).
+function printMatchedOn(args, rows, not = []) {
+  const on = filterMatchedOnNote(args.filter, rows, MATCHED_ON_FIELDS.filter(([label]) => !not.includes(label)));
+  if (on) console.log(on + (!args.verbose && / alone\)/.test(on) ? ' -v prints the file path and code line of each.' : '') + '\n');
 }
 
 function applyPathFilters(items, args, fpKey = 'filepath') {
@@ -451,6 +468,7 @@ export function doListTraining(index, args) {
 
   console.log(`\n${loops.length} training-loop sites, ${harnesses.length} harness defs${tracking.length ? `, ${tracking.length} experiment-tracking call${tracking.length === 1 ? '' : 's'}` : ''} (${famSummary}; ${tierB} heuristic .fit)`
     + `${args.verbose && max > 0 && training.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, training);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -506,6 +524,7 @@ export function doListEmbeddings(index, args) {
   const shown = max > 0 ? items.slice(0, max) : items;
 
   console.log(`\n${items.length} embedding/vector sites — ${kindSummary} (${fwSummary}; ${heur} heuristic):\n`);
+  printMatchedOn(args, items);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -656,6 +675,7 @@ export function doListStructuredOutput(index, args) {
   const max = (args._explicit && args._explicit.has('max_results')) ? (Number(args.max_results) || 0) : 0;
   const shown = max > 0 ? items.slice(0, max) : items;
   console.log(`\n${items.length} structured-output sites — ${kindSummary} (${fwSummary}; ${heur} heuristic):\n`);
+  printMatchedOn(args, items);
   if (args.verbose) {
     for (const t of shown) {
       const b = t.tag === 'heuristic' ? '~' : ' ';
@@ -755,6 +775,7 @@ export function doListChains(index, args) {
   const shown = max > 0 ? chains.slice(0, max) : chains;
 
   console.log(`\n${chains.length} chain/agent sites — ${kindSummary} (${fwSummary}; ${heur} heuristic):\n`);
+  printMatchedOn(args, chains);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -800,6 +821,7 @@ export function doListTools(index, args) {
 
   console.log(`\n${tools.length} tool sites — ${kindSummary} (${fwSummary}; ${heur} heuristic)`
     + `${args.verbose && max > 0 && tools.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, tools);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -847,6 +869,7 @@ export function doListLlmCalls(index, args) {
 
   console.log(`\n${calls.length} LLM-call sites — ${kindSummary} (${provSummary}; ${heur} heuristic)`
     + `${args.verbose && max > 0 && calls.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, calls);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -898,6 +921,7 @@ export function doListInference(index, args) {
 
   console.log(`\n${gen.length} generation, ${infr.length} inference (${famSummary}; ${heur} heuristic)`
     + `${args.verbose && max > 0 && inf.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, inf);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -948,6 +972,7 @@ export function doListDatasets(index, args) {
 
   console.log(`\n${defs.length} dataset defs, ${loaders.length} loaders (${famSummary}; ${builtins} built-in)`
     + `${args.verbose && max > 0 && datasets.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, datasets);
 
   if (args.verbose) {
     for (const d of shown) {
@@ -999,6 +1024,7 @@ export function doListKernels(index, args) {
   console.log(`\n${defs.length} kernel defs (${defSummary}), ${launches.length} launches, `
     + `${devfns.length} device fns`
     + `${args.verbose && max > 0 && kernels.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, kernels, ['marker']);
 
   if (args.verbose) {
     for (const k of shown) {
@@ -1046,6 +1072,7 @@ export function doListMultimodal(index, args) {
 
   console.log(`\n${items.length} multimodal/vision site${items.length === 1 ? '' : 's'} (${kindSummary})`
     + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, items);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -1095,6 +1122,7 @@ export function doListExplainability(index, args) {
 
   console.log(`\n${items.length} explainability/analysis site${items.length === 1 ? '' : 's'} (${kindSummary}) across ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}: ${libs.join(', ')}`
     + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, items);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -1137,6 +1165,7 @@ export function doListPostTraining(index, args) {
 
   console.log(`\n${items.length} post-training/fine-tuning site${items.length === 1 ? '' : 's'} (${kindSummary})`
     + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, items);
 
   if (args.verbose) {
     for (const t of shown) {
@@ -1183,6 +1212,7 @@ export function doListReasoning(index, args) {
 
   console.log(`\n${items.length} reasoning-prompt site${items.length === 1 ? '' : 's'} (${kindSummary})`
     + `${args.verbose && max > 0 && items.length > max ? `; showing ${shown.length} rows` : ''}:\n`);
+  printMatchedOn(args, items);
 
   const printCaveat = () => {
     console.log('');
@@ -1253,6 +1283,7 @@ export function doListArtifacts(index, args) {
 
   console.log(`\n${artifacts.length} artifact sites (${summary}; ${mech} mechanical, ${heur} heuristic)`
     + `${args.verbose && max > 0 && artifacts.length > max ? `; showing ${shown.length}` : ''}:\n`);
+  printMatchedOn(args, artifacts, ['name', 'kind', 'marker']);
 
   if (args.verbose) {
     // -v: full per-site line with the source snippet.
@@ -1314,6 +1345,10 @@ export function doListModels(index, args) {
 
   console.log(`\n${models.length} model classes (${summary})`
     + `${args.verbose && max > 0 && models.length > max ? `; showing ${shown.length}` : ''}:\n`);
+  // --filter here matches the class name, the file path or the framework (listModels): say which,
+  // so that a class kept by the folder it sits in is not read as kept by its name.
+  { const on = filterMatchedOnNote(args.filter, models, [['class name', (m) => m.name], ['file path', (m) => m.filepath], ['framework', (m) => m.framework]]);
+    if (on) console.log(on + (!args.verbose && / alone\)/.test(on) ? ' -v prints each file path.' : '') + '\n'); }
 
   if (args.verbose) {
     // -v: full inheritance chain per model (Class -> parent -> ... -> base),
@@ -1447,29 +1482,45 @@ export function doDataStructs(index, args) {
 }
 
 export function doClientServer(index, args) {
-  const { server, client, unmatched, sockets, rpc, ipc, stats } = extractClientServer(index);
-  if (!server.length && !client.length && !sockets.length && !rpc.length && !ipc.length) { console.log('No client/server surface found.'); return; }
+  const all = extractClientServer(index);
+  if (!all.server.length && !all.client.length && !all.sockets.length && !all.rpc.length && !all.ipc.length) { console.log('No client/server surface found.'); return; }
+  // --filter narrows every list (filterClientServer); a list the filter emptied is not printed.
+  const filt = typeof args.filter === 'string' && args.filter ? args.filter : null;
+  const { server, client, unmatched, sockets, rpc, ipc, total } = filterClientServer(all, filt);
+  if (filt && !(server.length + client.length + unmatched.length + sockets.length + rpc.length + ipc.length)) {
+    console.log(filteredEmptyNotice('client/server rows', total.server + total.client + total.sockets + total.rpc + total.ipc, filt));
+    return;
+  }
+  const count = (shown, of) => (filt ? `${shown} of ${of} match "${filt}"` : String(of));
   // Same paging fix as doDataStructs: the CLI flags set args.max_results.
   const n = effectiveMaxResults(args, args.n || 50);
 
-  console.log(`Server routes (${stats.serverCount}):\n`);
-  if (!server.length) console.log('  (none detected)');
-  for (const s of server.slice(0, n)) {
-    console.log(`  ${s.method.padEnd(8)} ${s.path}  [${s.framework}]  (${quotePathIfNeeded(s.filepath + ':' + s.line)})`);
+  if (!filt || server.length) {
+    console.log(`Server routes (${count(server.length, total.server)}):\n`);
+    if (!server.length) console.log('  (none detected)');
+    for (const s of server.slice(0, n)) {
+      console.log(`  ${s.method.padEnd(8)} ${s.path}  [${s.framework}]  (${quotePathIfNeeded(s.filepath + ':' + s.line)})`);
+    }
+    { const note = capNotice(server.length, Math.min(n, server.length), 'server routes'); if (note) console.log(note); }
   }
-  { const note = capNotice(server.length, Math.min(n, server.length), 'server routes'); if (note) console.log(note); }
 
-  console.log(`\nClient calls (${stats.clientCount}):\n`);
-  if (!client.length) console.log('  (none detected)');
-  for (const c of client.slice(0, n)) {
-    const tag = c.external ? ' [external]' : (c.matched === false ? ' [no server]' : '');
-    const named = c.name ? ` (via ${c.name})` : '';
-    console.log(`  ${c.method.padEnd(8)} ${c.url}${named}  (${c.kind})${tag}  (${quotePathIfNeeded(c.filepath + ':' + c.line)})`);
+  if (!filt || client.length) {
+    console.log(`\nClient calls (${count(client.length, total.client)}):\n`);
+    if (!client.length) console.log('  (none detected)');
+    for (const c of client.slice(0, n)) {
+      const tag = c.external ? ' [external]' : (c.matched === false ? ' [no server]' : '');
+      const named = c.name ? ` (via ${c.name})` : '';
+      console.log(`  ${c.method.padEnd(8)} ${c.url}${named}  (${c.kind})${tag}  (${quotePathIfNeeded(c.filepath + ':' + c.line)})`);
+    }
+    { const note = capNotice(client.length, Math.min(n, client.length), 'client calls'); if (note) console.log(note); }
   }
-  { const note = capNotice(client.length, Math.min(n, client.length), 'client calls'); if (note) console.log(note); }
 
   // The distinctive signal: internal client calls with no matching server route.
-  console.log(`\nClient calls with NO matching server route (${stats.unmatchedCount}):\n`);
+  if (filt && !unmatched.length) {
+    // Said, not left out: with a filter on, "none" is about the filter and not about the code.
+    if (total.unmatched) console.log(`\nClient calls with NO matching server route: none of ${total.unmatched} match "${filt}".`);
+  } else {
+  console.log(`\nClient calls with NO matching server route (${count(unmatched.length, total.unmatched)}):\n`);
   if (!unmatched.length) {
     console.log('  (none — every internal client call maps to a detected route)');
   } else {
@@ -1479,6 +1530,7 @@ export function doClientServer(index, args) {
     { const note = capNotice(unmatched.length, Math.min(n, unmatched.length), 'unmatched calls'); if (note) console.log(note); }
     console.log(`\n  Note: heuristic match (path only). A "missing" route may be served`);
     console.log(`  by a framework/proxy not yet detected, or by an external service.`);
+  }
   }
 
   // #201 Part B: non-HTTP transports (socket/TLS, RPC, IPC), grouped by role.
@@ -1496,6 +1548,7 @@ export function doClientServer(index, args) {
       }
       { const note = capNotice(list.length, Math.min(n, list.length), `${role} entries`); if (note) console.log('  ' + note); }
     }
+    if (filt) return;   // one side missing from a filtered list says nothing about the index
     if (cl.length && !sv.length) console.log(`\n  ${label}: client side only — no ${label} server side in this index.`);
     else if (sv.length && !cl.length) console.log(`\n  ${label}: server side only — no ${label} client side in this index.`);
   };

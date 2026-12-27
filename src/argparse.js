@@ -122,11 +122,15 @@ function suggestClosest(token, aliasMap) {
  * name. A bare word typed after one of these is refused with the command that
  * does what was meant ("--tools --filter adaptive"). Found by running each
  * no-value command on an index with and without --filter (2026-11-29): the
- * ones whose output changed. Not here, so the refusal offers them nothing:
- * --data-structs and --client-server, which print the same with --filter as
- * without (--command-catalog did too until 2026-12-26, when it joined the list); --models, --kernels and --datasets, which had no
- * rows on that index to show either way; and --classes, which takes the word.
- * An option added to this list must be seen to honour --filter first.
+ * ones whose output changed. --classes is not here because it takes the word.
+ * That run left out five listings wrongly: the index it used had no data
+ * structures, models, kernels or datasets, so --data-structs, --models,
+ * --kernels and --datasets printed "none found" both times and were recorded
+ * as ignoring --filter, which all four honoured. Measured again on indexes
+ * that have rows and added on 2026-12-26, with --client-server (which did
+ * ignore --filter until that date) and --command-catalog (likewise).
+ * An option added to this list must be seen to honour --filter first, on an
+ * index where the listing has rows.
  */
 export const NO_VALUE_LISTINGS_WITH_FILTER = new Set([
   'census_imports', 'bom', 'copyrights', 'infrastructure', 'list_artifacts',
@@ -134,7 +138,8 @@ export const NO_VALUE_LISTINGS_WITH_FILTER = new Set([
   'list_inference', 'list_llm_calls', 'list_tools', 'list_chains',
   'list_embeddings', 'list_structured_output', 'list_models_used',
   'list_pipelines', 'list_explainability', 'breadcrumbs', 'prompt_catalog',
-  'command_catalog',
+  'command_catalog', 'data_structs', 'client_server', 'list_models',
+  'list_kernels', 'list_datasets',
 ]);
 
 /**
@@ -2080,11 +2085,14 @@ METRICS / DISCOVERY:
                              noisy, cut at 240 characters.
   --data-structs             List data structures (struct/enum/union/typedef/
                              trait/interface/record) ranked by number of files,
-                             then by reference count (alias: --structs)
+                             then by reference count (alias: --structs).
+                             --filter TEXT keeps the names that hold TEXT.
   --client-server            Map the HTTP surface: server routes declared,
                              client calls made, and client calls with no
                              matching server route; then socket/TLS, RPC and IPC
-                             uses, by client or server side (alias: --routes)
+                             uses, by client or server side (alias: --routes).
+                             --filter TEXT keeps the rows whose path, URL or API
+                             holds TEXT, or whose file does.
   --referenced-resources [subsections]
                              Map the codebase's EXTERNAL surface — the things it
                              points to but doesn't contain: URLs/hosts,

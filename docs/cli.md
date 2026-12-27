@@ -810,8 +810,8 @@ The first principle is not yet fully kept: exact commands still cap their result
   - On the whole list `-v` does not list methods (on a large index that would be tens of thousands of lines); it shows classes that have no methods and, when a listed class has methods in another file, a table of declaration and implementation files.
   - Before that date `-v` did only those two things, so `--classes adaptive -v` showed nothing that `--classes adaptive` did not. `--functions <Class>` also lists a class's methods.
 - **A word after another listing that takes no value** (`--tools adaptive`, `--copyrights acme`) is still refused, and since 2026-11-29 the refusal names the option and, where that listing honours `--filter`, gives the command: `To narrow its list: --tools --filter adaptive`.
-  - Twenty-one listings get that line (`NO_VALUE_LISTINGS_WITH_FILTER` in `src/argparse.js`).
-  - `--data-structs` and `--client-server` do not, because they print the same with `--filter` as without. `--command-catalog` was a third until 2026-12-26, when it began to honour `--filter`.
+  - Twenty-six listings get that line (`NO_VALUE_LISTINGS_WITH_FILTER` in `src/argparse.js`).
+  - Until 2026-12-26 `--data-structs`, `--client-server`, `--command-catalog`, `--models`, `--kernels` and `--datasets` did not. This page said the first three print the same with `--filter` as without. That was true of `--client-server` and `--command-catalog`, which honour `--filter` since that date. It was never true of `--data-structs`, `--models`, `--kernels` or `--datasets`: the check was run on an index that had none of them, so each printed "none found" with and without the filter.
 - **Naming**: target-type-first. Post-CLI-normalization, this completes the symmetric noun-only set with `--functions`, `--files`, `--indexes`.
 - **Verified against**: `src/argparse.js` (`list_classes`)
 
@@ -1203,7 +1203,11 @@ The first principle is not yet fully kept: exact commands still cap their result
 
 - **Does**: Lists the HTTP routes the code declares, the client calls it makes, and the internal client calls that match no declared route. It then lists socket/TLS, RPC and IPC uses by client or server side. Matching is on the path only and is heuristic; each list shows 50 rows by default, and vendored, minified and test files are not scanned.
 - **Good for**: Seeing whether the server side of a client's calls is present in the code you were given.
-- **Couples with**: `--max-results`, `--all-results`.
+- **Couples with**: `--filter`, `--max-results`, `--all-results`.
+- **`--filter TEXT`** (since 2026-12-26; ignored before): keeps a route whose path holds TEXT, a client call whose URL or passed name does, a socket, RPC or IPC row whose API does, and any row whose file does. A `/regex/` works.
+  - A header then reads `Server routes (2 of 109 match "extract")`, and a list the filter emptied is not printed.
+  - The "no matching server route" list is narrowed too. When none of its rows match, one line says so, so that an empty list is not read as "every call has a route".
+  - With a filter on, the "client side only" and "server side only" notes are not printed.
 - **Verified against**: `src/commands/metrics.js` (`doClientServer`), `src/core/client-server.js` (`extractClientServer`)
 
 #### `--referenced-resources [subsections]` (alias: `--resources`)
@@ -1219,6 +1223,10 @@ The first principle is not yet fully kept: exact commands still cap their result
 
 - **Does**: Each lists one kind of AI/ML item found in the index by rules, with no model call. `--multimodal` is also spelled `--vision`, and `--post-training` is also `--finetuning`; the older `--list-` forms (`--list-models`) still run and print a deprecation warning. Most group repeats into one row with a count; `--verbose` lists every site.
   - `--models`: model classes, by inheritance from a known base (PyTorch, TensorFlow, Keras, scikit-learn and others), or, marked `~`, by what their methods do. These are models the code defines, not models it calls.
+    - `--models --filter TEXT` keeps a class when TEXT is in its name, its file path or its framework. Since 2026-12-26 a line under the header says which: `Filter "quant" matched on: class name 13, file path 30 (17 by file path alone).` Before that date a class kept only by the folder it sits in looked as if its name had matched.
+    - The other listings in this group, and `--inference`, `--llm-calls`, `--tools`, `--chains`, `--embeddings`, `--structured-output` and `--explainability`, match on more than the name too: the family or provider, the kind, the marker, the file path and the code line. Each prints the same line since 2026-12-26, e.g. `Filter "quant" matched on: name 1, file path 42 (41 by file path alone), code line 1.`
+    - "alone" counts the rows that only that field kept. The counts overlap: a row whose name and code line both hold the text is counted under each.
+    - `--pipelines` and `--models-used` do not print the line.
   - `--artifacts`: model load and save sites (`from_pretrained`, `torch.save`/`load`, safetensors, GGUF, weight-file paths), quantization markers and model-registry or serving calls.
   - `--kernels`: GPU kernel definitions, launches and device functions (CUDA, Triton, numba).
   - `--multimodal`: vision, detection, image-generation and audio markers (for example CLIP, ResNet, YOLO, diffusion, Whisper). Heuristic.

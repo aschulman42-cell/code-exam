@@ -20,7 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { CodeSearchIndex } from '../src/core/CodeSearchIndex.js';
-import { extractClientServer } from '../src/core/client-server.js';
+import { extractClientServer, filterClientServer } from '../src/core/client-server.js';
 
 const TEST_DIR = path.join(os.tmpdir(), 'ce_test_client_server_src');
 const INDEX_DIR = path.join(os.tmpdir(), 'ce_test_client_server_idx');
@@ -201,6 +201,28 @@ async function load() {
     // produced a phantom /win32 endpoint.
     assert.ok(!result.client.some(c => c.url === 'win32' || c.name === 'H'),
       'short non-URL constant must not resolve a fetch identifier arg');
+  });
+
+  // filter-on-client-server-and-data-structs-record (2026-12-26): `--client-server --filter x` printed
+  // every row; only the MCP tool narrowed, by a matcher of its own.
+  it('a filter keeps the routes and client calls that hold its text and drops the rest', () => {
+    const f = filterClientServer(result, 'users');
+    assert.ok(f.server.length > 0 && f.server.every((s) => /users/i.test(s.path + ' ' + s.filepath)));
+    assert.ok(f.server.length < result.server.length, 'the /api/legacy route is dropped');
+    assert.ok(f.client.every((c) => /users/i.test(c.url + ' ' + (c.name || '') + ' ' + c.filepath)));
+    assert.ok(!f.unmatched.some((u) => u.pathOnly === '/api/missing'));
+    assert.equal(f.total.server, result.server.length, 'the unfiltered count is kept for the header');
+  });
+
+  it('a filter matches the file a row is in, and a /regex/', () => {
+    assert.ok(filterClientServer(result, 'server.js').server.some((s) => s.path === '/api/legacy'));
+    assert.deepEqual(filterClientServer(result, '/^\\/api\\/legacy$/').server.map((s) => s.path), ['/api/legacy']);
+  });
+
+  it('a filter nothing matches empties every list; no filter changes nothing', () => {
+    const none = filterClientServer(result, 'zzzz-no-such');
+    assert.equal(none.server.length + none.client.length + none.unmatched.length + none.sockets.length + none.rpc.length + none.ipc.length, 0);
+    assert.equal(filterClientServer(result, null).server.length, result.server.length);
   });
 });
 
