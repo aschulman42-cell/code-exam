@@ -248,7 +248,12 @@ the module where the recovery had lost them. No issue names Scala.
 Grammar tier, and the language with the most charting work behind it: the ExoPlayer and Media3
 claim charts on [`CODEEXAM_CLAIM_CHARTS_TESTS.md`](CODEEXAM_CLAIM_CHARTS_TESTS.md) run over
 Media3 (2,433 `.java` files: 57,995 methods, 5,852 types). Imports, `pom.xml` and Gradle
-manifests are read; `enum`, `interface` and `record` reach the data-structure detector. The
+manifests are read; `enum`, `interface` and `record` reach the data-structure detector. Since
+2026-12-26 the exports catalog reads Java and Kotlin: a top-level type's tier comes from the API
+markers above it (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable`), a library is a
+Gradle module or a package root, and an import of a marked type is `restricted` (Media3: 202
+exported names and 1,074 restricted in 56 libraries; the Android 1.5 tree: 7,236 and 456 in 31).
+A nested type's own marker and a member's are not read. The
 Android 1.5 platform tree (10,101 `.java` files: 150,976 methods) is the largest Java index
 measured. Open: #60 (the digest's handling of split files, multiple inheritance and overloads).
 
@@ -269,11 +274,12 @@ per-file size cap and parse timeout, which send a file to the regex tier).
 ### Python
 
 Grammar tier, and the deepest feature coverage of any language: the exports catalog
-(`__all__`, `@keras_export`, `__init__` re-exports; #153) exists for Python only; the AI/ML
+(`__all__`, `@keras_export`, `__init__` re-exports; #153) was written for Python first
+(Java/Kotlin followed on 2026-12-26, read per type from API markers); the AI/ML
 detectors' idiom tier was written on Python first (models, layers, training loops, inference,
 pipelines, LLM calls, agents); imports, `requirements*.txt`, `pyproject.toml`, `poetry.lock` and
 `Pipfile.lock` are read, and the cross-index resolution (`--imports-from`) that attributes an
-import to the library that provides it is Python-only. The data-structure detector has no Python
+import to the library that provides it covers Python and Java/Kotlin. The data-structure detector has no Python
 patterns. Examined on Spark's Python half (1,453 `.py` files: 23,277 functions) and on the
 framework and model trees listed on [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md). Open: #234 (the
 digest shows no Python imports).
@@ -470,7 +476,7 @@ What stands behind the table, in two kinds.
 - A pattern-less fallback: a file with no table of its own should get no definitions rather than
   the generic C and Python patterns (Spark's `.out` SQL test outputs carry 19,625 invented
   functions, its R and XML files a few dozen).
-- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python;
+- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python and Java/Kotlin;
   the AI/ML idiom tier for Rust and Go (#108).
 - The constructs the four grammars added on 2026-11-13 recover from (a Kotlin class header whose
   explicit constructor carries a modifier, a Scala brace lambda with a typed parameter, Swift

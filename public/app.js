@@ -224,8 +224,9 @@ async function loadSectionData(sectionId, filter = '') {
         renderDrilldownList(content, data.exports, {
           columns: [
             { get: p => p.package || '(root)', className: 'name clickable', style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' },
-            // Tier mix per package: A declared / B promoted / C heuristic floor.
-            { get: p => [p.a && `A:${p.a}`, p.b && `B:${p.b}`, p.c && `C:${p.c}`].filter(Boolean).join(' '),
+            // Tier mix per package: A declared / B promoted / C heuristic floor /
+            // R restricted (Java/Kotlin: public, marked as not the stable API).
+            { get: p => [p.a && `A:${p.a}`, p.b && `B:${p.b}`, p.c && `C:${p.c}`, p.r && `R:${p.r}`].filter(Boolean).join(' '),
               style: 'flex-shrink:0;max-width:150px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)' },
             // A small marker when the package carries a caveat note (lazy
             // registry / implicit package / computed __all__).
@@ -233,7 +234,7 @@ async function loadSectionData(sectionId, filter = '') {
           ],
           countOf: p => p.count,
           onItemClick: onExportsPackageClick,
-          title: p => `${p.package || '(root)'}\n${p.count} export${p.count === 1 ? '' : 's'}  (A:${p.a} B:${p.b} C:${p.c})${p.notes && p.notes.length ? '\n' + p.notes.join('\n') : ''}`,
+          title: p => `${p.package || '(root)'}\n${p.count} name${p.count === 1 ? '' : 's'}  (A:${p.a} B:${p.b} C:${p.c}${p.r ? ` R:${p.r} restricted` : ''})${p.notes && p.notes.length ? '\n' + p.notes.join('\n') : ''}`,
           footer: data.total > data.exports.length ? `${data.exports.length} of ${data.total} packages shown` : '',
         });
         badge.textContent = data.total;
@@ -839,7 +840,7 @@ function onExportsPackageClick(p) {
     ? '  ·  ← used by = de facto API: corpus codebases importing each export (named imports only — qualified attribute access not yet counted, #162b)'
     : '';
   renderDrilldownSites($('#middle-top-body'), {
-    header: `${p.package}  ·  ${p.count} export${p.count === 1 ? '' : 's'}  (A:${p.a} B:${p.b} C:${p.c})${usedByNote}${noteLine}`,
+    header: `${p.package}  ·  ${p.count} ${p.r ? 'name' : 'export'}${p.count === 1 ? '' : 's'}  (A:${p.a} B:${p.b} C:${p.c}${p.r ? `  R:${p.r} restricted: public, marked as not the stable API; the marker is beside the name` : ''})${usedByNote}${noteLine}`,
     sites: p.sites,
     columns: hasUsedBy ? EXPORT_SITE_COLS_USEDBY : EXPORT_SITE_COLS,
     // Top-align so a used-by list that wraps to a 2nd line doesn't vertically

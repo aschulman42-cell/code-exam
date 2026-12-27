@@ -26,7 +26,8 @@
  * parsed (#153 fast-follow) — affected packages carry an explicit note so
  * the gap never reads as "no exports".
  *
- * Python only today; the records are language-neutral so other languages'
+ * Python here; Java/Kotlin is src/core/exports-java.js (2026-12-26), and no
+ * other language is read. The records are language-neutral so other languages'
  * idiom extractors (JS `export`, Rust `pub use`, ...) can slot in later.
  */
 

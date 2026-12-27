@@ -111,7 +111,16 @@ plainly:
   give no import evidence; the digest's silent first-match pick for a bare target is unchanged.
 - **Import / BoM coverage** (#165) — import extraction covers Python, JS/TS, C/C++,
   Java/Kotlin, C#, Go and Rust, plus the tags of indexed HTML and page templates; export
-  extraction is Python-only; the static-catalog path still misses dynamically-exported names
+  extraction covers Python and (since 2026-12-26) Java/Kotlin, and no other language. For
+  Java/Kotlin a type's tier is read from the annotations and javadoc directly above it: a
+  nested type's own marker or visibility and a member's are not read (a `@hide` method of a
+  public class is not seen), a package-level annotation in `package-info.java` is not applied,
+  a Kotlin `@file:JvmName` facade is not followed, generated types (`R`, AIDL) read as not
+  found, and an application's public types are listed like a library's. Whether an unmarked
+  public type is the API is decided per index from the markers it holds, at a floor of three
+  marked types; the listing says which reading it took. Measured on two codebases that mark
+  what is not stable (media3, the Android 1.5 framework) and one that marks what is (Spark);
+  ten other Java indexes on hand mark nothing and get tier C throughout. The static-catalog path still misses dynamically-exported names
   (star-exports, lazy registries) that the live cross-index path resolves. **Until 2026-12-26
   a multi-line import list was read for its first 50 lines (Python) or 30 (Rust, JS/TS; a
   longer JS/TS statement was dropped whole, and a multi-line `export { } from` was not read

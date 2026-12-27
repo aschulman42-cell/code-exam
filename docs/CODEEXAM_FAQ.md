@@ -438,8 +438,10 @@ No workaround beyond what's noted:
 
 - **Left-truncated paths hide the directory** — the distinguishing part is the
   part cut off. (#242, #150)
-- **Exports/Imports show "(Python only for now)" on a non-Python index** —
-  harmless; those catalogs are Python-only today. (#165, #234)
+- **The Exports accordion is empty on an index with no Python, Java or Kotlin** —
+  harmless; exports are read for those languages only (Java/Kotlin since 2026-12-26;
+  the accordion used to say "Python only for now"). Imports are listed for every
+  language. (#165, #234)
 - **"Pop out full screen" isn't actually full screen** — a large floating
   window, no maximize/restore. (#177, #125)
 - **Low dark-mode contrast**, **Overview section headers look like links but

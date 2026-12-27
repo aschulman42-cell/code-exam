@@ -1844,15 +1844,27 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              bundle files carrying several holders' banners.
                              Honors --filter (holder or path), --max-results;
                              -v shows sites and spellings.
-  --exports [pkg]            Declared-exports catalog (Python today): what
-                             each package SAYS its public API is, tier-marked
-                             (A __all__/@*_export, B __init__ re-exports,
-                             C heuristic floor) and resolved to definition
-                             sites. Bare --exports = per-package summary;
+  --exports [pkg]            Declared-exports catalog (Python, and Java/Kotlin):
+                             what each package SAYS its public API is,
+                             tier-marked and resolved to definition sites.
+                             Python: A __all__/@*_export, B __init__
+                             re-exports, C heuristic floor. Java/Kotlin: read
+                             per type from the code's own API markers
+                             (@UnstableApi, @RestrictTo, javadoc @hide,
+                             @Stable ...): A a public type the markers leave
+                             as the API, C public where the code marks
+                             nothing, R restricted (public, marked as not the
+                             stable API; the marker is named and the type is
+                             not counted as an export). Grouped by library: a
+                             Gradle module, or a package root. A nested
+                             type's own marker and a member's are not read.
+                             Bare --exports = per-package summary;
                              --exports <pkg> lists that package's names
                              (segment-matched: 'decomposition' does not pull
                              in 'cross_decomposition'). Honors --filter; -v
-                             adds idiom + declaration sites.
+                             adds idiom + declaration sites. Not read:
+                             JavaScript/TypeScript, C/C++, C#, Go, Rust
+                             (their imports are: --census-imports, --bom).
   --emit-catalog <file>      With --exports (esp. --multi-index): write the
                              export catalog to a reusable JSON file instead of
                              the console — library-keyed and de-duped (one
@@ -1861,7 +1873,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              alsoProvidedBy). The library entries merge into
                              an existing file by index identity
                              (--catalog-replace overwrites). Consumed by
-                             --imports (#162). Every emit also records
+                             --imports (#162). A Java/Kotlin library is keyed
+                             "java:<library>". Every emit also records
                              who-uses provenance (#162b) for the indexes it
                              ran, and keeps what the file holds from other
                              indexes: one codebase can be added or refreshed
@@ -1884,13 +1897,22 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              --emit-catalog). -v adds the date each index's
                              data was recorded. Surfaces declared-but-unused
                              exports (public surface nobody imports). Needs a
-                             v2 catalog.
+                             v2 catalog. Java/Kotlin: a use is an import
+                             statement of the type (a nested type or a static
+                             member counts for its type); restricted types are
+                             credited too; "<index> :: <library>" is another
+                             library of the same index.
   --imports-from <index>     Cross-index join (#154): resolve THIS index's
                              imports of a library against that library
                              index's export catalog. Verdicts: resolved
                              (tier + def site), private-or-internal (exists
                              in B but not publicly exported — fragile
                              coupling), not-found-in-B (version skew).
+                             Java/Kotlin adds a fourth, restricted: a public
+                             type its authors marked as not their stable API,
+                             with the marker; and a table by importing
+                             library of this index. Naming this index itself
+                             joins its libraries to each other.
                              Honors --filter; -v adds use sites + the
                              unused-exports reverse view.
   --imports <catalog.json>   Discovery join (#162): resolve THIS index's
@@ -1908,6 +1930,10 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              (compiled code). A catalog written before
                              2026-12-26 is short of names or of definition
                              sites and is named as such: emit it again.
+                             Java/Kotlin imports are judged by type, with the
+                             restricted verdict of --imports-from; a catalog
+                             holds no members, so a statically imported
+                             member is judged by its type alone.
                              Honors --filter; -v adds use sites.
   --infrastructure, --infra  Non-AI/ML operational stack (#168): Containers,
                              Kubernetes, IaC (Terraform/CloudFormation/Pulumi/

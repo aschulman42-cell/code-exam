@@ -57,7 +57,8 @@ import { setAirGapped, scrubApiKey, airGappedStartupCheck, isAirGapped, isLocalA
 import { estimateCost } from './core/pricing.js';
 import { openaiSupportsTemperature, openaiCompletionBudget, openaiUsage, openaiFinishReason } from './core/openai-util.js';
 import { skippedExtensionCensus } from './core/extension-census.js';
-import { loadUsedByCatalog, makeUsedByFor } from './commands/exports.js';
+import { loadUsedByCatalog, makeUsedByFor, makeJavaUsedByFor, formatJavaUsers } from './commands/exports.js';
+import { extractJavaExports } from './core/exports-java.js';
 import { detectInfrastructure } from './core/stack-detectors.js';
 import { SERVER_BUILD, CE_VERSION } from './version.js';
 import { buildProvenanceHeader, sanitizedCommandLine } from './core/provenance.js';
@@ -3477,12 +3478,17 @@ routes['/api/exports'] = (req, res) => {
   const q = parseQuery(req.url);
   const index = mgr.get(q.index);
   if (!index) return errorResponse(res, 'No index loaded', 404);
-  const { records, packages, pyFiles } = extractExports(index);
-  if (pyFiles === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], pyFiles: 0 });
+  const { records: pyRecords, packages, pyFiles } = extractExports(index);
+  // Java/Kotlin (exports-catalog-beyond-python): the same rows, a package per
+  // Java package. A public type marked as not the stable API is tier 'R'
+  // (restricted) and carries its marker where a Python row carries a dotted path.
+  const java = extractJavaExports(index);
+  if (pyFiles === 0 && java.javaFiles === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], pyFiles: 0, javaFiles: 0 });
+  const records = [...pyRecords, ...java.records.map((r) => ({ ...r, java: true }))];
 
   const match = q.filter ? makeFilterMatcher(q.filter) : null;
-  const TIER_RANK = { declared: 0, promoted: 1, heuristic: 2 };
-  const TIER_GLYPH = { declared: 'A', promoted: 'B', heuristic: 'C' };
+  const TIER_RANK = { declared: 0, promoted: 1, heuristic: 2, restricted: 3 };
+  const TIER_GLYPH = { declared: 'A', promoted: 'B', heuristic: 'C', restricted: 'R' };
 
   // Merge per (package, name).
   const merged = new Map();   // `${pkg}\0${name}` -> row
@@ -3492,7 +3498,8 @@ routes['/api/exports'] = (req, res) => {
     const prev = merged.get(key);
     if (!prev) {
       merged.set(key, { name: r.name, package: r.package, tiers: new Set([r.tier]),
-        dottedPath: r.dottedPath || null, defSite: r.defSite });
+        java: !!r.java, library: r.library || null, qualified: r.java ? r.dottedPath : null,
+        dottedPath: r.java ? (r.marker ? `[${r.marker}]` : null) : (r.dottedPath || null), defSite: r.defSite });
     } else {
       prev.tiers.add(r.tier);
       if (!prev.defSite && r.defSite) prev.defSite = r.defSite;
@@ -3513,6 +3520,7 @@ routes['/api/exports'] = (req, res) => {
   // CLI-supplied catalog (reuses the exact CLI --used-by resolution). Null when
   // no catalog was passed at startup — the column then never renders.
   const usedByFor = exportsCatalog ? makeUsedByFor(exportsCatalog, index) : null;
+  const javaUsedByFor = exportsCatalog && java.javaFiles ? makeJavaUsedByFor(exportsCatalog) : null;
 
   const max = safeMax(q.max, 500);
   const pkgLabels = [...byPkg.keys()].sort();
@@ -3523,7 +3531,9 @@ routes['/api/exports'] = (req, res) => {
     const a = rows.filter(r => r.tiers.has('declared')).length;
     const b = rows.filter(r => r.tiers.has('promoted')).length;
     const c = rows.filter(r => r.tiers.has('heuristic')).length;
-    const meta = pkgMeta.get(label);
+    const restricted = rows.filter(r => r.tiers.has('restricted')).length;
+    // A Java package's rows are not a Python package of the same label: no Python notes on it.
+    const meta = rows.some(r => !r.java) ? pkgMeta.get(label) : null;
     const notes = (meta && meta.notes) ? [...meta.notes] : [];
     if (meta && meta.implicit) {
       notes.unshift('no __init__.py in the index (empty file skipped at build, or a ' +
@@ -3531,7 +3541,7 @@ routes['/api/exports'] = (req, res) => {
     }
     return {
       package: label,
-      a, b, c,
+      a, b, c, r: restricted,
       count: rows.length,
       notes,
       // tier topmost for each export (A>B>C) drives the glyph in the sites pane.
@@ -3545,7 +3555,12 @@ routes['/api/exports'] = (req, res) => {
           filepath: r.defSite ? r.defSite.file : null,
           line: r.defSite ? r.defSite.line : null,
         };
-        if (usedByFor) {
+        if (r.java) {
+          if (javaUsedByFor) {
+            const users = javaUsedByFor(r.library, r.qualified);
+            site.usedBy = users && users.length ? formatJavaUsers(users, { max: 6 }) : '';
+          }
+        } else if (usedByFor) {
           // Defined (even if '') only when a catalog is loaded — the GUI keys
           // the Used-by column on presence. '' = declared-but-unused in corpus.
           const users = usedByFor(label, r.name);

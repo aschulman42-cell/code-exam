@@ -25,6 +25,7 @@
 
 import { extractImports, extractPythonImports } from './imports.js';
 import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from './exports.js';
+import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
 
 export const norm = (fp) => fp.replace(/\\/g, '/');
 
@@ -247,7 +248,7 @@ export function recordedByOldReader(catalog) {
   // Names complete, definitions not followed: only a library entry holds definition sites.
   const sitesOnly = Object.keys(catalog.libraries || {}).filter((l) => !old(catalog.libraries[l]) && !(catalog.libraries[l].importsReader >= IMPORTS_READER)).sort();
   const credited = new Set();
-  for (const l of Object.values(catalog.libraries || {})) for (const by of Object.values(l.usedBy || {})) for (const ix of Object.keys(by || {})) credited.add(ix);
+  for (const l of Object.values(catalog.libraries || {})) for (const by of Object.values(l.usedBy || {})) for (const ix of Object.keys(by || {})) credited.add(creditIndex(ix));
   for (const ix of Object.keys(catalog.users || {})) credited.add(ix);
   const users = [...credited].filter((ix) => old((catalog.users || {})[ix])).sort();
   const indexes = [...new Set([...libraries.map((l) => catalog.libraries[l].index).filter(Boolean), ...users])].sort();
@@ -331,6 +332,9 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
     }
     if (lazy.length) libs[lib].lazyPackages = lazy;
   }
+  // Java/Kotlin libraries of the same index, keyed `java:<name>` so a Python
+  // library of the same name is a different entry (exports-java.js).
+  Object.assign(libs, javaCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   return libs;
 }
 
@@ -407,13 +411,14 @@ export function classifyAgainstCatalogEntry(entry, module, name) {
  * lib.Name()`) provenance is a refinement (it needs a per-file scan of every
  * index at emit time).
  */
-export function annotateUsedBy(catalog, indexName, importRows) {
+export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
   const libs = catalog.libraries || {};
   for (const row of importRows) {
     if (!row.name || row.star) continue;            // named imports only
+    if (row.lang === 'java' || row.lang === 'kotlin') continue;   // credited below, by qualified type
     const lib = row.module.split('.')[0];
     const entry = libs[lib];
-    if (!entry) continue;                            // uncatalogued
+    if (!entry || isJavaEntry(entry)) continue;      // uncatalogued
     // Self-use exclusion: the providing index AND every alsoProvidedBy index
     // are COPIES of this library, so their imports of it are internal, not
     // external use. (De-dupe can make a non-winning copy — e.g. .scikit-learn
@@ -426,8 +431,21 @@ export function annotateUsedBy(catalog, indexName, importRows) {
     const m = (entry.usedBy[row.name] ||= {});
     m[indexName] = (m[indexName] || 0) + 1;
   }
+  // Java/Kotlin imports, against the catalog's Java libraries. `opts.index` is the
+  // importing index, read once for which of its own libraries each file belongs to
+  // (so a module is not its own user and another module of the same index is).
+  if (Object.values(libs).some(isJavaEntry) && importRows.some((r) => r.lang === 'java' || r.lang === 'kotlin')) {
+    const fileLibrary = opts.javaFileLibrary || (opts.index ? extractJavaExports(opts.index).fileLibrary : null);
+    annotateUsedByJava(catalog, indexName, importRows, fileLibrary);
+  }
   return catalog;
 }
+
+/**
+ * The index a who-uses credit belongs to. A credit key is an index name, or, for
+ * use of one Java library by another of the SAME index, `<index> :: <library>`.
+ */
+export const creditIndex = (key) => String(key).split(' :: ')[0];
 
 /**
  * Who-uses data as it stands: library -> the indexes credited anywhere in its
@@ -437,7 +455,7 @@ export function whoUsesSnapshot(catalog) {
   const out = {};
   for (const [lib, entry] of Object.entries((catalog && catalog.libraries) || {})) {
     const names = new Set();
-    for (const m of Object.values(entry.usedBy || {})) for (const k of Object.keys(m)) names.add(k);
+    for (const m of Object.values(entry.usedBy || {})) for (const k of Object.keys(m)) names.add(creditIndex(k));
     if (names.size) out[lib] = [...names].sort();
   }
   return out;
@@ -459,10 +477,13 @@ export function whoUsesSnapshot(catalog) {
 // an index that has not been emitted again (the emit says so).
 // ---------------------------------------------------------------------------
 
-/** The bare export names of a library entry (all its packages). */
+/** The export names of a library entry (all its packages): bare for Python, qualified for Java, as `usedBy` keys them. */
 export function exportNames(entry) {
   const names = new Set();
-  for (const pkg of Object.values((entry && entry.packages) || {})) for (const n of Object.keys(pkg)) names.add(n);
+  const java = isJavaEntry(entry);
+  for (const [label, pkg] of Object.entries((entry && entry.packages) || {})) {
+    for (const [n, rec] of Object.entries(pkg)) names.add(java ? (rec.dottedPath || `${label}.${n}`) : n);
+  }
   return names;
 }
 
@@ -472,7 +493,7 @@ export function forgetUser(catalog, indexName) {
   for (const entry of Object.values((catalog && catalog.libraries) || {})) {
     if (!entry.usedBy) continue;
     for (const [name, m] of Object.entries(entry.usedBy)) {
-      if (indexName in m) { delete m[indexName]; removed++; }
+      for (const key of Object.keys(m)) if (creditIndex(key) === indexName) { delete m[key]; removed++; }
       if (!Object.keys(m).length) delete entry.usedBy[name];
     }
     if (!Object.keys(entry.usedBy).length) delete entry.usedBy;
@@ -514,7 +535,12 @@ function carryUsedBy(from, to) {
   for (const [name, m] of Object.entries(had)) {
     if (!names.has(name)) { dropped.push(name); continue; }
     const mm = {};
-    for (const [ix, n] of Object.entries(m)) if (!self.has(ix)) mm[ix] = n;
+    // A Java library's credits from another library of its own index (`<index> :: <library>`)
+    // are real use and stay; the same from an index that is a copy would count that use twice.
+    for (const [ix, n] of Object.entries(m)) {
+      const own = ix !== creditIndex(ix) && creditIndex(ix) === to.index;
+      if (own || !self.has(creditIndex(ix))) mm[ix] = n;
+    }
     if (Object.keys(mm).length) kept[name] = mm;
   }
   if (Object.keys(kept).length) to.usedBy = kept; else delete to.usedBy;

@@ -151,8 +151,12 @@ data), then:
   (the **"Used by"** column in the GUI Exports pane), surfacing public surface that nobody imports.
 
 Coverage differs by direction: **import** extraction is multi-language (Python, JS/TS, C, Java,
-C#, Go, Rust), while **export** extraction is **Python-only today** (no open issue tracks other languages yet) — so no default
-catalog ships (a Python-only one would be too partial); you build your own from the libraries you
+C#, Go, Rust), while **export** extraction covers **Python and, since 2026-12-26, Java/Kotlin**
+(per type, from the code's own API markers; a Java library is a catalog entry keyed
+`java:<library>`, and an import of a type its authors marked as not their stable API gets its own
+verdict, `restricted`). JavaScript/TypeScript, C/C++, C#, Go and Rust have no export reader; the
+table of which language has what is in [`cli.md`](cli.md) under `--exports`. No default
+catalog ships (one covering two languages would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
 Who-uses data grows the same way (since 2026-12-26): an emit records it for the indexes it ran

@@ -105,6 +105,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/dep-claim-rules.js` — 13 awk-derived plus 5 new named patterns that read one claim's dependency and parent number
 - `src/core/dep-claims.js` — resolves a claim set's dependency graph: depth, parent policy, contribution kind, and a residue report
 - `src/core/distance-helpers.js` — name-token, Jaccard, directory-prefix and file-extension distance functions for dupe/peer scoring
+- `src/core/exports-java.js` — reads what a Java or Kotlin codebase marks as its API, names its libraries, and joins imports to its types
 - `src/core/exports.js` — reads a Python package's declared API (__all__, export decorators, __init__ re-exports) into A/B/C tiers
 - `src/core/extension-census.js` — unions archive-internal and on-disk skips into the "present but not indexed" extension report
 - `src/core/filter-match.js` — one predicate for GUI/CLI filters: substring by default, /pattern/flags for opt-in regex
@@ -241,6 +242,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_embed_reach_score.js` — embed-reach scorer: .npy reading, cosine ranks with ties, best rank across elements, hits within k, the shuffled control pairing, rollup, render and splice
 - `test/test_engine_qualify.js` — engine-qualify scorer: negative/positive pass rules, strongest-per-element rows
 - `test/test_explainability.js` — explainability cell: import gating, kinds, variants, data/prose file skip
+- `test/test_exports_java.js` — Java/Kotlin exports: tiers from API markers, libraries from modules, the import join and who-uses credits
 - `test/test_extract_roundtrip.js` — #241 parse safety: emitted file@func copy-targets round-trip through doExtract
 - `test/test_file_resolution.js` — #238 file-target resolution: exact match wins, leading `/` anchors to repo root
 - `test/test_filter_matched_on.js` — the line that says which field of a row a --filter value matched

@@ -19,7 +19,8 @@ import fs from 'fs';
 import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractExports } from '../core/exports.js';
-import { extractImports } from '../core/imports.js';
+import { extractImports, isJsFile, isCFile, isCSharpFile, isGoFile, isRustFile } from '../core/imports.js';
+import { extractJavaExports, conventionNote, JAVA_KEY } from '../core/exports-java.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote } from '../core/import-join.js';
@@ -183,7 +184,7 @@ export function doEmitCatalog(index, args) {
   // This index's own imports, credited to whatever libraries the file holds
   // (a single-index emit used to credit nothing).
   forgetUser(catalog, name);
-  annotateUsedBy(catalog, name, extractImports(index).rows);
+  annotateUsedBy(catalog, name, extractImports(index).rows, { index });
   recordUser(catalog, name, userStamp(name, index));
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
@@ -209,7 +210,9 @@ export function doEmitCatalogMulti(indexPaths, args) {
       const idx = new CodeSearchIndex({ indexPath: p });
       if (idx.files.size === 0) { failures++; process.stderr.write(`[multi-index] '${p}' has no loadable index — skipped\n`); continue; }
       mergeCatalog(catalog, buildCatalogEntry(idx, { indexName: p }), report);
-      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx) });
+      // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
+      const javaFileLibrary = extractJavaExports(idx).fileLibrary;
+      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary });
     } catch (err) {
       failures++;
       process.stderr.write(`[multi-index] '${p}' failed: ${err.message}\n`);
@@ -221,7 +224,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
   // indexes in THIS run are replaced; every other index's are left as they are.
   catalog.libraries ||= {};
   for (const { indexName } of perIndex) forgetUser(catalog, indexName);
-  for (const { indexName, rows, stamp } of perIndex) { annotateUsedBy(catalog, indexName, rows); recordUser(catalog, indexName, stamp); }
+  for (const { indexName, rows, stamp, javaFileLibrary } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary }); recordUser(catalog, indexName, stamp); }
 
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
@@ -300,15 +303,55 @@ function tierCol(tiers) {
     .map(t => (tiers.has(t) ? TIER_GLYPH[t] : ' ')).join('').trimEnd().padEnd(3);
 }
 
+/** What the exports catalog reads, for the message an index of other languages gets. */
+export const EXPORTS_LANGUAGES = [
+  ['Python', '__all__, export decorators, __init__ re-exports'],
+  ['Java/Kotlin', 'public types, by the API markers the code carries (@UnstableApi, @RestrictTo, javadoc @hide, @Stable ...)'],
+];
+
+/** The lines an index with no readable language gets: what is read, and what this index holds instead. */
+export function noExportsLanguageLines(index) {
+  const held = {};
+  for (const fp of index.fileLines.keys()) {
+    const lang = isJsFile(fp) ? 'JS/TS' : isCFile(fp) ? 'C/C++' : isCSharpFile(fp) ? 'C#' : isGoFile(fp) ? 'Go' : isRustFile(fp) ? 'Rust' : null;
+    if (lang) held[lang] = (held[lang] || 0) + 1;
+  }
+  const lines = ['No Python, Java or Kotlin files in this index. The exports catalog reads:'];
+  for (const [lang, what] of EXPORTS_LANGUAGES) lines.push(`  ${lang.padEnd(12)} ${what}`);
+  const list = Object.entries(held).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l} ${n} file${n === 1 ? '' : 's'}`).join(', ');
+  lines.push(list
+    ? `This index holds: ${list}. Exports are not read in those languages; their imports are (--census-imports, --bom).`
+    : 'Exports are not read in JS/TS, C/C++, C#, Go or Rust; their imports are (--census-imports, --bom).');
+  return lines;
+}
+
+/** How many rows a scope and filter leave, so a language with none stays out of a scoped listing. */
+function scopedCount(rows, args, scope, fields) {
+  const match = makeFilterMatcher(args.filter);
+  return rows.filter((r) => match(...fields(r)) && (!scope || pkgMatches(scope, r.package) || r.library === scope)).length;
+}
+
 export function doExports(index, args) {
   const scope = (typeof args.exports === 'string' && args.exports !== '.') ? args.exports : null;
-  const { records, packages, pyFiles } = extractExports(index);
-
-  if (pyFiles === 0) {
-    console.log('No Python files in this index. Python is the only language the');
-    console.log('exports catalog reads today — other languages are #153 follow-ups.');
+  const py = extractExports(index);
+  const java = extractJavaExports(index);
+  if (py.pyFiles === 0 && java.javaFiles === 0) {
+    for (const l of noExportsLanguageLines(index)) console.log(l);
     return;
   }
+  // An index of both: each language gets its listing. A scope or filter that
+  // matches in one language only prints that one, not a "no match" for the other.
+  const narrowed = Boolean(scope || args.filter);
+  const pyN = py.pyFiles ? scopedCount(py.records, args, scope, (r) => [r.name, r.dottedPath || '', r.package]) : 0;
+  const javaN = java.javaFiles ? scopedCount(java.records, args, scope, (r) => [r.name, r.dottedPath || '', r.package, r.library || '']) : 0;
+  const showPy = py.pyFiles > 0 && !(narrowed && pyN === 0 && javaN > 0);
+  const showJava = java.javaFiles > 0 && !(narrowed && javaN === 0 && pyN > 0);
+  if (showPy) doPythonExports(index, args, py, scope);
+  if (showPy && showJava) console.log('');
+  if (showJava) doJavaExports(index, args, java, scope);
+}
+
+function doPythonExports(index, args, { records, packages }, scope) {
 
   // --used-by <catalog> (#162b): annotate each export with the OTHER corpus
   // codebases that import it (the de facto API). Per-library `usedBy` keyed by
@@ -450,5 +493,163 @@ export function doExports(index, args) {
   }
   if (!listNames) {
     console.log(`\n  Tip: --exports <package> lists that package's names resolved to definitions; -v adds idiom + declaration sites.`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Java/Kotlin (exports-catalog-beyond-python). Same listing, two differences:
+// the rows are grouped by library (a Gradle module, or a package root) and
+// then by package, and a public type its authors marked as not the stable API
+// is listed as restricted (R) with the marker, beside the exports.
+// ---------------------------------------------------------------------------
+
+const JAVA_GLYPH = { declared: 'A', heuristic: 'C', restricted: 'R' };
+export const JAVA_LEGEND = 'tiers: A declared (public, by the code\'s own API markers)   C heuristic (public; no marker says more)   R restricted (public, marked as not the stable API)';
+
+/** A who-uses lookup for Java names: (library, qualified name) -> [{index, count}], most first. */
+export function makeJavaUsedByFor(catalog) {
+  return (library, fq) => {
+    const e = catalog.libraries[JAVA_KEY + library];
+    const m = e && e.usedBy && e.usedBy[fq];
+    if (!m) return null;
+    return Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([idx, n]) => ({ index: idx, count: n }));
+  };
+}
+
+/**
+ * A who-uses list for one Java name as text. Credits from other libraries of one
+ * index are said once under that index: `.lib :: a.b.ui(6), a.b.session(2); .app(3)`.
+ * `max` bounds the libraries named per index; `when(index)` may add a date.
+ */
+export function formatJavaUsers(users, { max = Infinity, when = () => '' } = {}) {
+  const groups = new Map();
+  for (const u of users) {
+    const at = String(u.index).indexOf(' :: ');
+    const ix = at < 0 ? u.index : u.index.slice(0, at);
+    const g = groups.get(ix) || { own: [], plain: null };
+    if (at < 0) g.plain = u.count; else g.own.push({ lib: u.index.slice(at + 4), count: u.count });
+    groups.set(ix, g);
+  }
+  const parts = [];
+  for (const [ix, g] of groups) {
+    if (g.plain !== null) parts.push(`${ix}(${g.plain}${when(ix)})`);
+    if (g.own.length) {
+      const shown = g.own.slice(0, max);
+      parts.push(`${ix} :: ${shown.map((x) => `${x.lib}(${x.count})`).join(', ')}` +
+        `${g.own.length > shown.length ? `, +${g.own.length - shown.length} more of its libraries` : ''}${when(ix)}`);
+    }
+  }
+  return parts.join('; ');
+}
+
+function doJavaExports(index, args, java, scope) {
+  let usedByFor = null; let usedByNotes = [];
+  if (args.used_by) {
+    let cat;
+    try { cat = loadUsedByCatalog(args.used_by); }
+    catch (e) { console.log(`Error: ${e.message}`); return; }
+    const lookup = makeJavaUsedByFor(cat);
+    usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));
+    const oldNote = oldReaderNote(cat, { file: args.used_by });
+    if (oldNote) usedByNotes.push(oldNote);
+    const when = (ix) => { const u = cat.users && cat.users[ix]; return args.verbose && u && u.recordedAt ? `, recorded ${String(u.recordedAt).slice(0, 10)}` : ''; };
+    usedByFor = (library, fq) => { const users = lookup(library, fq); return users && users.length ? formatJavaUsers(users, { max: args.verbose ? Infinity : 6, when }) : null; };
+  }
+
+  const match = makeFilterMatcher(args.filter);
+  const all = java.records;
+  let rows = all.filter((r) => match(r.name, r.dottedPath || '', r.package, r.library || ''));
+  if (scope) rows = rows.filter((r) => pkgMatches(scope, r.package) || r.library === scope);
+
+  const cap = effectiveMaxResults(args, CAP);
+  const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
+  const scopeNote = scope ? ` — package: '${scope}'` : '';
+  const byLib = new Map();
+  for (const r of rows) {
+    const lib = r.library || '(no library)';
+    if (!byLib.has(lib)) byLib.set(lib, new Map());
+    const pk = byLib.get(lib);
+    if (!pk.has(r.package)) pk.set(r.package, []);
+    pk.get(r.package).push(r);
+  }
+  const nPkgs = new Set(rows.map((r) => `${r.library} ${r.package}`)).size;
+  const exported = rows.filter((r) => r.tier !== 'restricted').length;
+  const restricted = rows.length - exported;
+  console.log(`Exports catalog — ${byLib.size} librar${byLib.size === 1 ? 'y' : 'ies'}, ${nPkgs} package(s), ` +
+    `${exported} exported name(s), ${restricted} restricted (Java/Kotlin)${scopeNote}${filterNote}\n`);
+
+  if (rows.length === 0) {
+    if (scope) {
+      const pkgs = [...new Set(all.map((r) => r.package))].sort();
+      console.log(`  No package or library matches '${scope}'.`);
+      if (pkgs.length) console.log(`  Packages with public types: ${pkgs.slice(0, 12).join(', ')}${pkgs.length > 12 ? `, ... (${pkgs.length} total)` : ''}`);
+    } else if (args.filter) {
+      console.log(`  No public names match --filter '${args.filter}'.`);
+    } else {
+      console.log('  No public top-level types found outside test code.');
+    }
+    return;
+  }
+
+  console.log(JAVA_LEGEND);
+  console.log(conventionNote(java.convention));
+  console.log('');
+
+  const listNames = Boolean(scope || args.verbose || args.filter || usedByFor);
+  let usedCount = 0, unusedCount = 0, usedRestricted = 0;
+  let printed = 0; let truncated = false;
+  const libNames = [...byLib.keys()].sort();
+  for (const lib of libNames) {
+    if (printed >= cap) { truncated = true; break; }
+    const info = java.libraries.get(lib);
+    const where = info && info.module ? `  (${info.moduleShort || info.module})` : info && info.module === '' ? '  (the index root)' : '';
+    console.log(`library ${lib}${where}`);
+    const pk = byLib.get(lib);
+    for (const label of [...pk.keys()].sort()) {
+      if (printed >= cap) { truncated = true; break; }
+      const pkgRows = pk.get(label).sort((x, y) => x.name.localeCompare(y.name));
+      if (!listNames) {
+        const n = (t) => pkgRows.filter((r) => r.tier === t).length;
+        const parts = [];
+        if (n('declared')) parts.push(`A:${n('declared')}`);
+        if (n('heuristic')) parts.push(`C:${n('heuristic')}`);
+        if (n('restricted')) parts.push(`R:${n('restricted')}`);
+        console.log(`  ${label.padEnd(46)} ${parts.join('  ')}`);
+        printed++;
+        continue;
+      }
+      console.log(`  package ${label}`);
+      for (const r of pkgRows) {
+        if (printed >= cap) { truncated = true; break; }
+        const tail = r.tier === 'restricted' ? `  [${r.marker}]` : '';
+        const what = r.kind === 'function' ? '  (Kotlin top-level)' : '';
+        console.log(`    ${JAVA_GLYPH[r.tier].padEnd(3)} ${r.name.padEnd(32)} ->  ${site(r.defSite)}${tail}${what}`);
+        if (usedByFor) {
+          const users = usedByFor(lib, r.dottedPath);
+          if (users) { usedCount++; if (r.tier === 'restricted') usedRestricted++; console.log(`          ← used by ${users}`); }
+          else { unusedCount++; console.log('          ← used by (none in corpus)'); }
+        }
+        if (args.verbose) console.log(`          ${r.kind}; ${r.idiom}`);
+        printed++;
+      }
+    }
+    console.log('');
+  }
+
+  if (truncated) {
+    const unit = listNames ? 'name rows' : 'packages';
+    const note = capNotice(listNames ? rows.length : nPkgs, printed, unit);
+    if (note) console.log('  ' + note + '  (or narrow with --exports <package> / --filter)');
+  }
+  if (usedByFor) {
+    console.log(`\n  De facto API: ${usedCount} name(s) imported elsewhere in the corpus` +
+      `${usedRestricted ? `, ${usedRestricted} of them restricted` : ''}; ${unusedCount} imported by nothing in it. ` +
+      `'used by' counts import statements; a nested type or a statically imported member counts for its type. ` +
+      `"<index> :: <library>" is another library of the same index.`);
+    for (const l of usedByNotes) console.log(`  ${l[0].toUpperCase()}${l.slice(1)}`);
+  }
+  console.log('  A type\'s tier is read from the annotations and javadoc directly above it; a nested type\'s own marker, and a member\'s, are not read.');
+  if (!listNames) {
+    console.log(`\n  Tip: --exports <package> (or a library name) lists the names with their definition sites; -v adds what each tier was read from.`);
   }
 }
