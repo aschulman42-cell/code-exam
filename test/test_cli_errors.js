@@ -81,6 +81,12 @@ describe('a word after an option that takes no value', () => {
     assert.match(r.stderr, /To narrow its list: --tools --filter "two words"/);
   });
 
+  it('--command-catalog honours --filter since 2026-12-26, so a word after it gets the command too', () => {
+    const r = runCE('--command-catalog', 'extract');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /To narrow its list: --command-catalog --filter extract/);
+  });
+
   it('for a listing that does not honour --filter, names the option and offers nothing', () => {
     const r = runCE('--data-structs', 'foo');
     assert.equal(r.status, 2);

@@ -367,3 +367,457 @@ describe('command catalog: GUI controls beyond data-action and data-section', ()
     assert.equal(h.handlerFunc, 'switchTab');
   });
 });
+
+// #372 fold 6 (issue-372-gui-to-code-table-and-command-catalog, 2026-12-26). On a
+// one-page browser app with a small Node server the catalog listed 25 controls
+// and joined none of them to code: the script is inline in the HTML, controls
+// are fetched through a one-line helper, routes are methods of one object, and
+// nothing joined a listener to the route it calls or a route to its function.
+describe('command catalog: a one-page app with an inline script, a helper and routes as object methods', async () => {
+  const { formatGuiActionRow, catalogSummaryLine } = await import('../src/core/breadcrumbs-commands.js');
+  const PAGE = [
+    '<main>',
+    '<label for="claim">Claim</label>',
+    '<textarea id="claim" rows="3" placeholder="Enter patent # (&amp; claim nos.), or attach a file"></textarea>',
+    '<button id="filebtn" type="button" style="display: inline-flex">',
+    '<svg aria-hidden="true" width="16" height="16"><path d="M13 7.5 8 12.5"></path></svg>',
+    'File</button>',
+    '<input id="dir" placeholder="Code base &amp; directory">',
+    '<input id="targets" placeholder="Path text">',
+    '<select id="model"></select>',
+    '<label><input id="opt-vocab" type="checkbox" disabled title="Not wired yet"> Vocab</label>',
+    '<button id="browse" type="button">Browse</button>',
+    '<button id="go" type="button"><svg width="16"></svg> Generate chart</button>',
+    '<button id="copy" type="button">Copy</button>',
+    '<button id="ghost" type="button">Ghost</button>',
+    '<p>Docs say: <code>$("ghost").addEventListener("click", generate)</code></p>',
+    '</main>',
+    '<script>',
+    'const $ = (id) => document.getElementById(id);',
+    'async function post(url, data) {',
+    '  const res = await fetch(url, { method: "POST", body: JSON.stringify(data || {}) });',
+    '  return res.json();',
+    '}',
+    'async function refreshScope() {',
+    '  const r = await post("/api/scope", inputs());',
+    '  $("md").textContent = r.files;',
+    '}',
+    'for (const id of ["dir", "targets"]) {',
+    '  $(id).addEventListener("input", () => { clearTimeout(t); t = setTimeout(refreshScope, 700); });',
+    '}',
+    '$("model").addEventListener("change", refreshScope);',
+    '$("browse").addEventListener("click", async () => {',
+    '  try {',
+    '    const r = await post("/api/browse");',
+    '    $("dir").value = r.dir;',
+    '  } catch (err) { show(err); }',
+    '});',
+    '$("go").addEventListener("click", async () => {',
+    '  $("go").disabled = true;',
+    '  const r = await post("/api/generate", inputs());',
+    '  paint(r);',
+    '});',
+    '$("copy").addEventListener("click", () => navigator.clipboard.writeText($("md").textContent));',
+    '</script>',
+  ].join('\n');
+  const SERVER = [
+    'function scope(dir) { return dir; }',
+    'function browseFolder() { return 1; }',
+    'function generate(input) { return input; }',
+    'function legacy(req) { return req; }',
+    'const routes = {',
+    '  async "/api/browse"() {',
+    '    return { dir: await browseFolder() };',
+    '  },',
+    '  async "/api/scope"({ dir, target }) {',
+    '    const sel = await scope(dir, target);',
+    '    return { files: sel.length };',
+    '  },',
+    '  async "/api/generate"(input) {',
+    '    return generate(input);',
+    '  },',
+    "  '/api/legacy': legacy,",
+    "  '/api/flag': true,",
+    '};',
+  ].join('\n');
+  const TOOLS = [
+    'function toolDefs(chartSchema) {',
+    '  return [',
+    '    {',
+    '      name: "list_files",',
+    '      description:',
+    '        "List the source files available to you, as relative paths with sizes in bytes.",',
+    '    },',
+    '    {',
+    '      name: "read_file",',
+    '      description:',
+    '        `Read lines of one file. At most ${READ_MAX} lines come back per call.`,',
+    '    },',
+    '    {',
+    '      name: "submit_chart",',
+    '      description: "Hand in the finished claim chart. Call this exactly once.",',
+    '    },',
+    '  ];',
+    '}',
+    'function explore() {',
+    '  const counts = { list_files: 0, read_file: 0 };',
+    '  const run = {',
+    '    async list_files({ path_contains }) {',
+    '      return 1;',
+    '    },',
+    '    async read_file({ path }) {',
+    '      return 2;',
+    '    },',
+    '  };',
+    '  for (const c of calls) {',
+    '    if (c.name === "submit_chart") { chart = c.input; }',
+    '    else out = run[c.name](c.input);',
+    '  }',
+    '}',
+  ].join('\n');
+  const files = { 'index.html': PAGE, 'server.mjs': SERVER, 'explore.mjs': TOOLS };
+  const fns = { 'index.html': ['post', 'refreshScope'], 'server.mjs': ['scope', 'browseFolder', 'generate', 'legacy'], 'explore.mjs': ['toolDefs', 'explore'] };
+  const cat = extractCommandCatalog(indexOf(files, fns), false);
+  const act = (name) => cat.guiActions.find((a) => a.name === name);
+  const lineOf = (file, text) => files[file].split('\n').findIndex((l) => l.includes(text)) + 1;
+
+  it('A: joins a control to a listener in the page\'s own script, fetched through a one-line id helper', () => {
+    const go = act('go');
+    assert.ok(go && go.handler, 'go has a handler');
+    assert.equal(go.handler.filepath, 'index.html');
+    assert.equal(go.handler.line, lineOf('index.html', '$("go").addEventListener'));
+    assert.equal(go.handler.kind, 'dispatch');
+    assert.equal(act('model').handler.handlerFunc, 'refreshScope');
+  });
+  it('A: a listener attached in a loop over an array of ids handles each of them', () => {
+    for (const id of ['dir', 'targets']) {
+      assert.ok(act(id).handler, id + ' has a handler');
+      assert.equal(act(id).handler.line, lineOf('index.html', '$(id).addEventListener'));
+    }
+  });
+  it('A: text in the markup that looks like script is not read as script', () => {
+    assert.equal(act('ghost').handler, undefined);
+  });
+  it('B: routes written as quoted-path methods or keys of an object are routes; a key with a plain value is not', () => {
+    assert.deepEqual(cat.routes.map((r) => r.path).sort(), ['/api/browse', '/api/generate', '/api/legacy', '/api/scope']);
+  });
+  it('C: a route names the function its body calls', () => {
+    const r = (p) => cat.routes.find((x) => x.path === p);
+    assert.deepEqual(r('/api/generate').serverFuncs, ['generate']);
+    assert.deepEqual(r('/api/browse').serverFuncs, ['browseFolder']);
+    assert.deepEqual(r('/api/scope').serverFuncs, ['scope']);
+    assert.deepEqual(r('/api/legacy').serverFuncs, ['legacy']);
+  });
+  it('C: a control is joined to the route its listener sends, directly or through the function it runs', () => {
+    assert.equal(act('go').route.path, '/api/generate');
+    assert.equal(act('go').route.line, lineOf('index.html', 'post("/api/generate"'));
+    assert.equal(act('go').route.server.filepath, 'server.mjs');
+    assert.equal(act('go').route.server.line, lineOf('server.mjs', '"/api/generate"'));
+    assert.equal(act('browse').route.path, '/api/browse');
+    assert.equal(act('model').route.path, '/api/scope');
+    assert.equal(act('model').route.via, 'refreshScope');
+    assert.equal(act('dir').route.path, '/api/scope', 'through setTimeout(refreshScope, 700)');
+  });
+  it('C: a control whose listener reaches no route says so; one with no listener is neither', () => {
+    assert.equal(act('copy').noRoute, true);
+    assert.equal(act('copy').route, undefined);
+    assert.equal(act('ghost').noRoute, undefined);
+  });
+  it('D: visible text after an icon, a label-for before a placeholder, and entities decoded', () => {
+    assert.equal(act('filebtn').label, 'File');
+    assert.equal(act('go').label, 'Generate chart');
+    assert.equal(act('claim').label, 'Claim');
+    assert.equal(act('dir').label, 'Code base & directory');
+  });
+  it('F: a disabled control says so', () => {
+    assert.equal(act('opt-vocab').disabled, true);
+    assert.equal(act('go').disabled, undefined);
+  });
+  it('E: a tool whose description is a template literal is listed', () => {
+    assert.deepEqual(cat.commands.map((c) => c.name).filter((n) => /_/.test(n)).sort(), ['list_files', 'read_file', 'submit_chart']);
+    assert.match(cat.commands.find((c) => c.name === 'read_file').description, /^Read lines of one file\. At most \$\{READ_MAX\} lines/);
+  });
+  it('G: a tool is joined to the code that runs it: an object method, or a comparison on its name', () => {
+    const tool = (n) => cat.commands.find((c) => c.name === n);
+    assert.equal(tool('list_files').handler.line, lineOf('explore.mjs', 'async list_files('));
+    assert.equal(tool('read_file').handler.line, lineOf('explore.mjs', 'async read_file('));
+    assert.equal(tool('submit_chart').handler.line, lineOf('explore.mjs', 'c.name === "submit_chart"'));
+    assert.equal(tool('list_files').handler.filepath, 'explore.mjs');
+  });
+  it('Part 3: one row per control reads control, page handler, route, server function', () => {
+    assert.equal(formatGuiActionRow(act('go')),
+      '  Generate chart  — go (button)  → index.html:' + lineOf('index.html', '$("go").addEventListener') +
+      '  ⇒ /api/generate  → generate  server.mjs:' + lineOf('server.mjs', '"/api/generate"') + '  [index.html:' + lineOf('index.html', 'id="go"') + ']');
+    assert.match(formatGuiActionRow(act('model')), /model \(select\)  → refreshScope  index\.html:\d+  ⇒ \/api\/scope \(in refreshScope\)  → scope  server\.mjs:\d+/);
+    assert.match(formatGuiActionRow(act('copy')), /Copy  — copy \(button\)  → index\.html:\d+  \(no route found\)/);
+    assert.match(formatGuiActionRow(act('ghost')), /Ghost  — ghost \(button\)  \(no handler found\)/);
+    assert.match(formatGuiActionRow(act('opt-vocab')), /opt-vocab \(checkbox, disabled\)/);
+  });
+  it('Part 3: the summary counts commands and other switch/case values as the sections do', () => {
+    const c = { cliOptions: [], commands: [{ tier: 'primary' }, { tier: 'primary' }, { tier: 'secondary' }], routes: [1], guiActions: [] };
+    assert.equal(catalogSummaryLine(c), 'Command catalog: 0 CLI options, 2 commands, 1 other switch/case value, 1 route, 0 GUI actions (4 total)');
+  });
+});
+
+// #372, second part (2026-12-26). CodeExam's own page builds each route from a short
+// name through one object (api.get('stats') -> /api/stats), so 59 handled controls said
+// "no route found"; 18 section rows all named the shared list renderer; and a route made
+// by a factory (drilldownRoute('listArtifacts', ...)) named only the factory.
+describe('command catalog: routes reached through an object of senders, shared helpers, and factory routes', async () => {
+  const { formatGuiActionRow } = await import('../src/core/breadcrumbs-commands.js');
+  const BT = String.fromCharCode(96), D = String.fromCharCode(36);
+  const API = [
+    'export const api = {',
+    '  async get(endpoint, params = {}) {',
+    '    const url = ' + BT + '/api/' + D + '{endpoint}?x=1' + BT + ';',
+    '    const resp = await fetch(url);',
+    '    return resp.json();',
+    '  },',
+    '  async post(endpoint, body) {',
+    '    const resp = await fetch(' + BT + '/api/' + D + '{endpoint}' + BT + ', { method: "POST" });',
+    '    return resp.json();',
+    '  },',
+    "  listArtifacts: (p) => api.get('list-artifacts', p),",
+    "  listModels:    (p) => api.get('list-models', p),",
+    "  buildIndex:    (p) => api.post('build-index', p),",
+    "  ghost:         (p) => api.get('no-such-route', p),",
+    '};',
+  ].join('\n');
+  const app = (extraCase) => [
+    'function renderList(c, d) { return c; }',
+    'function ownThing() { return 1; }',
+    'function buildNow() {',
+    '  return api.buildIndex({});',
+    '}',
+    'async function loadSection(sectionId) {',
+    '  switch (el.dataset.section) {',
+    "    case 'artifacts':",
+    '      data = await api.listArtifacts({ max: 500 });',
+    '      renderList(content, data.artifacts);',
+    '      break;',
+    "    case 'models':",
+    '      data = await api.listModels({ max: 500 });',
+    '      renderList(content, data.models);',
+    '      break;',
+    "    case 'kernels':",
+    '      renderList(content, local.kernels);',
+    '      break;',
+    "    case 'datasets':",
+    '      renderList(content, local.datasets);',
+    '      break;',
+    "    case 'notes':",
+    '      renderList(content, local.notes);',
+    '      break;',
+    ...(extraCase ? ["    case 'extras':", '      renderList(content, local.extras);', '      break;'] : []),
+    "    case 'plain':",
+    '      ownThing();',
+    '      break;',
+    '  }',
+    '}',
+    "$('#build-ok').addEventListener('click', async () => { await api.buildIndex({ a: 1 }); });",
+    "$('#build-fn').addEventListener('click', buildNow);",
+    "$('#ghost-btn').addEventListener('click', async () => { await api.ghost(); });",
+    "$('#other-btn').addEventListener('click', async () => { await other.buildIndex(); });",
+    "$('#direct-btn').addEventListener('click', () => api.post('build-index', {}));",
+  ].join('\n');
+  const HTML = ['artifacts', 'models', 'kernels', 'datasets', 'notes', 'extras', 'plain']
+    .map((n) => '<div class="sec" data-section="' + n + '">' + n[0].toUpperCase() + n.slice(1) + '</div>')
+    .concat(['build-ok', 'build-fn', 'ghost-btn', 'other-btn', 'direct-btn'].map((n) => '<button id="' + n + '">' + n + ' button</button>')).join('\n');
+  const SERVER = [
+    'const drilldownRoute = (method, spec, key) => (req, res) => { res.end(key); };',
+    'function makeBuild(spec) { return (req, res) => res.end(); }',
+    "routes['/api/list-artifacts'] = drilldownRoute('listArtifacts', ARTIFACTS, 'artifacts');",
+    "routes['/api/list-models'] = drilldownRoute('listModels');",
+    "routes['/api/build-index'] = makeBuild(SPEC);",
+  ].join('\n');
+  const fns = { 'public/app.js': ['renderList', 'ownThing', 'buildNow', 'loadSection'], 'src/server.js': ['drilldownRoute', 'makeBuild'] };
+  const build = (extraCase) => extractCommandCatalog(indexOf({ 'public/index.html': HTML, 'public/api.js': API, 'public/app.js': app(extraCase), 'src/server.js': SERVER }, fns), false);
+  const cat = build(true);
+  const act = (name, c = cat) => c.guiActions.find((a) => a.name === name);
+  const lineOf = (text, c = true) => app(c).split('\n').findIndex((l) => l.includes(text)) + 1;
+
+  it('follows a call on the object to the route its member builds', () => {
+    const a = act('artifacts');
+    assert.equal(a.route.path, '/api/list-artifacts');
+    assert.equal(a.route.by, 'api.listArtifacts');
+    assert.equal(a.route.line, lineOf('api.listArtifacts('));
+    assert.equal(act('build-ok').route.path, '/api/build-index');
+  });
+  it('follows it through a function the handler runs, and a direct call on a sender', () => {
+    assert.equal(act('build-fn').route.path, '/api/build-index');
+    assert.equal(act('build-fn').route.via, 'buildNow');
+    assert.equal(act('direct-btn').route.path, '/api/build-index');
+    assert.equal(act('direct-btn').route.by, 'api.post');
+  });
+  it('shows no route when the built path is not a route, or the object is another one', () => {
+    assert.equal(act('ghost-btn').route, undefined);
+    assert.equal(act('ghost-btn').noRoute, true);
+    assert.equal(act('other-btn').route, undefined);
+  });
+  it('does not name a helper that four or more controls share; each keeps its own line', () => {
+    for (const n of ['kernels', 'datasets', 'notes', 'extras']) {
+      assert.equal(act(n).handler.handlerFunc, null, n);
+      assert.equal(act(n).handler.sharedHelper, 'renderList', n);
+      assert.equal(act(n).handler.line, lineOf("case '" + n + "':"), n);
+    }
+    assert.equal(act('artifacts').handler.handlerFunc, null, 'the route is sent from the case body itself');
+    assert.equal(act('plain').handler.handlerFunc, 'ownThing');
+  });
+  it('still names a helper that three controls share', () => {
+    const c = build(false);
+    for (const n of ['kernels', 'datasets', 'notes']) assert.equal(act(n, c).handler.handlerFunc, 'renderList', n);
+  });
+  it('still names a function passed to a listener by name, however many controls share it', () => {
+    const page = ['a', 'b', 'c', 'd', 'e'].map((n) => '<button id="' + n + '">' + n.toUpperCase() + n + '</button>').join('\n');
+    const js = ['function refresh() { return 1; }'].concat(['a', 'b', 'c', 'd', 'e'].map((n) => "$('#" + n + "').addEventListener('click', refresh);")).join('\n');
+    const c = extractCommandCatalog(indexOf({ 'p/index.html': page, 'p/app.js': js }, { 'p/app.js': ['refresh'] }), false);
+    for (const n of ['a', 'b', 'c', 'd', 'e']) assert.equal(act(n, c).handler.handlerFunc, 'refresh', n);
+  });
+  it('prints a route made by a factory as the call is written, and a call with no literal as its name', () => {
+    const r = (p) => cat.routes.find((x) => x.path === p);
+    assert.equal(r('/api/list-artifacts').serverCall, "drilldownRoute('listArtifacts', …)");
+    assert.equal(r('/api/list-models').serverCall, "drilldownRoute('listModels')");
+    assert.deepEqual(r('/api/list-artifacts').serverFuncs, ['drilldownRoute']);
+    assert.equal(r('/api/build-index').serverCall, undefined);
+    assert.deepEqual(r('/api/build-index').serverFuncs, ['makeBuild']);
+  });
+  it('a function that sends many routes gives a count; a few routes in reach are all shown', () => {
+    const page = '<input id="filter" placeholder="filter text">\n<button id="both">Both of them</button>';
+    const js = [
+      'function reload(id) {',
+      '  switch (id) {',
+      "    case 'a': return api.listArtifacts({});",
+      "    case 'b': return api.listModels({});",
+      "    case 'c': return api.buildIndex({});",
+      "    case 'd': return fetch('/api/extra');",
+      '  }',
+      '}',
+      "$('#filter').addEventListener('input', () => { reload(current); });",
+      "$('#both').addEventListener('click', async () => {",
+      '  await api.listArtifacts({});',
+      '  await api.buildIndex({});',
+      '});',
+    ].join('\n');
+    const c = extractCommandCatalog(indexOf({ 'public/index.html': page, 'public/api.js': API, 'public/app.js': js, 'src/server.js': SERVER }, { 'public/app.js': ['reload'], 'src/server.js': ['drilldownRoute', 'makeBuild'] }), false);
+    assert.equal(act('filter', c).route, undefined);
+    assert.deepEqual({ count: act('filter', c).routeMany.count, via: act('filter', c).routeMany.via }, { count: 4, via: 'reload' });
+    assert.match(formatGuiActionRow(act('filter', c)), /⇒ one of 4 routes \(in reload\)/);
+    assert.equal(act('both', c).route.path, '/api/list-artifacts');
+    assert.deepEqual(act('both', c).route.also.map((r) => r.path), ['/api/build-index']);
+    assert.match(formatGuiActionRow(act('both', c)), /⇒ \/api\/list-artifacts \(via api\.listArtifacts\)  → drilldownRoute\('listArtifacts', …\)  src\/server\.js:3  also ⇒ \/api\/build-index \(via api\.buildIndex\)  → makeBuild  src\/server\.js:5/);
+  });
+  it('a function that sends a route and also calls another sender gives both', () => {
+    const page = '<button id="send">Send message</button>';
+    const js = [
+      'async function runStream(q) {',
+      "  const resp = await fetch('/api/list-models');",
+      '  return resp;',
+      '}',
+      'async function sendMessage() {',
+      '  if (streaming) return runStream(q);',
+      '  return api.buildIndex({ q });',
+      '}',
+      "$('#send').addEventListener('click', sendMessage);",
+    ].join('\n');
+    const c = extractCommandCatalog(indexOf({ 'public/index.html': page, 'public/api.js': API, 'public/app.js': js, 'src/server.js': SERVER }, { 'public/app.js': ['runStream', 'sendMessage'], 'src/server.js': ['drilldownRoute', 'makeBuild'] }), false);
+    const r = act('send', c).route;
+    assert.deepEqual([r.path, r.via, r.by], ['/api/build-index', 'sendMessage', 'api.buildIndex']);
+    assert.deepEqual(r.also.map((x) => [x.path, x.via]), [['/api/list-models', 'runStream']]);
+    assert.equal(act('send', c).handler.handlerFunc, 'sendMessage');
+    assert.match(formatGuiActionRow(act('send', c)), /⇒ \/api\/build-index \(in sendMessage, via api\.buildIndex\)  → makeBuild  src\/server\.js:5  also ⇒ \/api\/list-models \(in runStream\)  → drilldownRoute\('listModels'\)  src\/server\.js:4/);
+  });
+  it('a route sent on a later event is not a second route: a callback, a nested function, a function passed by name', () => {
+    const page = '<button id="list">List things</button>';
+    const js = [
+      'function openFile(f) {',
+      "  return fetch('/api/list-models');",
+      '}',
+      'function drawRows(el, rows) {',
+      '  async function doLoad() {',
+      '    await api.buildIndex({});',
+      '  }',
+      '  el.onclick = async () => {',
+      '    await api.buildIndex({});',
+      '  };',
+      "  el.addEventListener('click', async () => {",
+      '    await api.buildIndex({});',
+      '  });',
+      '}',
+      "$('#list').addEventListener('click', async () => {",
+      '  const data = await api.listArtifacts({});',
+      '  drawRows(box, data, { onClick: (r) => openFile(r.file) });',
+      '  later(openFile);',
+      '});',
+    ].join('\n');
+    const c = extractCommandCatalog(indexOf({ 'public/index.html': page, 'public/api.js': API, 'public/app.js': js, 'src/server.js': SERVER }, { 'public/app.js': ['openFile', 'drawRows'], 'src/server.js': ['drilldownRoute', 'makeBuild'] }), false);
+    assert.equal(act('list', c).route.path, '/api/list-artifacts');
+    assert.equal(act('list', c).route.also, undefined);
+  });
+  it('a row dispatched by a case names no function unless one was found for it', () => {
+    const c = extractCommandCatalog(indexOf({ 'public/index.html': HTML, 'public/api.js': API, 'public/app.js': app(true), 'src/server.js': SERVER },
+      { ...fns, 'public/app.js': ['renderList', 'ownThing', 'buildNow', 'loadSection'] }), false);
+    const a = act('kernels', c);
+    a.handler.func = 'loadSection';
+    assert.doesNotMatch(formatGuiActionRow(a), /loadSection/);
+    assert.match(formatGuiActionRow(a), /→ public\/app\.js:\d+  \[/);
+  });
+  it('the row for a section reads: its own line, the route and what sends it, the factory call', () => {
+    assert.equal(formatGuiActionRow(act('artifacts')),
+      '  Artifacts  — artifacts (section)  → public/app.js:' + lineOf("case 'artifacts':") +
+      "  ⇒ /api/list-artifacts (via api.listArtifacts)  → drilldownRoute('listArtifacts', …)  src/server.js:3  [public/index.html:1]");
+    assert.match(formatGuiActionRow(act('build-fn')), /⇒ \/api\/build-index \(in buildNow, via api\.buildIndex\)  → makeBuild  src\/server\.js:5/);
+  });
+});
+
+// --filter and -v on --command-catalog (#372, 2026-12-26). `ce --command-catalog --filter x` printed the
+// same as without it, and a description was cut at 60 characters with nothing to say so
+// ("...which tool to use for it: orientati  →").
+describe('command catalog: --filter narrows the rows and -v prints text in full', async () => {
+  const { catalogSections } = await import('../src/core/breadcrumbs-commands.js');
+  const LONG = 'What the tool can do and which part to use for it: orientation first, then finding code, then reading it, then cross-reference, with zebra at the very end';
+  const files = {
+    'src/tools.js': ['const TOOLS = [', '  {', "    name: 'capabilities',", '    description: "' + LONG + '",', '  },', '  {', "    name: 'stats',", '    description: "Counts of files and functions.",', '  },', '];'].join('\n'),
+    'public/index.html': '<button id="go-btn">Go</button> <button id="stop-btn">Stop</button>',
+    'public/app.js': ["document.getElementById('go-btn').addEventListener('click', () => { fetch('/api/go'); });", "document.getElementById('stop-btn').addEventListener('click', () => { halt(); });", 'function halt() {}'].join('\n'),
+    'src/server.js': ['function runGo() {}', 'const routes = {', "  '/api/go': (input) => runGo(input),", '};'].join('\n'),
+  };
+  const cat = extractCommandCatalog(indexOf(files, { 'public/app.js': ['halt'], 'src/server.js': ['runGo'] }), false);
+  const sec = (opts, title) => catalogSections(cat, opts).find((s) => s.title === title);
+
+  it('a cut description is marked as cut, and is whole with full', () => {
+    const cut = sec({}, 'Commands').rows.find((r) => r.includes('capabilities'));
+    assert.match(cut, /capabilities  — What the tool can do .{0,40}…/);
+    assert.ok(!cut.includes('zebra'));
+    const whole = sec({ full: true }, 'Commands').rows.find((r) => r.includes('capabilities'));
+    assert.ok(whole.includes(LONG) && !whole.includes('…'));
+    assert.ok(!sec({}, 'Commands').rows.find((r) => r.includes('stats')).includes('…'), 'a short description carries no mark');
+  });
+
+  it('the ASCII form marks a cut with three dots', () => {
+    assert.match(sec({ ascii: true, compact: true }, 'Commands').rows.find((r) => r.includes('capabilities')), /\.\.\./);
+  });
+
+  it('a filter on a route keeps the route and the control that sends it, and drops the rest', () => {
+    const out = catalogSections(cat, { filter: '/API/go' });
+    assert.deepEqual(out.map((s) => s.title), ['API Routes', 'GUI Actions']);
+    const gui = out.find((s) => s.title === 'GUI Actions');
+    assert.equal(gui.rows.length, 1);
+    assert.ok(gui.rows[0].includes('go-btn') && gui.total === 2);
+  });
+
+  it('a filter on a handler function finds the control it handles', () => {
+    const gui = sec({ filter: 'halt' }, 'GUI Actions');
+    assert.equal(gui.rows.length, 1);
+    assert.ok(gui.rows[0].includes('stop-btn'));
+  });
+
+  it('a filter that matches only text beyond the cut still keeps the row, shown cut', () => {
+    const rows = sec({ filter: 'zebra' }, 'Commands').rows;
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].includes('capabilities') && !rows[0].includes('zebra'));
+  });
+
+  it('a filter nothing matches gives no sections', () => {
+    assert.deepEqual(catalogSections(cat, { filter: 'no-such-thing' }), []);
+  });
+});

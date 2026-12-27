@@ -123,8 +123,8 @@ function suggestClosest(token, aliasMap) {
  * does what was meant ("--tools --filter adaptive"). Found by running each
  * no-value command on an index with and without --filter (2026-11-29): the
  * ones whose output changed. Not here, so the refusal offers them nothing:
- * --data-structs, --client-server and --command-catalog, which print the same
- * with --filter as without; --models, --kernels and --datasets, which had no
+ * --data-structs and --client-server, which print the same with --filter as
+ * without (--command-catalog did too until 2026-12-26, when it joined the list); --models, --kernels and --datasets, which had no
  * rows on that index to show either way; and --classes, which takes the word.
  * An option added to this list must be seen to honour --filter first.
  */
@@ -134,6 +134,7 @@ export const NO_VALUE_LISTINGS_WITH_FILTER = new Set([
   'list_inference', 'list_llm_calls', 'list_tools', 'list_chains',
   'list_embeddings', 'list_structured_output', 'list_models_used',
   'list_pipelines', 'list_explainability', 'breadcrumbs', 'prompt_catalog',
+  'command_catalog',
 ]);
 
 /**
@@ -3019,7 +3020,13 @@ DEDUP / DUPLICATES:
 
 CONTENT ANALYSIS:
   --command-catalog          List CLI options, commands, switch/case branches, API
-                             routes, and GUI actions discovered in the codebase
+                             routes, and GUI actions discovered in the codebase.
+                             A GUI row reads: label, id (kind), -> the page code
+                             that handles it, => the route it sends, -> what the
+                             route calls on the server. A step not found is said.
+                             --filter TEXT keeps the rows that hold TEXT anywhere
+                             (a route finds the controls that send it). A long
+                             description is cut and marked …; -v prints it whole.
   --string-table [filter]    Show frequently-occurring string literals (alias: --strings)
                              Optional filter: substring or /regex/flags
   --breadcrumbs              Show telemetry/trace markers and event categories

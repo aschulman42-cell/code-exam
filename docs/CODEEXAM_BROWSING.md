@@ -53,7 +53,9 @@ not merely a `file:line`.
 - **Command catalog** (`--command-catalog`) — the target's own user-facing commands (CLI flags,
   slash-commands, and where recognizable menu/dialog actions), each linked to its handler, so a
   `/skills` command in a chat tool resolves to the function that implements it. Heuristic — some
-  shapes (e.g. chained Commander.js declarations) are still under-detected.
+  shapes (e.g. chained Commander.js declarations) are still under-detected. For a web page in the
+  index, each control's row runs from its label to the page code that handles it, the route that
+  code sends, and what the route calls on the server; a step that was not found is said.
 - **Breadcrumbs** (`--breadcrumbs`) — telemetry markers (logging, analytics, audit calls) with
   their functions; useful for tracing what an obfuscated binary actually reports back.
 - **Client / server** (`--client-server`, alias `--routes`) — the HTTP surface: declared server

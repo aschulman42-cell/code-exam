@@ -548,7 +548,17 @@ export function renderCommandCatalog(container, catalog, filter) {
       // shows them as `parseArgs` (their declaration site), which reads as
       // if parseArgs is the handler. Label them explicitly instead.
       const isPrecondition = item.flags && !item.handler;
-      if (item.handler && item.handler.handlerFunc) {
+      if (item.route) {
+        // A control: the route its handler sends, and what the route calls on the server.
+        const sv = item.route.server;
+        const calls = sv ? (sv.call || sv.funcs.join(', ')) : '';
+        const extra = (item.route.also ? item.route.also.length : 0) + (item.route.more || 0);
+        rightInfo = '⇒ ' + item.route.path + (extra ? ' (+' + extra + ')' : '') + (calls ? ' → ' + calls : '');
+      } else if (item.routeMany) {
+        rightInfo = '⇒ one of ' + item.routeMany.count + ' routes' + (item.routeMany.via ? ' (in ' + item.routeMany.via + ')' : '');
+      } else if (item.serverFuncs && item.serverFuncs.length) {
+        rightInfo = '→ ' + item.serverFuncs.join(', ');
+      } else if (item.handler && item.handler.handlerFunc) {
         rightInfo = item.handler.handlerFunc;
       } else if (item.handler && item.handler.filepath) {
         rightInfo = shortPath(item.handler.filepath, 20) + ':' + item.handler.line;
@@ -594,7 +604,11 @@ export function renderCommandCatalog(container, catalog, filter) {
         // miss the real definition. Same for item.filepath (the descriptor
         // site). Pass filepath=null and let the server scan all files.
         const funcToShow = item.handler?.handlerFunc || item.func;
-        if (isPrecondition && item.filepath) {
+        if (!item.flags && item.handler && !item.handler.handlerFunc && item.handler.filepath && item.handler.kind !== 'selector') {
+          // A control or a tool whose handling code has no function of its own (a case in a
+          // dispatcher, an inline listener): open that code, not the function it sits in.
+          onFileClick(item.handler.filepath, item.handler.line);
+        } else if (isPrecondition && item.filepath) {
           // Precondition CLI option (--api-key, --depth, etc.): no real
           // handler to land on. Open the file at the option's declaration
           // line so the user sees the type/help/default rather than the top
@@ -624,7 +638,7 @@ export function renderCommandCatalog(container, catalog, filter) {
   makeSection('Other switch/case values', secondaryCmds, 'name', 'type');
   makeSection('API Routes', catalog.routes, 'path');
   // A control is shown by the text a user sees, with its code name beside it.
-  makeSection('GUI Actions', (catalog.guiActions || []).map(a => ({ ...a, shown: a.label ? `${a.label}  (${a.name})` : a.name })), 'shown', 'type');
+  makeSection('GUI Actions', (catalog.guiActions || []).map(a => ({ ...a, shown: a.label ? `${a.label}  (${a.name})` : a.name, kindShown: a.type + (a.disabled ? ', disabled' : '') })), 'shown', 'kindShown');
   // What the GUI list could not see (HTML left out of the index): said, not left as a short list.
   if (catalog.guiNote && !filter) {
     const note = document.createElement('div');
@@ -655,12 +669,35 @@ function renderCommandDetail(item, category) {
   if (item.help) html += `<tr><td class="muted">Help</td><td style="font-size:11px">${escHtml(item.help)}</td></tr>`;
   if (item.func) html += `<tr><td class="muted">Defined in</td><td class="mono"><span class="clickable" data-funcname="${escHtml(item.func)}">${escHtml(item.func)}</span></td></tr>`;
   if (item.filepath) html += `<tr><td class="muted">Definition</td><td class="mono clickable file-link" data-filepath="${escHtml(item.filepath)}" data-start="${item.line || ''}">${escHtml(item.filepath)}:${item.line || ''}</td></tr>`;
+  if (item.handler && item.handler.sharedHelper) html += `<tr><td class="muted">Shared helper</td><td class="mono">${funcCell(item.handler.sharedHelper)} <span class="muted">(called for four or more controls; not this one's handler)</span></td></tr>`;
   if (item.handler) {
     if (item.handler.handlerFunc) {
       html += `<tr><td class="muted">Handler</td><td class="mono"><span class="clickable" data-funcname="${escHtml(item.handler.handlerFunc)}">${escHtml(item.handler.handlerFunc)}</span></td></tr>`;
     }
     html += `<tr><td class="muted">Dispatch</td><td class="mono clickable file-link" data-filepath="${escHtml(item.handler.filepath)}" data-start="${item.handler.line || ''}">${escHtml(item.handler.filepath)}:${item.handler.line || ''}</td></tr>`;
   }
+  // A control's chain past its handler (#372): the route sent, and what the route calls on the server.
+  const fileCell = (fp, line) => `<span class="clickable file-link" data-filepath="${escHtml(fp)}" data-start="${line || ''}">${escHtml(fp)}:${line}</span>`;
+  const funcCell = (n) => `<span class="clickable" data-funcname="${escHtml(n)}">${escHtml(n)}</span>`;
+  if (item.disabled) html += '<tr><td class="muted">State</td><td class="mono">disabled in the markup</td></tr>';
+  if (item.byId && item.markup && !item.handler) html += '<tr><td class="muted">Handler</td><td class="muted">no handler found</td></tr>';
+  if (item.route) {
+    html += `<tr><td class="muted">Sends</td><td class="mono">${escHtml(item.route.path)}${item.route.via ? ' (in ' + funcCell(item.route.via) + ')' : ''}${item.route.by ? ' via ' + escHtml(item.route.by) : ''} &nbsp; ${fileCell(item.route.filepath, item.route.line)}</td></tr>`;
+    const sv = item.route.server;
+    html += sv
+      ? `<tr><td class="muted">Server</td><td class="mono">${sv.call ? escHtml(sv.call) + ' &nbsp; ' : ''}${sv.funcs.map(funcCell).join(', ')}${sv.funcs.length ? ' &nbsp; ' : ''}${fileCell(sv.filepath, sv.line)}</td></tr>`
+      : '<tr><td class="muted">Server</td><td class="muted">no such route found in the index</td></tr>';
+    // The other routes the same code sends: its own, and those of a function it calls as a statement.
+    for (const r of (item.route.also || [])) {
+      html += `<tr><td class="muted">Also sends</td><td class="mono">${escHtml(r.path)}${r.via ? ' (in ' + funcCell(r.via) + ')' : ''}${r.by ? ' via ' + escHtml(r.by) : ''} &nbsp; ${fileCell(r.filepath, r.line)}${r.server ? ' &nbsp; → ' + (r.server.call ? escHtml(r.server.call) + ' ' : '') + r.server.funcs.map(funcCell).join(', ') + ' ' + fileCell(r.server.filepath, r.server.line) : ''}</td></tr>`;
+    }
+    if (item.route.more) html += `<tr><td class="muted">Also sends</td><td class="muted">${item.route.more} more</td></tr>`;
+  } else if (item.routeMany) {
+    html += `<tr><td class="muted">Sends</td><td class="mono">one of ${item.routeMany.count} routes${item.routeMany.via ? ' (in ' + funcCell(item.routeMany.via) + ')' : ''} &nbsp; ${fileCell(item.routeMany.filepath, item.routeMany.line)}</td></tr>`;
+  } else if (item.noRoute) {
+    html += '<tr><td class="muted">Sends</td><td class="muted">no route found in reach of the handler</td></tr>';
+  }
+  if (item.serverFuncs && item.serverFuncs.length) html += `<tr><td class="muted">Calls</td><td class="mono">${item.serverFuncs.map(funcCell).join(', ')}</td></tr>`;
   // Show all source files if this appears in multiple versions
   if (item.sources && item.sources.length > 1) {
     html += `<tr><td class="muted">Versions</td><td class="mono">${item.sources.length} source files:</td></tr>`;

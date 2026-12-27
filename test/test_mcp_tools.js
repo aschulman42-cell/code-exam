@@ -120,6 +120,15 @@ describe('chat-essential MCP tools', () => {
     assert.ok(/main/.test(out), 'call tree should mention the root');
   });
 
+  it('command_catalog prints a GUI row through the shared formatter, in ASCII', async () => {
+    const { formatGuiActionRow } = await import('../src/core/breadcrumbs-commands.js');
+    const a = { name: 'go', type: 'button', label: 'Generate chart', byId: true, markup: true, filepath: 'index.html', line: 12,
+      handler: { kind: 'dispatch', filepath: 'index.html', line: 40, handlerFunc: null, func: 'above' },
+      route: { path: '/api/generate', filepath: 'index.html', line: 42, via: null, server: { filepath: 'server.mjs', line: 13, funcs: ['generate'] } } };
+    assert.equal(formatGuiActionRow(a, { ascii: true }),
+      '  Generate chart  — go (button)  -> index.html:40  => /api/generate  -> generate  server.mjs:13  [index.html:12]');
+    assert.match(formatGuiActionRow({ ...a, route: { ...a.route, server: null } }, { ascii: true }), /=> \/api\/generate  \(no such route found in the index\)/);
+  });
   it('command_catalog returns text (CLI options / commands / routes / GUI)', () => {
     const out = handleTool('command_catalog', {});
     assert.equal(typeof out, 'string');

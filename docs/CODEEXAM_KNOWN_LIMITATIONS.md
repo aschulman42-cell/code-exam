@@ -60,6 +60,22 @@ plainly:
   line. The label is the visible text, else a tooltip or placeholder, and can be a poor
   name; the function shown is the first call in the code that handles the control, which
   can be a shared helper. Shown on CodeExam's own GUI only.
+  Since 2026-12-26 a GUI row goes on to the route the handler sends and what that route
+  calls on the server (#372). What remains: a route is found within two calls of the
+  handler, as a string or through an object that builds paths from short names
+  (`api.get('stats')`), so anything further away shows `(no route found)` though the
+  control may reach the server. On CodeExam's own page, of 143 controls with handling
+  code, 81 show a route, 10 show "one of N routes" (the handler calls a function that
+  sends several), 42 show `(no route found)`; the rest are sections and menu entries with
+  no server call in reach. A call through an object is followed only for that
+  path-building shape, not in general. A second route (`also ⇒`) is shown only from
+  a function called as a statement of the code that holds the first; one reached through a
+  promise chain or `Promise.all` is missed. "What the route calls" is up to three calls from
+  the route's body, which can be helpers. A handler function read from the first call in
+  the handling code can still be a helper when fewer than four controls share it. React,
+  Vue and Svelte bindings are still not read. Checked row by row on one small app with an
+  inline script, by a sample of rows on CodeExam's page, and by counts on three other
+  indexes.
 - **AI/ML detection is heuristic** (#98 et al.) — the detectors favor recall, so counts are
   presence *signals*, not exact site counts; expect some false positives and misses. Treat the
   accordions as leads to verify in source, not an inventory. See

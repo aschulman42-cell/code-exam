@@ -19,6 +19,7 @@ import { spawnSync } from 'child_process';
 import { parseArgs, printBanner, effectiveMaxResults, capNotice, strayWordMessage } from './argparse.js';
 import { setAirGapped, scrubApiKey, airGappedStartupCheck, AIR_GAPPED_DISCLAIMER } from './core/air-gapped.js';
 import { CodeSearchIndex } from './core/CodeSearchIndex.js';
+import { catalogSections, formatGuiActionRow } from './core/breadcrumbs-commands.js';
 import { buildOverview, formatOverview } from './core/overview.js';
 import { TOURS } from '../public/tours.js';
 import { extractReferencedResources } from './core/referenced-resources.js';
@@ -1411,22 +1412,17 @@ if (args.save_fingerprints)                 doSaveFingerprints(index, args);
 // Content analysis
 if (args.command_catalog) {
   const catalog = index.extractCommandCatalog(true);
-  const primaryCmds = catalog.commands.filter(c => c.tier === 'primary');
-  const secondaryCmds = catalog.commands.filter(c => c.tier !== 'primary');
-  const cmdFmt = c => `  ${c.name}${c.description ? '  — ' + c.description.slice(0, 60) : ''}${c.handler ? '  → ' + (c.handler.func || c.handler.filepath.split('/').pop()) + ':' + c.handler.line : ''}  [${c.filepath}:${c.line}]`;
-  const sections = [
-    ['CLI Options', catalog.cliOptions, o => `  ${o.flags.join(', ')}  [${o.type}]${o.help ? '  ' + o.help : ''}${o.handler?.handlerFunc ? '  → ' + o.handler.handlerFunc : ''}`],
-    ['Commands', primaryCmds, cmdFmt],
-    ['Other switch/case values', secondaryCmds, cmdFmt],
-    ['API Routes', catalog.routes, r => `  ${r.path}  [${r.filepath}:${r.line}]`],
-    ['GUI Actions', catalog.guiActions, a => `  ${a.label ? a.label + '  — ' : ''}${a.name} (${a.type})${a.handler ? (a.handler.kind === 'selector' ? '  used at ' : '  → ') + (a.handler.handlerFunc || a.handler.func ? (a.handler.handlerFunc || a.handler.func) + '  ' : '') + a.handler.filepath + ':' + a.handler.line : ''}  [${a.filepath}:${a.line}]`],
-  ];
-  for (const [title, items, fmt] of sections) {
-    if (items.length === 0) continue;
-    console.log(`\n${title} (${items.length}):`);
-    for (const item of items) console.log(fmt(item));
+  // -v prints descriptions and labels whole; --filter keeps the rows that hold its text anywhere.
+  const catFilter = typeof args.filter === 'string' && args.filter ? args.filter : null;
+  const catSections = catalogSections(catalog, { full: !!args.verbose, filter: catFilter });
+  for (const { title, total, rows } of catSections) {
+    console.log(`\n${title} (${catFilter ? `${rows.length} of ${total} match "${catFilter}"` : total}):`);
+    for (const r of rows) console.log(r);
+    if (title === 'GUI Actions' && catalog.guiActions.some((a) => a.handler || a.route)) console.log('  (each row: label — id (kind)  → the page code that handles it  ⇒ the route that code sends  → what the route calls on the server  [where the control is defined]. A step that was not found is said, not guessed; "no route found" means only that no route string was in reach of the handler.)');
     if (title === 'GUI Actions') console.log('  (read from markup in the index: buttons, inputs, selects and links that carry an id or a data-* name, and any element a script attaches a listener to by id; controls a script creates are not listed)');
   }
+  if (catFilter && !catSections.length) console.log(`No command-catalog rows match "${catFilter}". The filter is looked for anywhere in a row: a name, a description, a handler, a route, a file.`);
+  else if (!args.verbose && catSections.some((s) => s.rows.some((r) => r.includes('…')))) console.log('\n(… marks text that was cut; add -v to print it whole)');
   if (catalog.guiNote) console.log(`\n${catalog.guiActions.length ? '' : 'GUI Actions: none read. '}Note: ${catalog.guiNote}`);
 }
 

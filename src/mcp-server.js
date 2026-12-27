@@ -25,6 +25,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { CodeSearchIndex } from './core/CodeSearchIndex.js';
+import { catalogSections } from './core/breadcrumbs-commands.js';
 import { buildOverview, formatOverview } from './core/overview.js';
 import { extractConcepts, conceptLabel, isIntrinsicName } from './core/vocabulary.js';
 import { extractDataStructures } from './core/data-structs.js';
@@ -435,11 +436,12 @@ const TOOLS = [
   },
   {
     name: 'command_catalog',
-    description: 'The target codebase\'s own user-facing commands: CLI options/flags, slash-commands, API routes, and GUI actions, each linked to its handler. Answers "what can this program do / what commands does it expose". Heuristic — verify in source.',
+    description: 'The target codebase\'s own user-facing commands: CLI options/flags, slash-commands, API routes, and GUI actions, each linked to its handler. A GUI row reads: label, id (kind), -> the page code that handles it, => the route it sends, -> what the route calls on the server; a step not found is said, "(no route found)" means only that no route was within two calls of the handler, and "=> one of N routes" means the handler calls a function that sends several. Answers "what can this program do / what commands does it expose" and "what code runs when this button is pressed". A long description is cut and marked "..."; verbose: true prints it whole. Heuristic — verify in source.',
     inputSchema: {
       type: 'object',
       properties: {
-        filter: { type: 'string', description: 'Filter entries by name/flag substring' },
+        filter: { type: 'string', description: 'Keep the rows that hold this text anywhere (any case): a name, a description, a handler function, a route, a file. A route finds the controls that send it.' },
+        verbose: { type: 'boolean', description: 'Print descriptions, option help and labels whole (they are cut at 60 characters and marked ... otherwise)' },
         max: { type: 'number', description: 'Max entries per section (default 40)' },
       },
     },
@@ -1564,28 +1566,14 @@ function handleToolRaw(name, args) {
 
     case 'command_catalog': {
       const catalog = index.extractCommandCatalog(false);
-      const filter = args.filter ? args.filter.toLowerCase() : null;
+      const filter = args.filter ? String(args.filter) : null;
       const max = args.max || 40;
-      const ff = (s) => !filter || (s || '').toLowerCase().includes(filter);
-      const primary = catalog.commands.filter(c => c.tier === 'primary');
-      const secondary = catalog.commands.filter(c => c.tier !== 'primary');
-      const cmdFmt = c => `  ${c.name}` +
-        (c.description ? '  — ' + c.description.slice(0, 60) : '') +
-        (c.handler ? '  -> ' + (c.handler.func || (c.handler.filepath || '').split(/[\\/]/).pop()) + ':' + c.handler.line : '');
-      const sections = [
-        ['CLI Options', catalog.cliOptions.filter(o => ff(o.flags && o.flags.join(','))),
-          o => `  ${o.flags.join(', ')}  [${o.type}]` + (o.help ? '  ' + o.help.slice(0, 60) : '')],
-        ['Commands', primary.filter(c => ff(c.name)), cmdFmt],
-        ['Other switch/case values', secondary.filter(c => ff(c.name)), cmdFmt],
-        ['API Routes', catalog.routes.filter(r => ff(r.path)), r => `  ${r.path}  [${r.filepath}:${r.line}]`],
-        ['GUI Actions', catalog.guiActions.filter(a => ff(a.name) || ff(a.label)), a => `  ${a.label ? a.label + '  — ' : ''}${a.name} (${a.type})` +
-          (a.handler ? (a.handler.kind === 'selector' ? '  used at ' : '  -> ') + (a.handler.handlerFunc || a.handler.func ? (a.handler.handlerFunc || a.handler.func) + '  ' : '') + a.handler.filepath + ':' + a.handler.line : '')],
-      ];
+      // The rows, the filter and the cut are the command line's (catalogSections); verbose prints text whole.
       const lines = [];
-      for (const [title, items, fmt] of sections) {
-        if (!items.length) continue;
-        lines.push(`${title} (${items.length}${items.length > max ? `, showing ${max}` : ''}):`);
-        for (const it of items.slice(0, max)) lines.push(fmt(it));
+      for (const { title, total, rows } of catalogSections(catalog, { ascii: true, compact: true, full: !!args.verbose, filter })) {
+        const count = filter ? `${rows.length} of ${total} match` : String(total);
+        lines.push(`${title} (${count}${rows.length > max ? `, showing ${max}` : ''}):`);
+        for (const r of rows.slice(0, max)) lines.push(r);
         lines.push('');
       }
       // GUI actions come from markup, which the index may not hold.

@@ -810,8 +810,8 @@ The first principle is not yet fully kept: exact commands still cap their result
   - On the whole list `-v` does not list methods (on a large index that would be tens of thousands of lines); it shows classes that have no methods and, when a listed class has methods in another file, a table of declaration and implementation files.
   - Before that date `-v` did only those two things, so `--classes adaptive -v` showed nothing that `--classes adaptive` did not. `--functions <Class>` also lists a class's methods.
 - **A word after another listing that takes no value** (`--tools adaptive`, `--copyrights acme`) is still refused, and since 2026-11-29 the refusal names the option and, where that listing honours `--filter`, gives the command: `To narrow its list: --tools --filter adaptive`.
-  - Twenty listings get that line (`NO_VALUE_LISTINGS_WITH_FILTER` in `src/argparse.js`).
-  - `--data-structs`, `--client-server` and `--command-catalog` do not, because they print the same with `--filter` as without.
+  - Twenty-one listings get that line (`NO_VALUE_LISTINGS_WITH_FILTER` in `src/argparse.js`).
+  - `--data-structs` and `--client-server` do not, because they print the same with `--filter` as without. `--command-catalog` was a third until 2026-12-26, when it began to honour `--filter`.
 - **Naming**: target-type-first. Post-CLI-normalization, this completes the symmetric noun-only set with `--functions`, `--files`, `--indexes`.
 - **Verified against**: `src/argparse.js` (`list_classes`)
 
@@ -2561,8 +2561,26 @@ Deprecated alias for `--deep 1`. Continues to work; post-parse, sets `args.deep 
 #### `--command-catalog`
 
 - **Does**: List CLI options, commands, switch/case branches, API routes, and GUI actions discovered in the codebase.
+  - **`--filter TEXT`** (since 2026-12-26) keeps the rows that hold TEXT anywhere in the row, any case: a name, a description, a handler function, a route, a file.
+    - So `--command-catalog --filter /api/extract` prints the route and every control that sends it, and `--filter renderSource` prints the controls that function handles.
+    - A section header then reads `GUI Actions (3 of 205 match "extract")`; a section with no match is not printed, and when nothing matches one line says so.
+    - The match is made on the row in full, so text that the default view cuts still counts. Before that date `--filter` was ignored here.
+  - **`-v`** (since 2026-12-26) prints a command's description and a control's label whole. Without it a description is cut at 60 characters and a label at 70, and the cut is marked `…` (a label's with `...`); before that date a description was cut with no mark, so a cut string looked whole.
   - GUI actions are the page's controls as its markup declares them: buttons, inputs, selects and links that carry an id or a `data-*` name, and any element a script attaches a listener to by id.
   - Each row gives the label a user sees, the code name and kind, and the script line that handles the control (`→`) or merely reads it (`used at`). Controls a script creates are not listed.
+  - Reading a GUI row (since 2026-12-26), left to right:
+    - the label, then the id and kind, with `disabled` when the markup says so;
+    - `→` the page code that handles it: its file and line, with a function name when one was found for this control. A function passed to a listener by name is named. A function read from the first call in the handling code is named unless four or more controls share it (a list renderer, a pane switch); the function a `case` sits in is not named, since it handles every control alike;
+    - `⇒` the route that code sends. `(in f)` when the route is sent from a function the handler calls; `(via api.x)` when the path is built by a member of an object and not written out;
+    - `also ⇒` a second route the same code sends, and a third; `(+N more)` beyond that. These are the other routes in the handler's own code, and the routes of a function that the code holding the first route calls as a statement of its own (a send function that streams through a helper). A function passed as a callback, called inside one, or declared inside another function runs on a later event and is not counted. Which of the routes a given run sends is not read;
+    - `⇒ one of N routes (in f)` when the handler calls a function that sends several different routes, a loader that switches on what is open: which one is not known from the code, and none is picked;
+    - `→` what the route calls on the server, and the route's file and line. A route made by a factory, `routes['/api/x'] = make('listX', …)`, shows that call as written; the string is not looked up as a function;
+    - in brackets, where the control is defined.
+  - A step that was not found is said: `(no handler found)`, `(no route found)`, `(no such route found in the index)`. `(no route found)` means only that no route was within two calls of the handler. It does not mean the control stays in the page.
+  - What is read for the joins: a script inline in the HTML as well as a script file; a control fetched through a one-line helper (`const $ = (id) => document.getElementById(id)`); a listener attached in a loop over a literal list of ids; routes written as members of an object (`async "/api/x"(input) {`, `'/api/x': handler`) as well as `app.get('/api/x'`; a tool declared with a name and a description, joined to the method, `case` or comparison in the same directory that runs it.
+  - A page that builds its paths from short names is followed through the object that builds them. A member that calls `fetch` with a path template whose first hole is its own first parameter (`` `/api/${endpoint}` ``) is a sender; a member such as `stats: (p) => api.get('stats', p)` builds `/api/stats`; a call `api.stats(` then sends it. The join is made only when the built path is a route in the catalog and the object is declared under that name in the same directory tree. Not followed: a member that does more than one call, a path put together over several statements, an import under another name.
+  - The **API Routes** rows name what each route calls. A function that a quarter or more of a file's routes call (four at least) is left out as plumbing, so a row may name nothing.
+  - The first line counts commands as the sections below it do: `80 commands, 44 other switch/case values`. Before 2026-12-26 it gave their sum as "commands".
   - HTML is not indexed by default, so for a web GUI build the index with `--add-extensions .html,.htm`; without it the section lists only names a script mentions and ends with a note saying the HTML was not read.
 - **Good for**: Understanding the command surface of an unfamiliar codebase. Especially useful in reverse-engineering bundled tools.
 - **Couples with**: `--filter`.

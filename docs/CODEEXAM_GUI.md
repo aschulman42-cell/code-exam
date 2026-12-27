@@ -237,7 +237,8 @@ Both controls are muted, with a tooltip saying why, until an engine is available
 Below those are the cross-cutting **catalogs and detectors** that summarize a whole codebase at
 once: the **AI/ML** inventory (models, kernels, training, inference, pipelines, …), the
 **client/server** HTTP surface, **referenced resources** (URLs, env vars, paths, external commands,
-model IDs), the **command catalog** (the target's own user-facing commands), telemetry
+model IDs), the **command catalog** (the target's own user-facing commands; a GUI control's row
+shows the route its handler sends and what that route calls, and its detail pane links each step), telemetry
 **breadcrumbs**, **imports**, the **bill of materials** (the sections `--bom` prints: the class
 rollup, the ranked external surface with each row's reason, vendored subtrees, run-time dynamic
 loads, manifests and lockfiles, the declared/imported/locked joins, coverage), **copyright holders** (the in-tree half,
