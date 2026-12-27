@@ -1844,7 +1844,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              bundle files carrying several holders' banners.
                              Honors --filter (holder or path), --max-results;
                              -v shows sites and spellings.
-  --exports [pkg]            Declared-exports catalog (Python, and Java/Kotlin):
+  --exports [pkg]            Declared-exports catalog (Python, Java/Kotlin,
+                             JavaScript/TypeScript):
                              what each package SAYS its public API is,
                              tier-marked and resolved to definition sites.
                              Python: A __all__/@*_export, B __init__
@@ -1862,9 +1863,19 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              --exports <pkg> lists that package's names
                              (segment-matched: 'decomposition' does not pull
                              in 'cross_decomposition'). Honors --filter; -v
-                             adds idiom + declaration sites. Not read:
-                             JavaScript/TypeScript, C/C++, C#, Go, Rust
-                             (their imports are: --census-imports, --bom).
+                             adds idiom + declaration sites.
+                             JavaScript/TypeScript: a library is a
+                             package.json with a name; names are listed per
+                             subpath of its "exports" map (or for its main
+                             file): A the entry file exports it, B it
+                             reaches the entry through a re-export. Read from
+                             export statements, ESM and CommonJS. Not read:
+                             the properties of a single exported value
+                             (module.exports = fn), types (.d.ts), and an
+                             entry under dist/ or build/, which the indexer
+                             leaves out. Not read at all: C/C++, C#, Go,
+                             Rust (their imports are: --census-imports,
+                             --bom).
   --emit-catalog <file>      With --exports (esp. --multi-index): write the
                              export catalog to a reusable JSON file instead of
                              the console — library-keyed and de-duped (one
@@ -1874,7 +1885,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              an existing file by index identity
                              (--catalog-replace overwrites). Consumed by
                              --imports (#162). A Java/Kotlin library is keyed
-                             "java:<library>". Every emit also records
+                             "java:<library>", a JavaScript package
+                             "js:<name>". Every emit also records
                              who-uses provenance (#162b) for the indexes it
                              ran, and keeps what the file holds from other
                              indexes: one codebase can be added or refreshed
@@ -1901,7 +1913,10 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              statement of the type (a nested type or a static
                              member counts for its type); restricted types are
                              credited too; "<index> :: <library>" is another
-                             library of the same index.
+                             library of the same index. JavaScript: a named
+                             import counts for its name; an import that binds
+                             the whole module (import * as x, import x,
+                             require) counts for the subpath, not for a name.
   --imports-from <index>     Cross-index join (#154): resolve THIS index's
                              imports of a library against that library
                              index's export catalog. Verdicts: resolved
@@ -1913,6 +1928,15 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              with the marker; and a table by importing
                              library of this index. Naming this index itself
                              joins its libraries to each other.
+                             JavaScript/TypeScript is joined by package name,
+                             then the subpath through the package's exports
+                             map, then the name, with three verdicts of its
+                             own: package level (P: the whole module is
+                             bound, or the name is a type or cannot be
+                             checked; member access is not followed), not
+                             exposed (U: a subpath the exports map does not
+                             publish), entry not in the index (N: declared,
+                             its entry file not indexed).
                              Honors --filter; -v adds use sites + the
                              unused-exports reverse view.
   --imports <catalog.json>   Discovery join (#162): resolve THIS index's
@@ -1934,6 +1958,11 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              restricted verdict of --imports-from; a catalog
                              holds no members, so a statically imported
                              member is judged by its type alone.
+                             JavaScript/TypeScript imports get the verdicts
+                             of --imports-from (P, U, N); a pattern subpath
+                             and a file path into a package with no exports
+                             map are package level here, since a catalog
+                             holds no file to read.
                              Honors --filter; -v adds use sites.
   --infrastructure, --infra  Non-AI/ML operational stack (#168): Containers,
                              Kubernetes, IaC (Terraform/CloudFormation/Pulumi/

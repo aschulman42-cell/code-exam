@@ -330,7 +330,7 @@ export function extractJsImports(lines, filepath, opts = {}) {
   // brace balance, so "export const table = {" is not read as a list.
   const BRACE_LIST = /^\s*(?:import|export)\s+(?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?\{/;
   const openBraces = (t) => (t.match(/\{/g) || []).length - (t.match(/\}/g) || []).length;
-  const push = (module, name, alias, star, line) => {
+  const push = (module, name, alias, star, line, typeOnly = false) => {
     const relative = module.startsWith('./') || module.startsWith('../');
     if (relative && !opts.includeRelative) return;
     // A URL specifier (`import x from 'https://esm.sh/preact@10'`) is a
@@ -343,6 +343,7 @@ export function extractJsImports(lines, filepath, opts = {}) {
       target: name ? `${head}.${name}` : head,
       file: filepath, line, module, name: name || null, alias: alias || null,
       relative, star: !!star, lang: 'js',
+      ...(typeOnly ? { typeOnly: true } : {}),
       ...(isUrl ? { url: true, host: lib ? lib.host : null, libName: lib ? lib.name : null, libVersion: lib ? lib.version : null } : {}),
     });
   };
@@ -373,21 +374,25 @@ export function extractJsImports(lines, filepath, opts = {}) {
     if ((m = /^\s*import\s*['"]([^'"]+)['"]/.exec(line))) { push(m[1], null, null, false, startLine); continue; }
     // import ... from 'mod'  /  export ... from 'mod'
     if ((m = /^\s*(import|export)\s+(.+?)\s+from\s*['"]([^'"]+)['"]/.exec(line))) {
-      const clause = m[2];
+      // TypeScript `import type ...` / `export type ...`: the whole clause is types.
+      // Before 2026-12-27 the word `type` in `import type { A } from` was read as
+      // a default import named `type`, one phantom row per such statement.
+      const typeClause = /^type\s+(?=[{*A-Za-z_$])(?!from\b)/.test(m[2]) && !/^type\s*,/.test(m[2]);
+      const clause = typeClause ? m[2].replace(/^type\s+/, '') : m[2];
       const mod = m[3];
       let mm;
-      if ((mm = /\*\s+as\s+([A-Za-z_$][\w$]*)/.exec(clause))) push(mod, null, mm[1], true, startLine);
+      if ((mm = /\*\s+as\s+([A-Za-z_$][\w$]*)/.exec(clause))) push(mod, null, mm[1], true, startLine, typeClause);
       const braces = /\{([^}]*)\}/.exec(clause);
       if (braces) {
         for (const piece of braces[1].split(',')) {
           const p = piece.trim();
           if (!p) continue;
-          const nm = /^(?:type\s+)?([A-Za-z_$][\w$]*|default)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(p);
-          if (nm) push(mod, nm[1], nm[2] || null, false, startLine);
+          const nm = /^(type\s+)?([A-Za-z_$][\w$]*|default)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(p);
+          if (nm) push(mod, nm[2], nm[3] || null, false, startLine, typeClause || !!nm[1]);
         }
       }
       const head = clause.replace(/\{[^}]*\}/, '').replace(/\*\s+as\s+[A-Za-z_$][\w$]*/, '').replace(/[,\s]+/g, ' ').trim();
-      if (m[1] === 'import' && /^[A-Za-z_$][\w$]*$/.test(head)) push(mod, 'default', head, false, startLine);
+      if (m[1] === 'import' && /^[A-Za-z_$][\w$]*$/.test(head)) push(mod, 'default', head, false, startLine, typeClause);
       // export * from 'mod' -- the whole-surface re-export; the bare star
       // survives the head-stripping above precisely when there was no `as`.
       if (head === '*') push(mod, null, null, true, startLine);

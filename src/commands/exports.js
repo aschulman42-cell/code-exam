@@ -21,6 +21,7 @@ import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractExports } from '../core/exports.js';
 import { extractImports, isJsFile, isCFile, isCSharpFile, isGoFile, isRustFile } from '../core/imports.js';
 import { extractJavaExports, conventionNote, JAVA_KEY } from '../core/exports-java.js';
+import { extractJsExports, JS_KEY, jsUsedKey } from '../core/exports-js.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote } from '../core/import-join.js';
@@ -212,7 +213,8 @@ export function doEmitCatalogMulti(indexPaths, args) {
       mergeCatalog(catalog, buildCatalogEntry(idx, { indexName: p }), report);
       // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
       const javaFileLibrary = extractJavaExports(idx).fileLibrary;
-      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary });
+      const jsFileLibrary = extractJsExports(idx).fileLibrary;   // likewise, its own packages
+      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary });
     } catch (err) {
       failures++;
       process.stderr.write(`[multi-index] '${p}' failed: ${err.message}\n`);
@@ -224,7 +226,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
   // indexes in THIS run are replaced; every other index's are left as they are.
   catalog.libraries ||= {};
   for (const { indexName } of perIndex) forgetUser(catalog, indexName);
-  for (const { indexName, rows, stamp, javaFileLibrary } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary }); recordUser(catalog, indexName, stamp); }
+  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary }); recordUser(catalog, indexName, stamp); }
 
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
@@ -307,6 +309,7 @@ function tierCol(tiers) {
 export const EXPORTS_LANGUAGES = [
   ['Python', '__all__, export decorators, __init__ re-exports'],
   ['Java/Kotlin', 'public types, by the API markers the code carries (@UnstableApi, @RestrictTo, javadoc @hide, @Stable ...)'],
+  ['JS/TS', 'packages (a package.json with a name): the exports map, ESM export and CommonJS exports of each entry file'],
 ];
 
 /** The lines an index with no readable language gets: what is read, and what this index holds instead. */
@@ -316,12 +319,18 @@ export function noExportsLanguageLines(index) {
     const lang = isJsFile(fp) ? 'JS/TS' : isCFile(fp) ? 'C/C++' : isCSharpFile(fp) ? 'C#' : isGoFile(fp) ? 'Go' : isRustFile(fp) ? 'Rust' : null;
     if (lang) held[lang] = (held[lang] || 0) + 1;
   }
-  const lines = ['No Python, Java or Kotlin files in this index. The exports catalog reads:'];
+  const js = held['JS/TS'] || 0; delete held['JS/TS'];
+  const lines = [js
+    ? 'Nothing to list: no Python, Java or Kotlin files, and no package.json with a name. The exports catalog reads:'
+    : 'No Python, Java, Kotlin, JavaScript or TypeScript files in this index. The exports catalog reads:'];
   for (const [lang, what] of EXPORTS_LANGUAGES) lines.push(`  ${lang.padEnd(12)} ${what}`);
+  if (js) {
+    lines.push(`This index holds ${js} JS/TS file${js === 1 ? '' : 's'} and no package.json with a "name", which is what makes JavaScript a library that can be imported by name.`);
+    lines.push('Its imports can still be joined to an index that has one: --imports-from <index>, or --imports <catalog>.');
+  }
   const list = Object.entries(held).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l} ${n} file${n === 1 ? '' : 's'}`).join(', ');
-  lines.push(list
-    ? `This index holds: ${list}. Exports are not read in those languages; their imports are (--census-imports, --bom).`
-    : 'Exports are not read in JS/TS, C/C++, C#, Go or Rust; their imports are (--census-imports, --bom).');
+  if (list) lines.push(`This index ${js ? 'also ' : ''}holds: ${list}. Exports are not read in those languages; their imports are (--census-imports, --bom).`);
+  else if (!js) lines.push('Exports are not read in C/C++, C#, Go or Rust; their imports are (--census-imports, --bom).');
   return lines;
 }
 
@@ -335,20 +344,170 @@ export function doExports(index, args) {
   const scope = (typeof args.exports === 'string' && args.exports !== '.') ? args.exports : null;
   const py = extractExports(index);
   const java = extractJavaExports(index);
-  if (py.pyFiles === 0 && java.javaFiles === 0) {
+  const js = extractJsExports(index);
+  const hasJs = js.packages.length > 0;
+  if (py.pyFiles === 0 && java.javaFiles === 0 && !hasJs) {
     for (const l of noExportsLanguageLines(index)) console.log(l);
     return;
   }
-  // An index of both: each language gets its listing. A scope or filter that
-  // matches in one language only prints that one, not a "no match" for the other.
+  // An index of several: each language gets its listing. A scope or filter that
+  // matches in some languages only prints those, not a "no match" for the others.
   const narrowed = Boolean(scope || args.filter);
   const pyN = py.pyFiles ? scopedCount(py.records, args, scope, (r) => [r.name, r.dottedPath || '', r.package]) : 0;
   const javaN = java.javaFiles ? scopedCount(java.records, args, scope, (r) => [r.name, r.dottedPath || '', r.package, r.library || '']) : 0;
-  const showPy = py.pyFiles > 0 && !(narrowed && pyN === 0 && javaN > 0);
-  const showJava = java.javaFiles > 0 && !(narrowed && javaN === 0 && pyN > 0);
-  if (showPy) doPythonExports(index, args, py, scope);
-  if (showPy && showJava) console.log('');
-  if (showJava) doJavaExports(index, args, java, scope);
+  const jsN = hasJs ? jsScoped(js, args, scope).pkgs.length : 0;
+  const any = pyN + javaN + jsN > 0;
+  const showPy = py.pyFiles > 0 && !(narrowed && pyN === 0 && any);
+  const showJava = java.javaFiles > 0 && !(narrowed && javaN === 0 && any);
+  const showJs = hasJs && !(narrowed && jsN === 0 && any);
+  let printed = 0;
+  const gap = () => { if (printed++) console.log(''); };
+  if (showPy) { gap(); doPythonExports(index, args, py, scope); }
+  if (showJava) { gap(); doJavaExports(index, args, java, scope); }
+  if (showJs) { gap(); doJsExports(index, args, js, scope); }
+}
+
+// ---------------------------------------------------------------------------
+// JavaScript/TypeScript (exports-catalog-javascript). A library is a
+// package.json with a name; its names are listed per subpath of its exports map.
+// ---------------------------------------------------------------------------
+
+const JS_GLYPH = { declared: 'A', promoted: 'B', heuristic: 'C' };
+export const JS_LEGEND = 'tiers: A declared (the entry file exports it)   B promoted (reaches the entry through a re-export from another file)';
+
+/** The packages a scope and filter leave, each with the name rows that match. */
+function jsScoped(js, args, scope) {
+  const match = makeFilterMatcher(args.filter);
+  const pkgs = [];
+  for (const P of js.packages) {
+    if (scope && P.name !== scope && !scope.startsWith(P.name + '/')) continue;
+    const subs = [];
+    for (const S of P.subpaths.values()) {
+      const label = S.sub === '.' ? P.name : `${P.name}/${S.sub.slice(2)}`;
+      if (scope && scope !== P.name && scope !== label) continue;
+      const names = [...S.names].filter(([n]) => !args.filter || match(n, label, P.name)).sort((a, b) => a[0].localeCompare(b[0]));
+      if (args.filter && !names.length && !match(label, P.name)) continue;
+      subs.push({ S, label, names });
+    }
+    if (subs.length) pkgs.push({ P, subs });
+  }
+  return { pkgs };
+}
+
+/** A who-uses lookup for JS: (package, key) -> [{index, count}], most first. */
+export function makeJsUsedByFor(catalog) {
+  return (pkg, key) => {
+    const e = catalog.libraries[JS_KEY + pkg];
+    const m = e && e.usedBy && e.usedBy[key];
+    if (!m) return null;
+    return Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([idx, n]) => ({ index: idx, count: n }));
+  };
+}
+
+/** What can be said of one subpath in a line: its tiers, or why it has no names. */
+function jsSubpathSummary(S) {
+  if (S.closed) return 'closed (mapped to null: not importable)';
+  if (S.pattern) return `pattern -> ${S.declared.join(', ')}`;
+  if (S.data) return `a data file, not code (${S.declared.join(', ')})`;
+  if (!S.files.length) return `entry not in this index (${S.declared.join(', ') || 'none declared'})`;
+  const n = (t) => [...S.names.values()].filter((d) => d.tier === t).length;
+  const real = [...S.names.keys()].filter((k) => k !== 'default').length;
+  const parts = [];
+  if (n('declared')) parts.push(`A:${n('declared')}`);
+  if (n('promoted')) parts.push(`B:${n('promoted')}`);
+  const notes = [];
+  if (!real && S.names.has('default')) notes.push(S.opaque ? 'one value: its properties are not read' : 'default only');
+  else if (S.opaque) notes.push('and the properties of its one exported value, not read');
+  if (!S.names.size) notes.push('no export statement recognised');
+  if (S.minified) notes.push('minified');
+  if (S.left) notes.push(`${S.left} re-export target${S.left === 1 ? '' : 's'} not in this index`);
+  if (S.external.length) notes.push(`re-exports ${S.external.slice(0, 3).join(', ')}${S.external.length > 3 ? ', ...' : ''}`);
+  return [parts.join('  '), notes.length ? `(${notes.join('; ')})` : ''].filter(Boolean).join('  ');
+}
+
+function doJsExports(index, args, js, scope) {
+  let lookup = null; let usedByNotes = []; let when = () => '';
+  if (args.used_by) {
+    let cat;
+    try { cat = loadUsedByCatalog(args.used_by); }
+    catch (e) { console.log(`Error: ${e.message}`); return; }
+    lookup = makeJsUsedByFor(cat);
+    usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));
+    const oldNote = oldReaderNote(cat, { file: args.used_by });
+    if (oldNote) usedByNotes.push(oldNote);
+    when = (ix) => { const u = cat.users && cat.users[ix]; return args.verbose && u && u.recordedAt ? `, recorded ${String(u.recordedAt).slice(0, 10)}` : ''; };
+  }
+  const users = (pkg, key) => { const u = lookup && lookup(pkg, key); return u && u.length ? formatJavaUsers(u, { max: args.verbose ? Infinity : 6, when }) : null; };
+
+  const { pkgs } = jsScoped(js, args, scope);
+  const cap = effectiveMaxResults(args, CAP);
+  const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
+  const scopeNote = scope ? ` — package: '${scope}'` : '';
+  const nNames = pkgs.reduce((a, p) => a + p.subs.reduce((b, s) => b + s.names.length, 0), 0);
+  const noEntry = pkgs.filter(({ P }) => { const d = P.subpaths.get('.'); return d && !d.files.length && !d.closed; }).length;
+  console.log(`Exports catalog — ${pkgs.length} package${pkgs.length === 1 ? '' : 's'}, ${nNames} exported name(s)` +
+    `${noEntry ? `, ${noEntry} with no entry file in this index` : ''} (JavaScript/TypeScript)${scopeNote}${filterNote}\n`);
+  if (!pkgs.length) {
+    if (scope) {
+      const names = js.packages.map((p) => p.name);
+      console.log(`  No package named '${scope}'.`);
+      console.log(`  Packages in this index: ${names.slice(0, 12).join(', ')}${names.length > 12 ? `, ... (${names.length} total)` : ''}`);
+    } else console.log(`  No package or exported name matches --filter '${args.filter}'.`);
+    return;
+  }
+  console.log(JS_LEGEND);
+  console.log('A library is a package.json with a name; names are listed per subpath of its exports map (or for its main file).\n');
+
+  const listNames = Boolean(scope || args.verbose || args.filter || lookup);
+  const width = Math.min(40, Math.max(...pkgs.map(({ P }) => `${P.name}@${P.version || '?'}`.length)));
+  let printed = 0; let truncated = false; let usedCount = 0; let unusedCount = 0; let wholeCount = 0;
+  for (const { P, subs } of pkgs) {
+    if (printed >= cap) { truncated = true; break; }
+    const id = `${P.name}@${P.version || '?'}`;
+    if (!listNames) {
+      const dot = P.subpaths.get('.');
+      const more = P.subpaths.size - (dot ? 1 : 0);
+      const tail = [P.hasMap && more ? `+${more} subpath${more === 1 ? '' : 's'}` : '', P.private ? 'private' : '', P.otherCopies ? `${P.otherCopies} other cop${P.otherCopies === 1 ? 'y' : 'ies'} in this index` : ''].filter(Boolean).join('; ');
+      console.log(`  ${id.padEnd(width)}  ${dot ? jsSubpathSummary(dot) : 'no "." in its exports map'}${tail ? `   [${tail}]` : ''}`);
+      printed++;
+      continue;
+    }
+    console.log(`package ${id}  (${P.root.replace(/\/$/, '') || 'the index root'})  ${P.hasMap ? `exports map: ${P.subpaths.size} subpath${P.subpaths.size === 1 ? '' : 's'}` : 'no exports map: every file is importable by path'}` +
+      `${P.private ? '; private' : ''}${P.otherCopies ? `; ${P.otherCopies} other cop${P.otherCopies === 1 ? 'y' : 'ies'} in this index not listed` : ''}`);
+    for (const { S, label, names } of subs) {
+      if (printed >= cap) { truncated = true; break; }
+      const entry = S.files.length ? `  ->  ${S.files.join(', ')}` : '';
+      console.log(`  ${label}${entry}${S.files.length && names.length ? '' : `   ${jsSubpathSummary(S)}`}`);
+      if (S.files.length && names.length) { const sum = jsSubpathSummary(S); if (/\(/.test(sum)) console.log(`      ${sum.replace(/^[AB:\d\s]*/, '')}`); }
+      const whole = users(P.name, jsUsedKey(S.sub, null));
+      if (whole) { wholeCount++; console.log(`      ← imported whole (namespace, require or no entry to read) by ${whole}`); }
+      printed++;
+      for (const [name, d] of names) {
+        if (printed >= cap) { truncated = true; break; }
+        console.log(`    ${JS_GLYPH[d.tier].padEnd(3)} ${name.padEnd(32)} ->  ${d.file}:${d.line}`);
+        if (lookup) {
+          const u = users(P.name, jsUsedKey(S.sub, name));
+          if (u) { usedCount++; console.log(`          ← used by ${u}`); } else { unusedCount++; console.log('          ← used by (none in corpus)'); }
+        }
+        if (args.verbose) console.log(`          ${d.idiom}`);
+        printed++;
+      }
+    }
+    console.log('');
+  }
+  if (truncated) {
+    const total = listNames ? pkgs.reduce((a, p) => a + p.subs.length + p.subs.reduce((b, s) => b + s.names.length, 0), 0) : pkgs.length;
+    const note = capNotice(total, printed, listNames ? 'rows' : 'packages');
+    if (note) console.log('  ' + note + '  (or narrow with --exports <package> / --filter)');
+  }
+  if (lookup) {
+    console.log(`\n  De facto API: ${usedCount} name(s) imported by name elsewhere in the corpus; ${unusedCount} by nothing in it; ${wholeCount} subpath(s) also imported whole. ` +
+      `An import that binds the whole module (import * as x, import x, require) names no export and is counted for the subpath, not for a name: member access (x.name) is not followed. ` +
+      `"<index> :: <package>" is another package of the same index.`);
+    for (const l of usedByNotes) console.log(`  ${l[0].toUpperCase()}${l.slice(1)}`);
+  }
+  console.log('  Read from export statements. The properties of a single exported value (module.exports = fn), types (.d.ts) and members reached through a bound name are not read.');
+  if (!listNames) console.log(`\n  Tip: --exports <package> (or <package>/<subpath>) lists the names with their definition sites.`);
 }
 
 function doPythonExports(index, args, { records, packages }, scope) {

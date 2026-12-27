@@ -111,7 +111,16 @@ plainly:
   give no import evidence; the digest's silent first-match pick for a bare target is unchanged.
 - **Import / BoM coverage** (#165) — import extraction covers Python, JS/TS, C/C++,
   Java/Kotlin, C#, Go and Rust, plus the tags of indexed HTML and page templates; export
-  extraction covers Python and (since 2026-12-26) Java/Kotlin, and no other language. For
+  extraction covers Python, (since 2026-12-26) Java/Kotlin and (since 2026-12-27)
+  JavaScript/TypeScript, and no other language. JavaScript is read per package and subpath
+  only: an import that binds a whole module (`import * as z`, `import x`, `require`: 63% of
+  the import sites measured) is reported at package level and `z.object` is not followed;
+  types (`.d.ts`) and the properties of a single exported value (`module.exports = fn`: 153
+  of 336 packages with an entry in one `node_modules` index) are not read; and because an
+  index leaves out `dist/`, `build/` and `vendor/` directories, 13% of the import sites
+  measured land on a package that is declared with no entry file in the index. The numbers
+  come from six projects and one dependency index, with zod 40% of the sites: they say the
+  reader works on these packages, not on npm at large. For
   Java/Kotlin a type's tier is read from the annotations and javadoc directly above it: a
   nested type's own marker or visibility and a member's are not read (a `@hide` method of a
   public class is not seen), a package-level annotation in `package-info.java` is not applied,

@@ -154,9 +154,15 @@ Coverage differs by direction: **import** extraction is multi-language (Python, 
 C#, Go, Rust), while **export** extraction covers **Python and, since 2026-12-26, Java/Kotlin**
 (per type, from the code's own API markers; a Java library is a catalog entry keyed
 `java:<library>`, and an import of a type its authors marked as not their stable API gets its own
-verdict, `restricted`). JavaScript/TypeScript, C/C++, C#, Go and Rust have no export reader; the
+verdict, `restricted`), **and, since 2026-12-27, JavaScript/TypeScript** (per package and subpath:
+a library is a `package.json` with a name, keyed `js:<name>`; named imports are judged by name,
+whole-module imports at package level, and member access such as `z.object` is not followed).
+An index leaves out `dist/`, `build/`, `vendor/` and `node_modules/` directories, so a
+JavaScript package whose code is published in `dist/` is listed as declared with its entry not
+in the index; to read a project's dependencies, build an index from inside its `node_modules`.
+C/C++, C#, Go and Rust have no export reader; the
 table of which language has what is in [`cli.md`](cli.md) under `--exports`. No default
-catalog ships (one covering two languages would be too partial); you build your own from the libraries you
+catalog ships (one covering three languages would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
 Who-uses data grows the same way (since 2026-12-26): an emit records it for the indexes it ran

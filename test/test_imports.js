@@ -1104,6 +1104,14 @@ describe('long import lists are read in full', async () => {
     assert.equal(got(rows), 40);
     assert.ok(rows.some((r) => r.name === 'after'));
   });
+  it('JS: `import type` is not a default import named "type", and type-only names are marked', () => {
+    const rows = extractJsImports(["import type { A, B } from 'lib';", "import type C from 'lib';", "import { type D, e } from 'lib';"], 'a.ts');
+    assert.ok(!rows.some((r) => r.alias === 'type'), 'the word type is not a binding');
+    assert.deepEqual(rows.filter((r) => r.name === 'default').map((r) => r.alias), ['C'], 'one default import, C');
+    assert.deepEqual(rows.filter((r) => r.typeOnly).map((r) => r.name).sort(), ['A', 'B', 'D', 'default']);
+    assert.ok(!rows.find((r) => r.name === 'e').typeOnly);
+  });
+
   it('JS: a barrel file, export { 40 names } from, returns all 40', () => {
     const rows = extractJsImports(['export {', ...names(40).map((x) => '  ' + x + ','), "} from './impl.js';"], 'index.js', { includeRelative: true });
     assert.equal(got(rows), 40);

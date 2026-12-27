@@ -29,6 +29,7 @@ import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
 import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote } from '../core/exports-java.js';
+import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE } from '../core/exports-js.js';
 import path from 'path';
 
 const CAP = 50;  // census/exports cap convention: explicit --max-results raises
@@ -169,15 +170,102 @@ export function doImportsFrom(index, args) {
   const jctx = buildJavaJoinContext(B);
   const { rows: aRows } = extractImports(index);
   const javaJoin = jctx.javaFiles > 0 ? joinJava(index, B, bPath, jctx, aRows) : null;
+  // B's JavaScript/TypeScript packages, if it has any: joined by package name (exports-js.js).
+  const jsctx = buildJsJoinContext(B);
+  const jsJoin = jsctx.x.packages.length ? joinJs(index, B, jsctx, aRows) : null;
+  const others = [
+    javaJoin && { sites: javaJoin.totalSites, render: () => renderJavaJoin(index, bPath, jctx, javaJoin, args) },
+    jsJoin && { sites: jsJoin.totalSites, render: () => renderJsJoin(index, bPath, jsctx, jsJoin, args) },
+  ].filter(Boolean);
   if (roots.aliases.size === 0) {
-    if (javaJoin) { renderJavaJoin(index, bPath, jctx, javaJoin, args); return; }
+    // No Python library in B: the joins B does support, those with something to show first.
+    const withSites = others.filter((o) => o.sites > 0);
+    const show = withSites.length ? withSites : others.slice(0, 1);
+    if (show.length) { show.forEach((o, i) => { if (i) console.log(''); o.render(); }); return; }
     console.log(`Could not determine a root package name for ${bPath} — no top-level`);
     console.log('packages and no self-imports to derive one from. Nothing to join.');
     return;
   }
   doPythonImportsFrom(index, bPath, ctx, aRows, args);
-  // A Python library that also holds Java: its Java join is printed when A imports any of it.
-  if (javaJoin && javaJoin.totalSites > 0) { console.log(''); renderJavaJoin(index, bPath, jctx, javaJoin, args); }
+  // A Python library that also holds Java or JavaScript: those joins are printed when A imports any of it.
+  for (const o of others) if (o.sites > 0) { console.log(''); o.render(); }
+}
+
+// ---------------------------------------------------------------------------
+// JavaScript/TypeScript (exports-catalog-javascript). An import names a package
+// and often a subpath (`zod/v4`): it is taken to the package B declares, through
+// the package's exports map to a file, then to a name. Three verdicts Python and
+// Java do not have: "package level" (the whole module is bound, or the name
+// cannot be checked), "not exposed" (a subpath the exports map does not
+// publish), and "entry not in the index" (declared, without its entry file).
+// ---------------------------------------------------------------------------
+
+function joinJs(index, B, jsctx, aRows) {
+  const same = path.resolve(String(index.indexPath)) === path.resolve(String(B.indexPath));
+  const own = same ? jsctx.x.fileLibrary : null;
+  const jj = new Map();
+  let totalSites = 0; let ownSites = 0; let depSites = 0;
+  for (const row of aRows) {
+    if (row.lang !== 'js') continue;
+    const v = classifyJsImport(jsctx, row);
+    if (!v) continue;
+    if (same && (own.get(row.file) || null) === v.package) { ownSites++; continue; }
+    if (!same && /(^|\/)node_modules\//.test(norm(row.file))) { depSites++; continue; }
+    totalSites++;
+    const id = jsRowIdentity(v);
+    let j = jj.get(id.key);
+    if (!j) { j = { ...v, display: id.display, sites: [], siteCount: 0, testSites: 0 }; jj.set(id.key, j); }
+    if (j.sites.length < 3) j.sites.push(`${row.file}:${row.line}`);
+    j.siteCount++;
+    if (reTestExamplePath.test(norm(row.file))) j.testSites++;
+  }
+  return { rows: [...jj.values()], totalSites, ownSites, depSites, same };
+}
+
+function renderJsJoin(index, bPath, jsctx, jsj, args) {
+  const match = makeFilterMatcher(args.filter);
+  const rows = jsj.rows.filter((j) => match(j.display, j.spec, j.package));
+  const cap = effectiveMaxResults(args, CAP);
+  const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
+  const nPk = jsctx.x.packages.length;
+  console.log(`Imports-from join — A: ${index.indexPath}  ->  B: ${bPath}  (JavaScript/TypeScript; B declares ${nPk} package${nPk === 1 ? '' : 's'})${filterNote}\n`);
+  const left = [jsj.ownSites ? `${jsj.ownSites} sites of a package importing its own files left out` : '', jsj.depSites ? `${jsj.depSites} sites inside node_modules left out` : ''].filter(Boolean).join('; ');
+  console.log(`  A import sites targeting B's packages: ${jsj.totalSites} (${rows.length} distinct${left ? `; ${left}` : ''})`);
+  const by = (v) => rows.filter((j) => j.verdict === v);
+  console.log(`  verdicts: ${JS_VERDICTS.map(([v, , label]) => `${by(v).length} ${label}`).join(', ')}`);
+  const pkgs = new Map();
+  for (const j of rows) pkgs.set(j.package, (pkgs.get(j.package) || 0) + j.siteCount);
+  const top = [...pkgs].sort((a, b) => b[1] - a[1]);
+  if (top.length) console.log(`  packages imported (${top.length}): ${top.slice(0, 8).map(([p, n]) => `${p} ${n}`).join(', ')}${top.length > 8 ? ', ...' : ''}`);
+  console.log('');
+  if (!rows.length) {
+    console.log(args.filter ? `  No joined imports match --filter '${args.filter}'.` : '  A imports nothing from the packages B declares.');
+    return;
+  }
+  const tag = (j) => (j.testSites && j.testSites === j.siteCount ? '  [test-only]' : '');
+  let printed = 0; let truncated = false;
+  for (const [verdict, glyph, label] of JS_VERDICTS) {
+    const items = by(verdict).sort((a, b) => b.siteCount - a.siteCount || a.display.localeCompare(b.display));
+    if (!items.length) continue;
+    if (printed >= cap) { truncated = true; console.log(`${label} (${items.length}): not shown`); continue; }
+    console.log(`${label} (${items.length}):`);
+    for (const j of items) {
+      if (printed >= cap) { truncated = true; break; }
+      console.log(`  ${glyph}  ${j.display.padEnd(34)} ${describeJsVerdict(j)}  | ${j.siteCount} site(s)${tag(j)}`);
+      if (args.verbose) console.log(`        import of ${j.spec} @ ${j.sites.join(', ')}`);
+      printed++;
+    }
+    console.log('');
+  }
+  if (truncated) {
+    const note = capNotice(rows.length, printed, 'rows');
+    if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
+  }
+  console.log('  "package level" (P): the import names no export (import * as x, import x, require), or names one that cannot be');
+  console.log('  checked (a type, or a property of a single exported value). Which members of a bound module are used is not followed.');
+  console.log('  "not exposed" (U): a subpath the package\'s exports map does not publish.');
+  console.log(`  ${JS_NOENTRY_NOTE}`);
+  if (!args.verbose) console.log('\n  Tip: -v adds the import statement and use sites of each row.');
 }
 
 function doPythonImportsFrom(index, bPath, ctx, aRows, args) {

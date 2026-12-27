@@ -26,6 +26,7 @@
 import { extractImports, extractPythonImports } from './imports.js';
 import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from './exports.js';
 import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
+import { extractJsExports, jsCatalogEntries, annotateUsedByJs, isJsEntry, jsExportKeys } from './exports-js.js';
 
 export const norm = (fp) => fp.replace(/\\/g, '/');
 
@@ -335,6 +336,8 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
   // Java/Kotlin libraries of the same index, keyed `java:<name>` so a Python
   // library of the same name is a different entry (exports-java.js).
   Object.assign(libs, javaCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
+  // JavaScript/TypeScript packages, keyed `js:<name>` (exports-js.js).
+  Object.assign(libs, jsCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   return libs;
 }
 
@@ -416,9 +419,10 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
   for (const row of importRows) {
     if (!row.name || row.star) continue;            // named imports only
     if (row.lang === 'java' || row.lang === 'kotlin') continue;   // credited below, by qualified type
+    if (row.lang === 'js') continue;                 // credited below, by package; never to a Python library of the same name
     const lib = row.module.split('.')[0];
     const entry = libs[lib];
-    if (!entry || isJavaEntry(entry)) continue;      // uncatalogued
+    if (!entry || isJavaEntry(entry) || isJsEntry(entry)) continue;      // uncatalogued
     // Self-use exclusion: the providing index AND every alsoProvidedBy index
     // are COPIES of this library, so their imports of it are internal, not
     // external use. (De-dupe can make a non-winning copy — e.g. .scikit-learn
@@ -437,6 +441,11 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
   if (Object.values(libs).some(isJavaEntry) && importRows.some((r) => r.lang === 'java' || r.lang === 'kotlin')) {
     const fileLibrary = opts.javaFileLibrary || (opts.index ? extractJavaExports(opts.index).fileLibrary : null);
     annotateUsedByJava(catalog, indexName, importRows, fileLibrary);
+  }
+  // JavaScript/TypeScript imports, against the catalog's packages.
+  if (Object.values(libs).some(isJsEntry) && importRows.some((r) => r.lang === 'js')) {
+    const fileLibrary = opts.jsFileLibrary || (opts.index ? extractJsExports(opts.index).fileLibrary : null);
+    annotateUsedByJs(catalog, indexName, importRows, fileLibrary);
   }
   return catalog;
 }
@@ -479,6 +488,7 @@ export function whoUsesSnapshot(catalog) {
 
 /** The export names of a library entry (all its packages): bare for Python, qualified for Java, as `usedBy` keys them. */
 export function exportNames(entry) {
+  if (isJsEntry(entry)) return jsExportKeys(entry);
   const names = new Set();
   const java = isJavaEntry(entry);
   for (const [label, pkg] of Object.entries((entry && entry.packages) || {})) {

@@ -438,10 +438,21 @@ No workaround beyond what's noted:
 
 - **Left-truncated paths hide the directory** — the distinguishing part is the
   part cut off. (#242, #150)
-- **The Exports accordion is empty on an index with no Python, Java or Kotlin** —
-  harmless; exports are read for those languages only (Java/Kotlin since 2026-12-26;
-  the accordion used to say "Python only for now"). Imports are listed for every
-  language. (#165, #234)
+- **The Exports accordion is empty on an index with no Python, Java, Kotlin or
+  JavaScript package** — harmless; exports are read for those languages only
+  (Java/Kotlin since 2026-12-26, JavaScript/TypeScript since 2026-12-27; the
+  accordion used to say "Python only for now"). JavaScript needs a `package.json`
+  with a `name` in the index: loose `.js` files have no library to list. Imports
+  are listed for every language. (#165, #234)
+- **A JavaScript package shows "entry not in this index"** — the package is
+  declared, and the file its `package.json` names was not indexed. The usual
+  cause: every index leaves out `dist/`, `build/`, `vendor/` and `node_modules/`
+  directories, and published packages keep their code in `dist/`. No build
+  option includes them (`--include-vendored` is for `--candidates` only, and
+  leaves the index unchanged); to read that code, build an index from inside
+  the directory, since the rule applies below the root being indexed. It is a
+  statement about the index, not about the package, and an import of such a
+  package is reported as that (`N`), never as not found.
 - **"Pop out full screen" isn't actually full screen** — a large floating
   window, no maximize/restore. (#177, #125)
 - **Low dark-mode contrast**, **Overview section headers look like links but

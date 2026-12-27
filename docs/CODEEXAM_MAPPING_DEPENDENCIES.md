@@ -69,7 +69,7 @@ code never names.
 
 One hazard in the flag names. `--imports <catalog.json>` and `--imports-from <index>` are
 **not** the imports list: they are the cross-index *resolution* joins, which attribute this
-index's imports to the library (indexed separately; Python, and Java/Kotlin since 2026-12-26) that provides each name. The
+index's imports to the library (indexed separately; Python, Java/Kotlin since 2026-12-26, JavaScript/TypeScript since 2026-12-27) that provides each name. The
 census is `--census-imports`; the inventory is `--bom` (**not** Python-only). Renaming `--imports` is a separate
 decision, not made on this page.
 
@@ -138,8 +138,8 @@ about runtime reach").
 | `--why-depends <package>` (experimental) | How does a package in the lockfile reach the code, and which operation needs it? | The lockfile's own edges (`package-lock.json` v1–v3, `Cargo.lock`, `poetry.lock`, `composer.lock`); the head dependency's import sites and the functions that use the binding (JavaScript, Python); their callers to `--depth`; the command catalog | `go.sum` and `Pipfile.lock` edges (none exist); bindings in other languages; whether anything executes | CLI ([`cli.md`](cli.md)) |
 | `--copyrights` | Whose (c)-identified code is in the tree? | The first 60 lines of every indexed file, `/*! */` banners anywhere in a file, license documents whole | Files with no notice (counted, not attributed); a notice past line 60 outside a banner; who the parties actually are | CLI ([`cli.md`](cli.md)); GUI **Copyrights** accordion (`/api/copyrights`) |
 | GUI **Imports** accordion | Which libraries, grouped, with every site | The census's rows, every language, grouped by top-level library | Relative imports; dynamic loads | GUI (`/api/imports`) |
-| `--exports [pkg]`, `--emit-catalog`, `--used-by` | What does a library say its public API is, and who imports it? | Python packages: `__all__`, export decorators, `__init__` re-exports, a heuristic floor. Java/Kotlin top-level types: `public`, and the API markers above each (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable` ...), grouped by Gradle module or package root | JavaScript/TypeScript, C/C++, C#, Go, Rust; for Java/Kotlin, a nested type's or member's own marker | CLI ([`cli.md`](cli.md), `--exports`, has the table of which language has what); GUI **Exports** accordion (Python, Java/Kotlin) |
-| `--imports <catalog.json>`, `--imports-from <index>` | Which library provides each of this index's imports, and is the name public there? | This index's imports against an export catalog, or one library's index; a Java/Kotlin import of a type marked as not the stable API is `restricted`, with the marker | Any library without a Python or Java/Kotlin export catalog | CLI ([`CODEEXAM_INDEXES.md`](CODEEXAM_INDEXES.md), "Cross-index catalogs") |
+| `--exports [pkg]`, `--emit-catalog`, `--used-by` | What does a library say its public API is, and who imports it? | Python packages: `__all__`, export decorators, `__init__` re-exports, a heuristic floor. Java/Kotlin top-level types: `public`, and the API markers above each (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable` ...), grouped by Gradle module or package root. JavaScript/TypeScript packages (a `package.json` with a name): what each subpath of the `exports` map, or the main file, exports | C/C++, C#, Go, Rust; for Java/Kotlin, a nested type's or member's own marker; for JavaScript, member access on a bound module, types (`.d.ts`), the properties of a single exported value, and code under `dist/` | CLI ([`cli.md`](cli.md), `--exports`, has the table of which language has what); GUI **Exports** accordion (Python, Java/Kotlin, JS/TS) |
+| `--imports <catalog.json>`, `--imports-from <index>` | Which library provides each of this index's imports, and is the name public there? | This index's imports against an export catalog, or one library's index; a Java/Kotlin import of a type marked as not the stable API is `restricted`, with the marker; a JavaScript import is joined by package and subpath, with `package level`, `not exposed` and `entry not in the index` | Any library without a Python, Java/Kotlin or JavaScript export catalog | CLI ([`CODEEXAM_INDEXES.md`](CODEEXAM_INDEXES.md), "Cross-index catalogs") |
 | `--referenced-resources` | What does the code point to but not contain? | URLs and hosts, environment variables, file paths, embedded SQL, external commands, cloud config, model ids — including the URLs of script tags that code emits as strings | Imports as such | CLI; GUI **Referenced Resources** accordion; MCP `referenced_resources` |
 | `--client-server` | Which HTTP routes does the code declare, which does it call, and which calls have no route in the production? | Route declarations (Express, Flask, FastAPI, Rails, Go) and client calls (`fetch`, `axios`, XHR, `requests`, URL literals), reconciled by path | Anything not HTTP; a route table built at run time | CLI; GUI **Client / Server** accordion; MCP `client_server` |
 | `--file-map`, `--file-tree` | Which files import from which — the internal coupling; one file's imports, then those files' imports, and so on to `--depth` | In-tree import edges between files | Anything outside the index | CLI, with `--mermaid` and `--depth` |
@@ -567,7 +567,8 @@ and `--referenced-resources` as the external surface. Four gaps it identified, a
 - "No transitive lockfile resolution" — closed the same day (`53e12ae`): six lockfile kinds
   read, with the direct/transitive split and sources.
 - "Export catalogs are Python-only" — true until 2026-12-26, when Java/Kotlin was added;
-  still true of JavaScript/TypeScript, C/C++, C#, Go and Rust.
+  JavaScript/TypeScript followed on 2026-12-27 at package and subpath level; still true of
+  C/C++, C#, Go and Rust.
 - "Static versus dynamic gaps" — half moved: run-time loads are now the dynamic-loading
   section (`e156023`); star-exports and lazy registries on the export side are still missed by
   the static catalog, tracked as #165.
@@ -589,16 +590,23 @@ Not done, in rough order of how often it will matter:
 - Libraries injected from code — `document.createElement('script')`, loader calls, CSS
   `@import` — are not `--bom` rows; script tags inside code strings are counted in the footer and
   their URLs land in `--referenced-resources`.
-- Export catalogs beyond Python and Java/Kotlin, so cross-index resolution (`--imports`,
-  `--imports-from`) covers those two. The asymmetry with imports is real: imports are counted
-  in seven language families, exports are read in two, because an export catalog needs a
+- Export catalogs beyond Python, Java/Kotlin and JavaScript/TypeScript, so cross-index
+  resolution (`--imports`, `--imports-from`) covers those three. The asymmetry with imports is real: imports are counted
+  in seven language families, exports are read in three, because an export catalog needs a
   language's convention for "public API" written down — Python's `__all__`, `__init__`
   re-exports and export decorators are done; Java's and Kotlin's `public` types with the API
   markers above them (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable`) were done on
   2026-12-26, per type and not per member; JavaScript's `export` and `module.exports`
-  (with `package.json` `exports` / `main` to say which file is the entry) and C's headers are
-  not. Until they are, the join is one-sided for those: their imports can be listed and not
-  resolved to a providing library's declared surface.
+  (with `package.json` `exports` / `main` to say which file is the entry) were done on
+  2026-12-27, per package and subpath; C's headers are not. Until they are, the join is
+  one-sided for C/C++, C#, Go and Rust: their imports can be listed and not resolved to a
+  providing library's declared surface.
+  - JavaScript is half done by its own measure. A named import is joined to a name; an
+    import that binds the module whole (`import * as z from "zod/v4"`, then `z.object`) is
+    joined to the package and subpath only, and that is 63% of the import sites measured.
+    Following member access is the next step, not yet built. Also not built: types
+    (`.d.ts`), the properties of a single exported value, and names for pattern subpaths
+    in a catalog.
   - What was measured before choosing Java, across the 106 indexes on one machine
     (2026-12-26): Java had 162,290 import sites, 12% of them of another index on hand, and one
     provider (the Android 1.5 framework source); JavaScript/TypeScript had 110,490, 6% of

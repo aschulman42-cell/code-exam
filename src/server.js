@@ -57,7 +57,8 @@ import { setAirGapped, scrubApiKey, airGappedStartupCheck, isAirGapped, isLocalA
 import { estimateCost } from './core/pricing.js';
 import { openaiSupportsTemperature, openaiCompletionBudget, openaiUsage, openaiFinishReason } from './core/openai-util.js';
 import { skippedExtensionCensus } from './core/extension-census.js';
-import { loadUsedByCatalog, makeUsedByFor, makeJavaUsedByFor, formatJavaUsers } from './commands/exports.js';
+import { loadUsedByCatalog, makeUsedByFor, makeJavaUsedByFor, makeJsUsedByFor, formatJavaUsers } from './commands/exports.js';
+import { extractJsExports } from './core/exports-js.js';
 import { extractJavaExports } from './core/exports-java.js';
 import { detectInfrastructure } from './core/stack-detectors.js';
 import { SERVER_BUILD, CE_VERSION } from './version.js';
@@ -3483,8 +3484,11 @@ routes['/api/exports'] = (req, res) => {
   // Java package. A public type marked as not the stable API is tier 'R'
   // (restricted) and carries its marker where a Python row carries a dotted path.
   const java = extractJavaExports(index);
-  if (pyFiles === 0 && java.javaFiles === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], pyFiles: 0, javaFiles: 0 });
-  const records = [...pyRecords, ...java.records.map((r) => ({ ...r, java: true }))];
+  // JavaScript/TypeScript (exports-catalog-javascript): a package per subpath of
+  // each package.json that has a name (`zod`, `zod/v4`).
+  const js = extractJsExports(index);
+  if (pyFiles === 0 && java.javaFiles === 0 && js.packages.length === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], pyFiles: 0, javaFiles: 0, jsPackages: 0 });
+  const records = [...pyRecords, ...java.records.map((r) => ({ ...r, java: true })), ...js.records.map((r) => ({ ...r, js: true }))];
 
   const match = q.filter ? makeFilterMatcher(q.filter) : null;
   const TIER_RANK = { declared: 0, promoted: 1, heuristic: 2, restricted: 3 };
@@ -3498,8 +3502,8 @@ routes['/api/exports'] = (req, res) => {
     const prev = merged.get(key);
     if (!prev) {
       merged.set(key, { name: r.name, package: r.package, tiers: new Set([r.tier]),
-        java: !!r.java, library: r.library || null, qualified: r.java ? r.dottedPath : null,
-        dottedPath: r.java ? (r.marker ? `[${r.marker}]` : null) : (r.dottedPath || null), defSite: r.defSite });
+        java: !!r.java, js: !!r.js, library: r.library || null, qualified: (r.java || r.js) ? r.dottedPath : null,
+        dottedPath: r.java ? (r.marker ? `[${r.marker}]` : null) : r.js ? null : (r.dottedPath || null), defSite: r.defSite });
     } else {
       prev.tiers.add(r.tier);
       if (!prev.defSite && r.defSite) prev.defSite = r.defSite;
@@ -3521,6 +3525,7 @@ routes['/api/exports'] = (req, res) => {
   // no catalog was passed at startup — the column then never renders.
   const usedByFor = exportsCatalog ? makeUsedByFor(exportsCatalog, index) : null;
   const javaUsedByFor = exportsCatalog && java.javaFiles ? makeJavaUsedByFor(exportsCatalog) : null;
+  const jsUsedByFor = exportsCatalog && js.packages.length ? makeJsUsedByFor(exportsCatalog) : null;
 
   const max = safeMax(q.max, 500);
   const pkgLabels = [...byPkg.keys()].sort();
@@ -3533,7 +3538,7 @@ routes['/api/exports'] = (req, res) => {
     const c = rows.filter(r => r.tiers.has('heuristic')).length;
     const restricted = rows.filter(r => r.tiers.has('restricted')).length;
     // A Java package's rows are not a Python package of the same label: no Python notes on it.
-    const meta = rows.some(r => !r.java) ? pkgMeta.get(label) : null;
+    const meta = rows.some(r => !r.java && !r.js) ? pkgMeta.get(label) : null;
     const notes = (meta && meta.notes) ? [...meta.notes] : [];
     if (meta && meta.implicit) {
       notes.unshift('no __init__.py in the index (empty file skipped at build, or a ' +
@@ -3558,6 +3563,11 @@ routes['/api/exports'] = (req, res) => {
         if (r.java) {
           if (javaUsedByFor) {
             const users = javaUsedByFor(r.library, r.qualified);
+            site.usedBy = users && users.length ? formatJavaUsers(users, { max: 6 }) : '';
+          }
+        } else if (r.js) {
+          if (jsUsedByFor) {
+            const users = jsUsedByFor(r.library, r.qualified);
             site.usedBy = users && users.length ? formatJavaUsers(users, { max: 6 }) : '';
           }
         } else if (usedByFor) {
