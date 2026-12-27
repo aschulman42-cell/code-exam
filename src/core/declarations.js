@@ -53,7 +53,7 @@ const HEADS = [
     re: /^(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*[^=]+=\s*(.*)$/ },
   { ext: /\.rb$/i, lang: 'rb',
     re: /^([A-Z][A-Za-z0-9_]*)\s*=\s*(.*)$/ },
-  { ext: /\.(?:c|h|cc|cpp|cxx|hpp|hh|m|mm)$/i, lang: 'c',
+  { ext: /\.(?:c|h|cc|cpp|cxx|hpp|hxx|hh|inl|ipp|tcc|ixx|cppm|m|mm)$/i, lang: 'c',
     re: /^(?:static\s+|extern\s+)?(?:const\s+)?(?:[\w:<>]+(?:\s+[\w:<>]+)*\s*[*&\s]+)([A-Za-z_]\w*)\s*(?:\[[^\]]*\])*\s*=\s*(.*)$/ },
 ];
 

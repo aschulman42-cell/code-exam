@@ -4584,7 +4584,11 @@ function guessLanguage(filepath) {
   const map = {
     '.js': 'javascript', '.ts': 'typescript', '.jsx': 'javascript',
     '.py': 'python', '.ipynb': 'python', '.java': 'java', '.c': 'c', '.cpp': 'cpp',
-    '.h': 'c', '.hpp': 'cpp', '.cs': 'csharp', '.rb': 'ruby',
+    '.h': 'c', '.hpp': 'cpp', '.hh': 'cpp', '.hxx': 'cpp', '.cc': 'cpp', '.cxx': 'cpp',
+    '.inl': 'cpp', '.ipp': 'cpp', '.tcc': 'cpp', '.ixx': 'cpp', '.cppm': 'cpp',
+    '.mjs': 'javascript', '.cjs': 'javascript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript',
+    '.pyi': 'python', '.pxd': 'python', '.pyx': 'python', '.idl': 'cpp',
+    '.cs': 'csharp', '.rb': 'ruby',
     '.go': 'go', '.rs': 'rust', '.php': 'php', '.swift': 'swift',
     '.kt': 'kotlin', '.scala': 'scala', '.m': 'objectivec',
     '.sql': 'sql', '.sh': 'bash', '.xml': 'xml', '.html': 'html',

@@ -62,7 +62,7 @@ const RE_QUOTED = /(['"`])((?:(?!\1).){1,300})\1/g;
 // (jinja2, mustache, …) are included so bare references like
 // `quirks_dir / "ai_welfare_poisoning.jinja2"` register as referenced files
 // (they were silently dropped before — the literal IS present, just bare).
-const _SOURCE_EXTS = new Set('js jsx ts tsx mjs cjs py rb go rs java c cc cpp cxx h hpp hh cs php swift kt scala m mm'.split(' '));
+const _SOURCE_EXTS = new Set('js jsx ts tsx mjs cjs mts cts py pyi rb go rs java c cc cpp cxx h hpp hxx hh inl ipp tcc ixx cppm cs php swift kt scala m mm'.split(' '));
 const _DATA_EXTS = new Set(('json yaml yml toml ini env cfg conf config xml csv tsv sqlite db sql lock pem key crt cert log txt md sh bash bat ps1 html htm css scss proto graphql properties plist '
   + 'jinja2 j2 jinja tmpl tpl mustache hbs handlebars ejs liquid njk twig erb haml').split(' '));
 

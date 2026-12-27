@@ -50,6 +50,12 @@ This file is the reference for every CodeExam command-line option. Every option 
 #### `--build-index <path>`
 
 - **Does**: Builds a CodeExam index from a directory, a single file, a glob pattern, or `@filelist.txt` (one path per line).
+- **Twelve extensions added to the default set on 2026-12-27**: C++ headers named `.hh`, inline and template files `.inl` `.ipp` `.tcc`, C++20 module interfaces `.ixx` `.cppm` (all parsed as C++); TypeScript's `.mts` and `.cts`; Python type stubs `.pyi` (parsed as Python) and Cython declarations `.pxd`; Windows module-definition files `.def` and interface definitions `.idl` (both as text).
+  - Before that date a default build passed over all twelve. **An index built earlier does not contain them** and is not changed; `--index-extensions` shows what an index holds, and a rebuild picks them up. Two indexes of the same tree built on either side of the date differ for this reason.
+  - A `.pyi` stub beside its `.py` module does not displace it: an export still resolves to the module, and a package with both `__init__.py` and `__init__.pyi` is read from the `.py` (its `__all__` is the package's). A package shipped as stubs alone is read from the stubs. A stub's `def` lines are listed as functions, so a function count for a stub-heavy package rises.
+  - An `.idl` file's `import "unknwn.idl";` and `importlib("x.tlb")` are read as imports. A `.def` file's `EXPORTS` list is searchable text and is not read as exports.
+  - `.def` is also used for macro tables (LLVM, GCC); those are indexed as text like any other.
+  - How this was chosen: the 23 indexes here that record what a default build passed over showed 200 `.def`, 93 `.idl`, 21 `.pyi` and 3 `.inl` files, nearly all in one Windows sample tree and Spark, and none of the other eight. Those eight were added because they are plainly source, not because they were counted.
 - **Jupyter notebooks** (since 2026-12-23): `.ipynb` is in the default set, and a notebook is indexed as its code, not as JSON: code cells as Python, markdown cells as `# ` comments, a `# --- cell N (kind) ---` comment at each cell, outputs and images left out, every line at its line number in the notebook file.
   - The build ends with `Notebooks: N of M converted to code at the file's own line numbers` and lists any notebook whose line numbers are not the file's (format 3 and older, minified), with the reason. `.ipynb_checkpoints` folders are skipped.
   - See [`CODEEXAM_PROGRAMMING_LANGUAGES.md`](CODEEXAM_PROGRAMMING_LANGUAGES.md#jupyter-notebooks).
@@ -1010,6 +1016,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 #### `--census-imports`
 
 - **Does**: Ranked census of import targets across the indexed languages (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust) for one index; with `--multi-index <list>` it reduces across indexes, ranked by how many indexes import each target. Counts what indexed HTML and page templates load too (script, stylesheet and importmap tags; `--add-extensions .html,.htm` and the template type at build), and the output ends with a coverage line, including the HTML the build skipped (#27).
+- **IDL** (since 2026-12-27): an indexed `.idl` file's `import "unknwn.idl";`, `importlib("x.tlb")` and `#include` lines are counted with the C/C++ imports. `--bom` labels the first two "IDL import" and "IDL importlib"; they are classed external unless the named file is in the index, since no list of Windows SDK IDL files is kept.
 - **TypeScript `import type`** (fixed 2026-12-27): `import type { A } from 'x'` was also counted as a default import named `type`, one extra `x.default` row per statement. It no longer is, so `.default` counts for TypeScript code are lower than in a census taken before that date.
 - **Good for**: The corpus's de facto API map — what the code actually reaches for, and in a multi-index corpus which libraries all of it shares.
 - **Couples with**: `--multi-index`, `--filter`, `--max-results`, `-v` (per-index counts / example sites).

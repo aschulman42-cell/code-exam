@@ -29,6 +29,7 @@ const _LANG_BY_EXT = {
   '.go': 'go',
   '.c': 'c', '.h': 'c', '.cpp': 'c', '.hpp': 'c', '.cc': 'c', '.cxx': 'c',
   '.hh': 'c', '.hxx': 'c', '.cu': 'c', '.cuh': 'c', '.m': 'c', '.mm': 'c',
+  '.inl': 'c', '.ipp': 'c', '.tcc': 'c', '.ixx': 'c', '.cppm': 'c',
   '.ts': 'ts', '.tsx': 'ts', '.mts': 'ts', '.cts': 'ts',
   '.java': 'java', '.kt': 'java', '.cs': 'java', '.swift': 'java',
   '.lean': 'lean',

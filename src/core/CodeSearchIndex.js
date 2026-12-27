@@ -1544,7 +1544,7 @@ export class CodeSearchIndex {
     }
     // Try exact match, then with common extensions
     if (this.fileLines.has(resolved)) return resolved;
-    for (const ext of ['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '/index.js', '/index.ts']) {
+    for (const ext of ['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.mts', '.cts', '/index.js', '/index.ts']) {
       if (this.fileLines.has(resolved + ext)) return resolved + ext;
     }
     return null;
@@ -3133,15 +3133,16 @@ export class CodeSearchIndex {
     ];
 
     switch (ext) {
-      case '.py': case '.pyw': case '.ipynb':
+      case '.py': case '.pyw': case '.ipynb': case '.pyi':
         return pythonPatterns;
       case '.c': case '.cpp': case '.h': case '.hpp':
       case '.cc': case '.cxx': case '.c++': case '.h++': case '.hxx':
+      case '.hh': case '.inl': case '.ipp': case '.tcc': case '.ixx': case '.cppm':
         return cLikePatterns;
       case '.java':
         return javaPatterns;
       case '.js': case '.ts': case '.jsx': case '.tsx':
-      case '.mjs': case '.cjs': case '.hbs':
+      case '.mjs': case '.cjs': case '.mts': case '.cts': case '.hbs':
         return jsPatterns;
       case '.coffee':
         return [...coffeePatterns, ...jsPatterns];
@@ -5209,7 +5210,7 @@ export class CodeSearchIndex {
     if (cached) return cached;
     const ext = path.extname(filepath).toLowerCase();
     let vis;
-    if (/^\.(js|mjs|cjs|jsx|ts|tsx)$/.test(ext)) {
+    if (/^\.(js|mjs|cjs|jsx|ts|tsx|mts|cts)$/.test(ext)) {
       const lines = this.fileLines.get(filepath) || [];
       const exported = new Set();
       let explicit = false;
@@ -5241,7 +5242,7 @@ export class CodeSearchIndex {
         else if (/^\s*export\s+/.test(line)) explicit = true;   // re-exports, `export type`, ...
       }
       vis = { kind: 'js', explicit, exported };
-    } else if (/^\.(c|h|cc|cpp|cxx|hpp|hxx|h\+\+|c\+\+|m|mm)$/.test(ext)) {
+    } else if (/^\.(c|h|cc|cpp|cxx|hpp|hxx|hh|inl|ipp|tcc|ixx|cppm|h\+\+|c\+\+|m|mm)$/.test(ext)) {
       vis = { kind: 'c' };
     } else {
       vis = { kind: 'none' };
@@ -5277,7 +5278,7 @@ export class CodeSearchIndex {
     const defStem = stem(def.filepath);
     let named = false, module = false;
     const aliases = [];
-    if (/^\.(js|mjs|cjs|jsx|ts|tsx)$/.test(ext)) {
+    if (/^\.(js|mjs|cjs|jsx|ts|tsx|mts|cts)$/.test(ext)) {
       const rows = this._buildImportGraph().get(callerFilepath);
       if (!rows || rows.length === 0) return null;
       for (const r of rows) {

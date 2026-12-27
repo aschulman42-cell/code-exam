@@ -1377,6 +1377,11 @@ INDEX MANAGEMENT:
                              set (e.g. --add-extensions .xmlui,.xs,.md). Quote the
                              list if your shell treats a character specially:
                              --add-extensions ".jinja2,.tmpl"
+                             The default set gained .hh .inl .ipp .tcc .ixx
+                             .cppm .mts .cts .pyi .pxd .def .idl on
+                             2026-12-27; an index built before that has none
+                             of them (--index-extensions shows what an index
+                             holds).
                              Dependency and build files (package.json and
                              lockfiles, pyproject/Cargo/go.mod, Makefile,
                              CMakeLists.txt, Dockerfile, .csproj, ...) are

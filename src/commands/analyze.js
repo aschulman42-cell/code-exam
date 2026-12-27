@@ -816,9 +816,9 @@ function _escRe(s) {
  */
 export function detectLanguage(filepath) {
   const ext = extname(filepath).toLowerCase();
-  if (ext === '.py' || ext === '.pyw' || ext === '.ipynb') return 'python';
+  if (ext === '.py' || ext === '.pyw' || ext === '.ipynb' || ext === '.pyi') return 'python';
   if (ext === '.c' || ext === '.h') return 'c';
-  if (ext === '.cpp' || ext === '.cc' || ext === '.cxx' || ext === '.hpp' || ext === '.hxx' || ext === '.h++') return 'cpp';
+  if (['.cpp', '.cc', '.cxx', '.hpp', '.hxx', '.hh', '.inl', '.ipp', '.tcc', '.ixx', '.cppm', '.h++', '.c++'].includes(ext)) return 'cpp';
   if (ext === '.java') return 'java';
   if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') return 'javascript';
   if (ext === '.ts' || ext === '.tsx' || ext === '.mts' || ext === '.cts') return 'javascript';

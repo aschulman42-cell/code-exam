@@ -854,7 +854,7 @@ export async function doPromptCatalog(index, args) {
 // JS/TS only — uses tree-sitter.
 // ============================================================================
 
-const _EXPANSION_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+const _EXPANSION_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts']);
 
 // Separator that appears between branches of an expanded composite. Distinct
 // enough that users can spot it in rendered text or grep for it.

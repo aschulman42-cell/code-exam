@@ -287,7 +287,7 @@ function classifyUrl(url) {
 // usually config/vars, so there's no path to reconcile — the value is surfacing
 // the boundary and which side the code implements.
 
-const _C_EXTS = new Set(['.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.hh', '.hxx', '.m', '.mm']);
+const _C_EXTS = new Set(['.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.hh', '.hxx', '.inl', '.ipp', '.tcc', '.ixx', '.cppm', '.m', '.mm']);
 
 const _SOCKET_PATTERNS = {
   c: [

@@ -287,6 +287,17 @@ independently-operable panels that redesign is built toward.
   earlier rebuilds its `vocabulary.json` on first use. A notebook indexed since 2026-12-23
   carries no image data or cell ids at all (next entry but one); this rule still serves
   older indexes and other files with embedded data.
+- **An index built before 2026-12-27 is missing twelve kinds of file** that a default build
+  now takes in: `.hh`, `.inl`, `.ipp`, `.tcc`, `.ixx`, `.cppm` (C++), `.mts`, `.cts`
+  (TypeScript), `.pyi`, `.pxd` (Python stubs, Cython declarations), `.def`, `.idl` (Windows
+  module definitions and interface definitions, as text). Nothing in an older index says so
+  unless it was built after #191, in which case its record of passed-over extensions lists
+  them; `--index-extensions` shows what an index holds. Function, import and file counts of
+  the same tree differ across that date. Still not read: a `.def` file's `EXPORTS` list as
+  exports, an `.idl` interface as a declared surface, a C++20 `export` as an export, and a
+  `.pyi` stub as a package's surface when the `.py` is also present. Only four of the twelve
+  were seen in the indexes here (`.def`, `.idl`, `.pyi`, `.inl`); the other eight were tried
+  on a small fixture and on no real tree.
 - **A Jupyter notebook is indexed as its code, with limits** (since 2026-12-23): an index built
   earlier holds each notebook as JSON text, with no functions, until it is rebuilt. A notebook
   the build cannot follow line by line (format 3 and older, minified) is still converted, but

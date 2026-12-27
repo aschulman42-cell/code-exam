@@ -45,15 +45,16 @@ const FAMILIES = {
 };
 
 const EXT_FAMILY = {
-  '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'js', '.ts': 'js', '.tsx': 'js',
-  '.c': 'c', '.h': 'c', '.cpp': 'c', '.cc': 'c', '.cxx': 'c', '.hpp': 'c', '.hxx': 'c',
+  '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'js', '.ts': 'js', '.tsx': 'js', '.mts': 'js', '.cts': 'js',
+  '.c': 'c', '.h': 'c', '.cpp': 'c', '.cc': 'c', '.cxx': 'c', '.hpp': 'c', '.hxx': 'c', '.hh': 'c',
+  '.inl': 'c', '.ipp': 'c', '.tcc': 'c', '.ixx': 'c', '.cppm': 'c',
   '.h++': 'c', '.c++': 'c', '.m': 'c', '.mm': 'c', '.java': 'c',
   '.cs': 'cs',
   '.kt': 'kotlin', '.kts': 'kotlin', '.scala': 'kotlin', '.swift': 'kotlin',
   '.rs': 'rust',
   '.go': 'go',
   '.php': 'php',
-  '.py': 'python', '.pyw': 'python', '.ipynb': 'python',
+  '.py': 'python', '.pyw': 'python', '.ipynb': 'python', '.pyi': 'python',
   '.pl': 'perl', '.pm': 'perl', '.awk': 'perl',
   '.rb': 'hash', '.coffee': 'hash',
   '.lua': 'lua',

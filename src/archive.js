@@ -967,12 +967,13 @@ const _SKIP_ARCHIVE_ENTRIES = new Set([
 const _SOURCE_LIKE_EXTENSIONS = new Set([
   // C/C++
   '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.hxx', '.c++', '.h++',
+  '.hh', '.inl', '.ipp', '.tcc', '.ixx', '.cppm', '.def', '.idl',
   // Python
-  '.py', '.pyw', '.pyx', '.ipynb',
+  '.py', '.pyw', '.pyx', '.ipynb', '.pyi', '.pxd',
   // Java/Kotlin
   '.java', '.kt', '.kts',
   // JavaScript/TypeScript
-  '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs',
+  '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts',
   '.coffee', '.hbs',
   // Go/Rust
   '.go', '.rs',

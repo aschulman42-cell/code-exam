@@ -56,6 +56,11 @@ export function findPackages(index) {
     const n = norm(fp);
     if (/(^|\/)__init__\.pyi?$/i.test(n)) {
       const dir = n.replace(/(^|\/)__init__\.pyi?$/i, '');
+      // A stub beside the module (__init__.pyi next to __init__.py) does not displace it:
+      // the module is what runs, and its __all__ is the package's. A stub-only package
+      // (a compiled extension shipped with .pyi) is read from the stub.
+      const had = pkgs.get(dir);
+      if (had && /\.py$/i.test(norm(had.initFile)) && /\.pyi$/i.test(n)) continue;
       pkgs.set(dir, {
         dir,
         dotted: dir.split('/').filter(Boolean).join('.'),

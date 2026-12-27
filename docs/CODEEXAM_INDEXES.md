@@ -29,7 +29,10 @@ network log (#161); Fiddler `.saz` captures are planned as well.
   [`CODEEXAM_PROGRAMMING_LANGUAGES.md`](CODEEXAM_PROGRAMMING_LANGUAGES.md#jupyter-notebooks).
 - **Extensions.** After a build, CodeExam reports any *text* extensions it found but did **not**
   index by default and tips the `--add-extensions <list>` you'd rebuild with to include them
-  (#191); `--extensions` and `--exclude-extensions` set the extension set explicitly. HTML is
+  (#191); `--extensions` and `--exclude-extensions` set the extension set explicitly. Twelve
+  extensions joined the default set on 2026-12-27 (`.hh .inl .ipp .tcc .ixx .cppm .mts .cts
+  .pyi .pxd .def .idl`); an index built before then does not contain such files, and
+  `--index-extensions` shows what an index holds. HTML is
   not in the default set, by choice (generated HTML such as docs builds and coverage reports
   is common and large, and the indexer has no per-file size cap); `--bom` and
   `--census-imports` read the script, stylesheet and importmap tags of *indexed* HTML and of

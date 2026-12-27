@@ -119,9 +119,13 @@ export function parseFuncSpec(spec) {
 export const EXT_TO_LANG = {
   '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp',
   '.hxx': 'cpp', '.h++': 'cpp', '.c++': 'cpp',
+  // Headers by another name, inline/template implementation files, C++20 module interfaces
+  // (default-extensions-import-export-files).
+  '.hh': 'cpp', '.inl': 'cpp', '.ipp': 'cpp', '.tcc': 'cpp', '.ixx': 'cpp', '.cppm': 'cpp',
   '.c': 'c', '.h': 'cpp',  // .h -> cpp: C++ parser handles both
   '.java': 'java',
-  '.py': 'python', '.pyw': 'python',
+  '.py': 'python', '.pyw': 'python', '.pyi': 'python',
+  '.mts': 'typescript', '.cts': 'typescript',
   '.ipynb': 'python',  // a notebook is converted to its code at build (core/notebook.js)
   '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascript',
   '.coffee': 'javascript',
@@ -289,12 +293,16 @@ const _SUB_TOKEN_NOISE = new Set([
 export const DEFAULT_EXTENSIONS = new Set([
   // C/C++
   '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.hxx', '.c++', '.h++',
-  // Python (.ipynb: a Jupyter notebook, converted to its code at build, core/notebook.js)
-  '.py', '.pyw', '.pyx', '.ipynb',
+  '.hh', '.inl', '.ipp', '.tcc', '.ixx', '.cppm',
+  // Windows module-definition files (a DLL's EXPORTS list) and IDL: indexed as text
+  '.def', '.idl',
+  // Python (.ipynb: a Jupyter notebook, converted to its code at build, core/notebook.js;
+  // .pyi: type stubs; .pxd: Cython declarations)
+  '.py', '.pyw', '.pyx', '.ipynb', '.pyi', '.pxd',
   // Java/Kotlin
   '.java', '.kt', '.kts',
   // JavaScript/TypeScript
-  '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs',
+  '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts',
   '.coffee', '.hbs',
   // Go/Rust
   '.go', '.rs',

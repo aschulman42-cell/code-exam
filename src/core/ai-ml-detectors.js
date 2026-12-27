@@ -685,7 +685,7 @@ class _AIMLMethods {
     // CUDA launch/qualifier syntax (`__global__`, `<<<…>>>`, `cudaLaunchKernel`)
     // exists ONLY in C/C++ — gating CUDA markers to C/C++ files stops them
     // matching e.g. a `'<<<%s>>>'` string in a Python simulator.
-    const reCppExt = /\.(cu|cuh|c|cc|cpp|cxx|c\+\+|h|hh|hpp|hxx|h\+\+|inl|ipp)$/i;
+    const reCppExt = /\.(cu|cuh|c|cc|cpp|cxx|c\+\+|h|hh|hpp|hxx|h\+\+|inl|ipp|tcc|ixx|cppm)$/i;
     for (const [filepath, lines] of this._scanLines()) {
       const isCpp = reCppExt.test(filepath);
       const fileHasTritonNumba = lines.some(l =>

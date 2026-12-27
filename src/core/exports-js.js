@@ -227,7 +227,8 @@ function fileAccess(index) {
   /** A path as written in a package.json or an import, to a file of the index, or null. */
   const resolve = (p0) => {
     const p = tidy(p0);
-    for (const c of [p, p + '.js', p + '.mjs', p + '.cjs', p + '.ts', p + '.tsx', p + '.jsx', p + '/index.js', p + '/index.mjs', p + '/index.cjs', p + '/index.ts', p + '/index.tsx']) {
+    for (const c of [p, p + '.js', p + '.mjs', p + '.cjs', p + '.ts', p + '.tsx', p + '.jsx', p + '.mts', p + '.cts',
+      p + '/index.js', p + '/index.mjs', p + '/index.cjs', p + '/index.ts', p + '/index.tsx', p + '/index.mts', p + '/index.cts']) {
       if (F.has(c) && !isDts(c) && !c.endsWith('.json')) return c;
     }
     // `./x.js` written, `x.ts` indexed (a TypeScript source tree).

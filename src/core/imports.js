@@ -181,8 +181,10 @@ export function extractImports(index, opts = {}) {
 // .xs is xmlui's JavaScript-dialect script file — plain JS import syntax
 // (bom-small-fixes-sweep-residue: the .xmlui_code index read "no extractable
 // files" while holding a JS-dialect corpus).
-export function isJsFile(filepath) { return /\.(?:jsx?|tsx?|mjs|cjs|xs)$/i.test(filepath); }
-export function isCFile(filepath) { return /\.(?:c|h|cc|hh|cpp|hpp|cxx|hxx|inl)$/i.test(filepath); }
+export function isJsFile(filepath) { return /\.(?:jsx?|tsx?|mjs|cjs|mts|cts|xs)$/i.test(filepath); }
+export function isCFile(filepath) { return /\.(?:c|h|cc|hh|cpp|hpp|cxx|hxx|inl|ipp|tcc|ixx|cppm)$/i.test(filepath); }
+/** COM / MIDL interface definitions: indexed as text, read for their own import statement. */
+export function isIdlFile(filepath) { return /\.idl$/i.test(filepath); }
 export function isJavaFile(filepath) { return /\.(?:java|kt|kts)$/i.test(filepath); }
 export function isCSharpFile(filepath) { return /\.cs$/i.test(filepath); }
 export function isHtmlFile(filepath) { return /\.(?:html?|xhtml)$/i.test(filepath); }
@@ -504,8 +506,43 @@ export function extractCSharpImports(lines, filepath) {
   return rows;
 }
 
+/**
+ * IDL (default-extensions-import-export-files): `import "unknwn.idl";` (several
+ * names may share one statement), `importlib("stdole2.tlb")` inside a library
+ * block, and the preprocessor's #include. An IDL import is always a quoted
+ * name and says nothing about local versus system, so it is not `relative`:
+ * on the Windows samples every one sampled names an SDK file. Rows are
+ * lang 'c' with idl: true; an importlib row also carries typeLib: true.
+ * A cpp_quote("#include ...") is text passed to the generated header, not an
+ * import of the IDL file, and is not read.
+ */
+export function extractIdlImports(lines, filepath, opts = {}) {
+  const rows = [];
+  const row = (module, i, extra) => rows.push({
+    target: module, file: filepath, line: i + 1,
+    module, name: null, alias: null, relative: false, star: false, lang: 'c', idl: true, ...extra,
+  });
+  for (let i = 0; i < lines.length; i++) {
+    const line = (lines[i] || '').replace(/\r+$/, '');
+    if (/^\s*\/\//.test(line)) continue;
+    const im = /^\s*import\s+((?:"[^"]+"\s*,\s*)*"[^"]+")\s*;/.exec(line);
+    if (im) { for (const q of im[1].match(/"[^"]+"/g)) row(q.slice(1, -1), i); continue; }
+    const inc = /^\s*#\s*include\s*(<([^>]+)>|"([^"]+)")/.exec(line);
+    if (inc) {
+      const relative = inc[3] != null;
+      if (relative && !opts.includeRelative) continue;
+      row((inc[2] || inc[3]).trim(), i, { relative });
+      continue;
+    }
+    const lib = /\bimportlib\s*\(\s*"([^"]+)"\s*\)/g; let m;
+    while ((m = lib.exec(line))) row(m[1], i, { typeLib: true });
+  }
+  return rows;
+}
+
 /** Per-language dispatch for one file; null when the language has no extractor yet. */
 export function extractFileImports(lines, filepath, opts = {}) {
+  if (isIdlFile(filepath)) return extractIdlImports(lines, filepath, opts);
   if (isPythonFile(filepath)) return extractPythonImports(lines, filepath, opts).map((r) => ({ lang: 'py', ...r }));
   if (isJsFile(filepath)) return extractJsImports(lines, filepath, opts);
   if (isCFile(filepath)) return extractCImports(lines, filepath, opts);
@@ -1545,6 +1582,9 @@ export function classifyImportRow(row, facts) {
     // `#include <curl/curl.h>` with `target_link_libraries(app curl)`.
     const libGuess = _pkgKey(normMod.split('/')[0].replace(/\.(?:h|hpp|hh)$/i, ''));
     if (libGuess && facts.depKeys.has(libGuess)) return { cls: 'third-party', source: `declared in an indexed build file (\`${normMod.split('/')[0]}\`)` };
+    // An IDL import names a file by a quoted string and says nothing of where it lives.
+    if (row.idl && row.typeLib) return { cls: 'external', source: 'IDL importlib (a type library); no index match' };
+    if (row.idl && /\.idl$/i.test(normMod)) return { cls: 'external', source: 'IDL import; no standard-list or index match' };
     return { cls: 'external', source: 'angle include; no standard-list or index match' };
   }
   if (row.lang === 'go') {
