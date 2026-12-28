@@ -1805,8 +1805,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              (vs need a hand-written loader). Honors --filter.
   --census-imports           Ranked import census: what the code actually
                              imports across the indexed languages (Python,
-                             JS/TS, C/C++, Java/Kotlin, C#, Go, Rust), plus
-                             what indexed HTML and page templates load by
+                             JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift,
+                             Scala), plus what indexed HTML and page templates load by
                              script/link/importmap tags; --bom classifies
                              them. With
                              --multi-index <list> it reduces ACROSS indexes —
@@ -1815,8 +1815,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              -v drills per-index counts / example sites.
   --bom                      Bill of materials: every import/include across
                              the indexed languages (Python, JS/TS, C/C++,
-                             Java/Kotlin, C#, Go, Rust), plus script/link/
-                             importmap tags in indexed HTML and page
+                             Java/Kotlin, C#, Go, Rust, Swift, Scala), plus
+                             script/link/importmap tags in indexed HTML and page
                              templates (--add-extensions .html,.htm,... at
                              build), and run-time dynamic loads (dlopen,
                              LoadLibrary, Class.forName, importlib,
@@ -1876,8 +1876,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              Honors --filter (holder or path), --max-results;
                              -v shows sites and spellings.
   --exports [pkg]            Declared-exports catalog (Python, Java/Kotlin,
-                             JavaScript/TypeScript, C/C++, Go, Rust, C#):
-                             what each package SAYS its public API is,
+                             JavaScript/TypeScript, C/C++, Go, Rust, C#,
+                             Swift, Scala): what each package SAYS its public API is,
                              tier-marked and resolved to definition sites.
                              Python: A __all__/@*_export, B __init__
                              re-exports, C heuristic floor. Java/Kotlin: read

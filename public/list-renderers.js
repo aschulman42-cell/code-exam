@@ -3909,7 +3909,7 @@ export function renderBomList(container, data, { onRowClick } = {}) {
   container.innerHTML = '';
   const d = data || {};
   const s = d.summary || {};
-  if (!d.sites) { container.innerHTML = '<div class="list-placeholder">No imports extracted. Languages covered: Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, plus script/link tags in indexed HTML and page templates.</div>'; return; }
+  if (!d.sites) { container.innerHTML = '<div class="list-placeholder">No imports extracted. Languages covered: Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift, Scala, plus script/link tags in indexed HTML and page templates.</div>'; return; }
   const langs = Object.entries(d.filesByLang || {}).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${n} ${l}`).join(', ');
   noteLine(container, `${d.sites} import site(s) across ${langs}. Classes: internal ${s.internal || 0} · stdlib ${s.stdlib || 0} · third-party ${s['third-party'] || 0} · vendored ${s.vendored || 0}${d.platform ? ` · platform ${s.platform || 0}` : ''}${d.catalogued ? ` · catalogued ${s.catalogued || 0}` : ''} · external ${s.external || 0}${d.htmlSites ? ` (${d.htmlSites} from HTML/template tags)` : ''}. Every row names its reason (hover); click a row for its sites.`, { strong: true });
 
@@ -3955,7 +3955,7 @@ export function renderBomList(container, data, { onRowClick } = {}) {
     catalogList(d.platform, 'platform', 'Platform', `imports a library catalogued as a platform in ${file} provides: by name, not checked against the build's include path or the SDK version`, nP > 0 || nC === 0);
     catalogList(d.catalogued, 'catalogued', 'Catalogued', `imports a library in ${file} provides: by the library's name, not checked against the build, the version, or whether the name used is in the library`, nC > 0);
   } else if (d.platformAskable) {
-    noteLine(container, `${d.platformAskable} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#). Start the GUI with --exports-catalog <file> (a catalog written with --exports --emit-catalog; add --all-headers for a C/C++ SDK, --as-platform for a platform's own libraries) and they are listed apart, as platform or catalogued.`);
+    noteLine(container, `${d.platformAskable} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#, Swift, Scala). Start the GUI with --exports-catalog <file> (a catalog written with --exports --emit-catalog; add --all-headers for a C/C++ SDK, --as-platform for a platform's own libraries) and they are listed apart, as platform or catalogued.`);
   }
 
   if ((d.vendorSubtrees || []).length) {
@@ -4033,7 +4033,7 @@ export function renderBomList(container, data, { onRowClick } = {}) {
   }
 
   const cov = bomSubsection(container, 'Coverage', null, { hint: 'what this report reads, and what it does not' });
-  noteLine(cov, 'Import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go and Rust, plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML and most template types need --add-extensions at build), and run-time dynamic loads with a literal target. A file under a vendored directory is skipped at build, so a library loaded from one is reported from the tag alone. Manifests (package manifests and build files: .vcxproj, CMake, Makefile), lockfiles and license documents are indexed by name; of the lockfiles, package-lock.json, Pipfile.lock, composer.lock, go.sum, Cargo.lock and poetry.lock are read. Copyright holders — the in-tree half — are the Copyrights accordion below.');
+  noteLine(cov, 'Import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift and Scala, plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML and most template types need --add-extensions at build), and run-time dynamic loads with a literal target. A file under a vendored directory is skipped at build, so a library loaded from one is reported from the tag alone. Manifests (package manifests and build files: .vcxproj, CMake, Makefile), lockfiles and license documents are indexed by name; of the lockfiles, package-lock.json, Pipfile.lock, composer.lock, go.sum, Cargo.lock and poetry.lock are read. Copyright holders — the in-tree half — are the Copyrights accordion below.');
   if (d.htmlNote) noteLine(cov, d.htmlNote);
   // A language whose imports had no manifest of its kind to be checked against (said once, not on each row).
   for (const n of d.noManifestFor || []) noteLine(cov, n.note);

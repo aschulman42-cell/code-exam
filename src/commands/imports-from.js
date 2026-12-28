@@ -30,7 +30,7 @@ import { buildCJoinContext, classifyCInclude, cIncludeRows, cDynamicLoads, cDyna
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
-import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote } from '../core/exports-java.js';
+import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote, isJvmImportRow } from '../core/exports-java.js';
 import { namedModels } from '../core/exports-named.js';
 import { joinNamedIndexes, renderNamedJoin } from './exports-named.js';
 import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE } from '../core/exports-js.js';
@@ -55,7 +55,7 @@ function joinJava(index, B, bPath, jctx, aRows) {
   const byUser = new Map();   // importing library -> { resolved, restricted, private, notfound }
   let totalSites = 0, starImports = 0, ownSites = 0;
   for (const row of aRows) {
-    if (row.lang !== 'java' && row.lang !== 'kotlin') continue;
+    if (!isJvmImportRow(row)) continue;       // Java, Kotlin, and Scala imports of Java classes
     const v = classifyJavaImport(jctx, row);
     if (!v) continue;
     const user = aLibrary.get(row.file) || '(no library)';
@@ -195,7 +195,7 @@ export function doImportsFrom(index, args) {
     javaJoin && { sites: javaJoin.totalSites, render: () => renderJavaJoin(index, bPath, jctx, javaJoin, args) },
     jsJoin && { sites: jsJoin.totalSites, render: () => renderJsJoin(index, bPath, jsctx, jsJoin, args) },
     cJoin && { sites: cJoin.totalSites, render: () => renderCJoin(index, bPath, cctx, cJoin, args) },
-    // B's Go, Rust or C#, if any: joined by the name the language says is exported (exports-named.js).
+    // B's Go, Rust, C#, Swift or Scala, if any: joined by the name the language says is exported (exports-named.js).
     ...namedModels(B).map(({ d }) => { const nj = joinNamedIndexes(index, B, d); return { sites: nj.totalSites, render: () => renderNamedJoin(index, bPath, d, nj, args) }; }),
   ].filter(Boolean);
   if (roots.aliases.size === 0) {

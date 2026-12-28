@@ -40,6 +40,7 @@
  */
 
 import { isJavaFile } from './imports.js';
+import { extractScalaExports } from './exports-scala.js';
 
 const norm = (fp) => String(fp).replace(/\\/g, '/');
 const stripCr = (s) => (s || '').replace(/\r+$/, '');
@@ -252,6 +253,14 @@ export function extractJavaExports(index) {
     libraries.set(g.name, { name: g.name, module: g.module, moduleShort, files: g.files.length, packages: new Set(g.pkgs.size ? g.pkgs : g.allPkgs) });
     for (const fp of g.files) fileLibrary.set(fp, g.name);
   }
+  // A Scala file of the same module (<module>/src/<set>/scala/) is that library's own file: its import of a Java
+  // class beside it is not use from outside.
+  for (const fp of index.fileLines.keys()) {
+    if (!/\.scala$/i.test(fp)) continue;
+    const m = /^(?:(.*?)\/)?src\/[^/]+\/scala\//.exec(norm(fp));
+    const g = m && groups.get('m:' + (m[1] || ''));
+    if (g) fileLibrary.set(fp, g.name);
+  }
 
   // --- Convention: does this code mark its API, and which way.
   const counts = {}; let marked = 0; let affirmed = 0;
@@ -342,7 +351,30 @@ function undeclaredSubpackage(pkg, rest) {
   return k > 0 ? { subpackage: [pkg, ...rest.slice(0, k)].join('.'), name: rest.slice(k).join('.') } : null;
 }
 
-const isJavaRow = (r) => r && (r.lang === 'java' || r.lang === 'kotlin');
+// Scala imports are read here too (exports-catalog-swift-scala, 2026-12-28): Scala code uses Java classes by the same
+// import path. A Scala import that names no Java type of the package is not reported as missing: a package is often
+// declared in both languages, and whether a Scala type of that name exists is the Scala join's to say.
+const isJavaRow = (r) => r && (r.lang === 'java' || r.lang === 'kotlin' || (r.lang === 'scala' && !r.relative));
+export const isJvmImportRow = isJavaRow;
+const notScalaMiss = (row, v) => (v && row.lang === 'scala' && v.verdict === 'notfound' ? null : v);
+
+// A Java file's import that names a Scala type is not a missing Java type: the Scala join has it. Measured on Spark,
+// whose Java tests import Scala classes of packages that only Scala files declare (org.apache.spark.mllib.linalg.Vector).
+const scalaNames = new WeakMap();
+function scalaTypeNames(key, units) {
+  let set = scalaNames.get(key);
+  if (!set) { set = new Set(); for (const [pkg, names] of units()) for (const n of names) set.add(`${pkg}.${n}`); scalaNames.set(key, set); }
+  return set;
+}
+function namesScalaType(set, row) {
+  if (!set.size) return false;
+  const segs = String((row && row.target) || '').replace(/\.\*$/, '').split('.');
+  for (let n = segs.length; n >= 2; n--) if (set.has(segs.slice(0, n).join('.'))) return true;
+  return false;
+}
+const scalaInIndex = (B) => scalaTypeNames(B, function* () { for (const L of extractScalaExports(B).libraries.values()) for (const U of L.units.values()) yield [U.label, U.names.keys()]; });
+const scalaInCatalog = (catalog) => scalaTypeNames(catalog, function* () { for (const e of Object.values(catalog.libraries || {})) if (e && e.language === 'scala') for (const [pkg, u] of Object.entries(e.units || {})) yield [pkg, Object.keys(u.names || {})]; });
+const notScalaType = (v, set, row) => (v && v.verdict === 'notfound' && namesScalaType(set, row) ? null : v);
 
 /** The join context of a live provider index: what it declares, and its lines for member checks. */
 export function buildJavaJoinContext(B) {
@@ -367,6 +399,10 @@ function hasMember(ctx, T, member) {
  *   star        an import of a whole package: counted, not judged
  */
 export function classifyJavaImport(ctx, row) {
+  const v = notScalaMiss(row, classifyJavaImport0(ctx, row));
+  return v && v.verdict === 'notfound' && ctx.B ? notScalaType(v, scalaInIndex(ctx.B), row) : v;
+}
+function classifyJavaImport0(ctx, row) {
   const r = resolveTarget(row, (p) => ctx.packageSet.has(p));
   if (!r) return null;
   const { pkg, rest, star } = r;
@@ -448,6 +484,10 @@ export function javaCatalogIndex(catalog) {
  * checked (`memberUnchecked`): a catalog holds types, and --imports-from reads the live index.
  */
 export function classifyJavaAgainstCatalog(catalog, px, row) {
+  const v = notScalaMiss(row, classifyJavaAgainstCatalog0(catalog, px, row));
+  return v && v.verdict === 'notfound' ? notScalaType(v, scalaInCatalog(catalog), row) : v;
+}
+function classifyJavaAgainstCatalog0(catalog, px, row) {
   if (!isJavaRow(row)) return null;
   const r = resolveTarget(row, (p) => px.has(p));
   if (!r) return null;

@@ -154,7 +154,7 @@ data), then:
   (the **"Used by"** column in the GUI Exports pane), surfacing public surface that nobody imports.
 
 Coverage differs by direction: **import** extraction is multi-language (Python, JS/TS, C, Java,
-C#, Go, Rust), while **export** extraction covers **Python and, since 2026-12-26, Java/Kotlin**
+C#, Go, Rust, and since 2026-12-28 Swift and Scala), while **export** extraction covers **Python and, since 2026-12-26, Java/Kotlin**
 (per type, from the code's own API markers; a Java library is a catalog entry keyed
 `java:<library>`, and an import of a type its authors marked as not their stable API gets its own
 verdict, `restricted`), **and, since 2026-12-27, JavaScript/TypeScript** (per package and subpath:

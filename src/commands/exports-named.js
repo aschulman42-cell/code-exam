@@ -1,4 +1,4 @@
-// exports-named.js — what --exports and --imports-from print for Go, Rust and C# (the languages that state their own exports)
+// exports-named.js — what --exports and --imports-from print for Go, Rust, C#, Swift and Scala (the languages that state their own exports)
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).

@@ -153,7 +153,8 @@ export function extractImports(index, opts = {}) {
       : isPythonFile(filepath) ? 'py' : isJsFile(filepath) ? 'js'
         : isCFile(filepath) ? 'c' : isJavaFile(filepath) ? 'java'
           : (isHtmlFile(filepath) || isTemplateFile(filepath)) ? 'html'
-            : isGoFile(filepath) ? 'go' : isRustFile(filepath) ? 'rust' : 'cs';
+            : isGoFile(filepath) ? 'go' : isRustFile(filepath) ? 'rust'
+              : isSwiftFile(filepath) ? 'swift' : isScalaFile(filepath) ? 'scala' : 'cs';
     filesByLang[lang] = (filesByLang[lang] || 0) + 1;
     if (lang === 'py') pyFiles++;
     rows.push(...got);
@@ -192,6 +193,157 @@ export function isCSharpFile(filepath) { return /\.cs$/i.test(filepath); }
 export function isHtmlFile(filepath) { return /\.(?:html?|xhtml)$/i.test(filepath); }
 export function isGoFile(filepath) { return /\.go$/i.test(filepath); }
 export function isRustFile(filepath) { return /\.rs$/i.test(filepath); }
+export function isSwiftFile(filepath) { return /\.swift$/i.test(filepath); }
+export function isScalaFile(filepath) { return /\.(?:scala|sc)$/i.test(filepath); }
+
+// exports-catalog-swift-scala (2026-12-28): Swift and Scala had no import
+// reader, so the census and the bill of materials left their files out.
+
+/**
+ * Swift: `import Module`, `import Module.Submodule`, `import struct Module.Name`
+ * (also class, enum, protocol, typealias, func, let, var), with any attributes
+ * before it (`@testable`, `@preconcurrency`, `@_exported`). `module` is the
+ * first segment: the thing a package provides. Conditional compilation
+ * (`#if canImport(X)`) is not evaluated: every branch's imports are read.
+ */
+export function extractSwiftImports(lines, filepath) {
+  const rows = [];
+  let block = false;
+  for (let i = 0; i < lines.length; i++) {
+    let s = String(lines[i]);
+    if (block) { const e = s.indexOf('*/'); if (e < 0) continue; s = s.slice(e + 2); block = false; }
+    s = stripSlashComment(s);
+    const b = s.indexOf('/*');
+    if (b >= 0) { if (s.indexOf('*/', b) < 0) block = true; s = s.slice(0, b); }
+    const m = /^\s*((?:@\w+(?:\([^)]*\))?\s+)*)import\s+(?:(typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*;?\s*$/.exec(s);
+    if (!m) continue;
+    const segs = m[3].split('.');
+    rows.push({
+      target: m[3], file: filepath, line: i + 1, module: segs[0],
+      name: m[2] ? segs[segs.length - 1] : null, alias: null, relative: false, star: false, lang: 'swift',
+      ...(/@testable\b/.test(m[1]) ? { testable: true } : {}),
+    });
+  }
+  return rows;
+}
+
+/**
+ * The lines of a Scala file with comments removed (block comments nest) and
+ * the text of string literals emptied, a """ string over several lines
+ * included: such a string often holds other code (SQL, Python).
+ */
+export function scalaClean(lines) {
+  const out = new Array(lines.length);
+  let block = 0, triple = false;
+  for (let n = 0; n < lines.length; n++) {
+    const s = String(lines[n]); let o = ''; let str = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (block) { if (c === '/' && s[i + 1] === '*') { block++; i++; } else if (c === '*' && s[i + 1] === '/') { block--; i++; } continue; }
+      if (triple) { if (s.startsWith('"""', i)) { let k = i; while (s[k] === '"') k++; triple = false; o += '"'; i = k - 1; } continue; }
+      if (str) { if (c === '\\') i++; else if (c === '"') { str = false; o += '"'; } continue; }
+      if (c === '/' && s[i + 1] === '/') break;
+      if (c === '/' && s[i + 1] === '*') { block = 1; i++; continue; }
+      if (c === '"') { if (s.startsWith('"""', i)) { triple = true; i += 2; } else str = true; o += '"'; continue; }
+      if (c === "'") { const m = /^'(?:\\u[0-9a-fA-F]{4}|\\.|[^'\\])'/.exec(s.slice(i)); if (m) { o += "''"; i += m[0].length - 1; continue; } }
+      o += c;
+    }
+    out[n] = o;
+  }
+  return out;
+}
+
+/**
+ * Scala 2 and 3: `import a.b.C`, `import a.b.{C, D => E, _}`, `import a.b._`,
+ * `import a.b.*`, `import a.b.C as T`, `import a.b.given`, several paths on
+ * one statement, and a brace list over several lines. One row per name;
+ * a wildcard is a `star` row for its package or object.
+ *
+ * Scala also imports from values (`import spark.implicits._`) and resolves a
+ * path against the packages the file is in (`import sql.Row` inside
+ * `package org.apache.spark`). So each row carries `scope`, the file's
+ * packages from the innermost out, and an import whose first segment is a
+ * name the file itself declares (a class, object, value or parameter), or a
+ * wildcard import of a single name, is marked `relative` and held back unless
+ * includeRelative: it is not an import of a library.
+ */
+export function extractScalaImports(lines, filepath, opts = {}) {
+  const rows = [];
+  const MAX_JOIN = joinLimit(opts);
+  const clean = scalaClean(lines);
+  // The packages the file is in: `package a.b` then `package c` is a.b.c, and the names of a.b.c and of a.b
+  // are in scope (not those of `a`: only a package named by a package line is opened).
+  let pkg = '';
+  const scope = [];
+  const local = new Set();
+  for (const s of clean) {
+    let m;
+    if ((m = /^\s*package\s+([A-Za-z_][\w.]*)\s*(?:\{.*)?$/.exec(s)) && !/^\s*package\s+object\b/.test(s)) { pkg = pkg ? `${pkg}.${m[1]}` : m[1]; scope.unshift(pkg); }
+    const decl = /\b(?:val|var|def|object|class|trait|enum|given)\s+([A-Za-z_]\w*)/g;
+    while ((m = decl.exec(s))) local.add(m[1]);
+    const param = /[(,]\s*(?:(?:implicit|using|private|protected|override|val|var|final)\s+)*([a-z_]\w*)\s*:/g;
+    while ((m = param.exec(s))) local.add(m[1]);
+  }
+  const push = (module0, name, alias, star, line) => {
+    const rooted = module0.startsWith('_root_.');          // `_root_.io.netty`: from the top, whatever the file is in
+    const module = rooted ? module0.slice(7) : module0;
+    const segs = module.split('.'); const first = segs[0];
+    const cap = segs.findIndex((x) => /^[A-Z]/.test(x));
+    // Not a library path: a name the file declares; a capitalised first segment (an object or class: packages are
+    // lower-case by convention); a wildcard import of a single name; or a segment written lowerCamel before any
+    // class name (sparkSession.implicits._, testImplicits._), which is a value the file inherits.
+    const relative = !rooted && (local.has(first) || cap === 0 || (star && segs.length === 1)
+      || (cap < 0 ? segs : segs.slice(0, cap)).some((x) => /^[a-z]+[A-Z]/.test(x))
+      || (segs.length === 1 && !name && /^[a-z]+[A-Z]/.test(first)));
+    if (relative && !opts.includeRelative) return;
+    rows.push({ target: star ? `${module}.*` : name ? `${module}.${name}` : module, file: filepath, line, module, name: name || null, alias: alias || null, relative, star: !!star, lang: 'scala', scope: rooted ? [] : scope });
+  };
+  const PATH = /^[A-Za-z_`][\w`]*(?:\.[A-Za-z_`][\w`]*)*$/;
+  for (let i = 0; i < clean.length; i++) {
+    let s = clean[i];
+    const startLine = i + 1;
+    if (!/^\s*import\s+\S/.test(s)) continue;
+    let guard = 0;
+    while ((s.match(/\{/g) || []).length > (s.match(/\}/g) || []).length && i + 1 < clean.length) {
+      if (guard++ >= MAX_JOIN) { joinLimitReached(opts, filepath, startLine, MAX_JOIN); break; }
+      s += ' ' + clean[++i];
+    }
+    const body = s.replace(/^\s*import\s+/, '').replace(/;\s*$/, '').trim();
+    // Split on commas that are not inside braces: `import a.b.C, d.e.F`.
+    const exprs = []; let depth = 0, cur = '';
+    for (const ch of body) {
+      if (ch === '{') depth++;
+      if (ch === '}') depth--;
+      if (ch === ',' && depth === 0) { exprs.push(cur); cur = ''; } else cur += ch;
+    }
+    if (cur.trim()) exprs.push(cur);
+    for (const e0 of exprs) {
+      const e = e0.trim().replace(/`/g, '');
+      const brace = e.indexOf('{');
+      if (brace >= 0) {
+        const prefix = e.slice(0, brace).trim().replace(/\.$/, '');
+        if (!PATH.test(prefix)) continue;
+        for (const sel0 of e.slice(brace + 1, e.lastIndexOf('}') < 0 ? e.length : e.lastIndexOf('}')).split(',')) {
+          const sel = sel0.trim(); if (!sel) continue;
+          if (sel === '_' || sel === '*' || /^given\b/.test(sel)) { push(prefix, null, null, true, startLine); continue; }
+          const rn = /^([A-Za-z_]\w*)\s*(?:=>|\bas\b)\s*([A-Za-z_]\w*)$/.exec(sel);
+          if (rn) { push(prefix, rn[1], rn[2] === '_' ? null : rn[2], false, startLine); continue; }
+          if (/^[A-Za-z_]\w*$/.test(sel)) push(prefix, sel, null, false, startLine);
+        }
+        continue;
+      }
+      const as = /^(\S+)\s+as\s+([A-Za-z_]\w*)$/.exec(e);
+      const path = (as ? as[1] : e).trim();
+      const wild = /^(.*)\.(?:_|\*|given)$/.exec(path);
+      if (wild) { if (PATH.test(wild[1])) push(wild[1], null, null, true, startLine); continue; }
+      if (!PATH.test(path)) continue;
+      const segs = path.split('.');
+      if (segs.length === 1) push(segs[0], null, as ? as[2] : null, false, startLine);
+      else push(segs.slice(0, -1).join('.'), segs[segs.length - 1], as ? as[2] : null, false, startLine);
+    }
+  }
+  return rows;
+}
 
 // ===========================================================================
 // bom-tier2-notices-and-build-manifests, part 1: Go and Rust. Their manifests
@@ -559,6 +711,8 @@ export function extractFileImports(lines, filepath, opts = {}) {
   if (isHtmlFile(filepath) || isTemplateFile(filepath)) return extractHtmlImports(lines, filepath, opts);
   if (isGoFile(filepath)) return extractGoImports(lines, filepath);
   if (isRustFile(filepath)) return extractRustImports(lines, filepath, opts);
+  if (isSwiftFile(filepath)) return extractSwiftImports(lines, filepath);
+  if (isScalaFile(filepath)) return extractScalaImports(lines, filepath, opts);
   return null;
 }
 
@@ -980,7 +1134,26 @@ const JAVA_PLATFORM_PREFIXES = [
   ['kotlin.', 'kotlin standard library'], ['kotlinx.', 'kotlinx (JetBrains) library'],
   ['android.', 'android platform SDK'], ['androidx.', 'androidx (jetpack) library'],
   ['dalvik.', 'android platform SDK'],
+  ['scala.', 'scala standard library'],
 ];
+
+// Modules a Swift toolchain or an Apple SDK provides, beyond APPLE_FRAMEWORKS
+// below (exports-catalog-swift-scala). Written by hand from the SDKs' module
+// names; a framework not listed reads as external.
+const SWIFT_PLATFORM = new Set(('Swift Foundation FoundationEssentials FoundationNetworking Dispatch XCTest Testing'
+  + ' Observation OSLog os Darwin Glibc Musl WinSDK CRT ucrt Android PackageDescription PackagePlugin RegexBuilder'
+  + ' Synchronization Distributed Cocoa CoreBluetooth Speech AppIntents ActivityKit BackgroundTasks CryptoKit'
+  + ' LocalAuthentication ScreenCaptureKit ServiceManagement IOKit Carbon ApplicationServices CoreServices'
+  + ' UniformTypeIdentifiers Vision NaturalLanguage CoreML CreateML PDFKit QuickLook QuickLookUI CoreMotion'
+  + ' CoreSpotlight CoreHaptics CoreNFC CoreTelephony AuthenticationServices LinkPresentation PencilKit RealityKit'
+  + ' SwiftData Charts TipKit StoreKitTest WatchKit WatchConnectivity ClockKit TVUIKit GameController GameplayKit'
+  + ' ModelIO MultipeerConnectivity NetworkExtension PassKit PushKit Social Accounts AdSupport AppTrackingTransparency'
+  + ' AVFAudio AVRouting CoreAudioKit CoreMIDI SoundAnalysis Translation UserNotificationsUI IOSurface OpenGL OpenGLES'
+  + ' CoreWLAN DiskArbitration ExceptionHandling FinderSync InputMethodKit Quartz ScriptingBridge SecurityInterface'
+  + ' Sharing SharedWithYou DeviceCheck DeveloperToolsSupport'
+  + ' _Concurrency _StringProcessing CoreTransferable Combine SwiftUI AppKit UIKit EventKitUI ContactsUI MediaAccessibility'
+  + ' Accessibility CFNetwork CoreFoundation ImageIO VisionKit HealthKitUI Messages iAd Dispatch MachO System'
+  + ' TabularData JavaScriptCore XPC Virtualization Hypervisor EndpointSecurity SystemExtensions DriverKit').split(' '));
 const CS_PLATFORM_PREFIXES = [
   ['System', '.NET standard library'], ['Microsoft.', '.NET platform'], ['Windows.', 'windows platform'],
   ['WinRT.', 'windows runtime projection (CsWinRT)'],
@@ -1027,6 +1200,14 @@ export function manifestDeps(filepath, lines) {
       }
     } else if (base === 'go.mod') {
       for (const l of lines) { const m = /^\s*(?:require\s+)?([\w.-]+(?:\/[\w.-]+)+)\s+v/.exec(l); if (m) add(m[1]); }
+    } else if (base === 'package.swift') {
+      // SwiftPM: a package depended on (named by the last segment of its URL or path) and the products taken from
+      // it; a module is imported under the product's name, or the package's when they are the same.
+      let m;
+      const pk = /\.package\s*\(\s*(?:name:\s*"([^"]+)"\s*,\s*)?(?:url|path):\s*"([^"]+)"/g;
+      while ((m = pk.exec(text))) { if (m[1]) add(m[1]); add(m[2].replace(/\/+$/, '').split('/').pop().replace(/\.git$/i, '')); }
+      const pr = /\.product\s*\(\s*name:\s*"([^"]+)"/g;
+      while ((m = pr.exec(text))) add(m[1]);
     } else if (base === 'pom.xml') {
       let group = null;
       for (const l of lines) {
@@ -1082,7 +1263,7 @@ export function manifestDeps(filepath, lines) {
   return deps;
 }
 
-const MANIFEST_BASENAME_RE = /^(package\.json|requirements[^/]*\.txt|constraints\.txt|pyproject\.toml|cargo\.toml|go\.mod|pom\.xml|.*\.gradle(\.kts)?|.*\.csproj|packages\.config|.*\.vcxproj|cmakelists\.txt|.*\.cmake|makefile|gnumakefile|.*\.mk)$/i;
+const MANIFEST_BASENAME_RE = /^(package\.json|package\.swift|requirements[^/]*\.txt|constraints\.txt|pyproject\.toml|cargo\.toml|go\.mod|pom\.xml|.*\.gradle(\.kts)?|.*\.csproj|packages\.config|.*\.vcxproj|cmakelists\.txt|.*\.cmake|makefile|gnumakefile|.*\.mk)$/i;
 
 /**
  * Which kind each declared dependency is — runtime, dev, peer, optional —
@@ -1400,6 +1581,8 @@ export function corpusFacts(index) {
   const facts = {
     basenames: new Set(),            // every indexed file's basename (C include resolution)
     paths: new Set(),                // normalized indexed paths
+    scalaValues: new Set(),          // val / var / def names declared in Scala files: an import from one is not a library
+    swiftTargets: new Set(),         // targets of indexed Package.swift files: `import X` of one is this corpus
     topLevel: new Set(),             // top-level dir / module names (Python roots)
     pyModules: new Set(),            // indexed .py basenames (bare sibling imports)
     javaPackages: [],                // declared `package a.b.c` / `namespace A.B` prefixes, longest first
@@ -1432,6 +1615,25 @@ export function corpusFacts(index) {
       const at = p.toLowerCase().indexOf(vm[2].toLowerCase());
       const subtree = p.slice(0, at + vm[2].length);
       facts.vendorSubtrees.set(subtree, (facts.vendorSubtrees.get(subtree) || 0) + 1);
+    }
+    if (isScalaFile(filepath)) {
+      // `package a.b` then `package c` puts the file in a.b.c; every such line is a package the index declares.
+      let pk = '';
+      for (const l of lines.slice(0, 80)) {
+        const m = /^\s*package\s+([A-Za-z_][\w.]*)\s*(?:\{.*)?$/.exec(stripSlashComment(String(l)));
+        if (m && !/^\s*package\s+object\b/.test(String(l))) { pk = pk ? `${pk}.${m[1]}` : m[1]; pkgSet.add(pk); }
+      }
+      // Values a class or trait declares: `import spark.implicits._` in a file that inherits `spark` names one.
+      for (const l of lines) {
+        if (!/\b(?:val|var|def)\s/.test(l)) continue;
+        const re = /\b(?:val|var|def)\s+([a-z]\w*)/g; let m;
+        while ((m = re.exec(l))) facts.scalaValues.add(m[1]);
+      }
+    }
+    if (/(?:^|\/)Package\.swift$/.test(p)) {
+      const text = lines.join('\n'); let m;
+      const re = /\.(?:target|executableTarget|testTarget|macro|plugin|systemLibrary|binaryTarget)\s*\(\s*name:\s*"([^"]+)"/g;
+      while ((m = re.exec(text))) facts.swiftTargets.add(m[1]);
     }
     if (isJavaFile(filepath) || isCSharpFile(filepath)) {
       for (const l of lines.slice(0, 40)) {
@@ -1476,7 +1678,9 @@ export function corpusFacts(index) {
       const deps = manifestDeps(filepath, lines);
       if (deps.size) {
         facts.manifests.push({ file: filepath, dir, deps, kinds: manifestDepKinds(filepath, lines) });
-        for (const d of deps) {
+        // A Package.swift answers for Swift imports only (classifyImportRow reads it from facts.manifests): put in the
+        // shared pool, its `Testing` made a JavaScript import of a local `testing/` folder third-party (measured 2026-12-28).
+        if (lowerBase !== 'package.swift') for (const d of deps) {
           facts.depKeys.add(_pkgKey(d.includes(':') ? d.split(':').pop() : d.split('/').pop()));
           if (d.includes('.') || d.includes('/')) facts.depPrefixes.push(d.replace(/:/g, '.'));
         }
@@ -1763,6 +1967,17 @@ export function classifyImportRow(row, facts) {
     if (declared) return { cls: 'third-party', source: `declared in an indexed manifest (\`${row.libName}\`)${_lockNote(facts, row.libName)}; loaded by ${where} from \`${path}\`, which is not in this index` };
     return { cls: 'external', source: `${where} loads \`${path}\`, which is not in this index` };
   }
+  if (row.lang === 'swift') {
+    // A declared dependency is asked before the platform list: `Charts` is Apple's framework and also a package.
+    if (facts.swiftTargets.has(mod)) return { cls: 'internal', source: `module \`${mod}\` is a target of an indexed Package.swift` };
+    const hasPkg = facts.manifests.some((m) => /(?:^|\/)package\.swift$/i.test(m.file));
+    if (hasPkg && facts.manifests.some((m) => /(?:^|\/)package\.swift$/i.test(m.file) && [...m.deps].some((d) => _pkgKey(d) === _pkgKey(mod)))) {
+      return { cls: 'third-party', source: `declared in an indexed Package.swift (\`${mod}\`)` };
+    }
+    if (SWIFT_PLATFORM.has(mod) || APPLE_FRAMEWORKS.has(mod)) return { cls: 'stdlib', source: 'swift toolchain / apple platform module list' };
+    return { cls: 'external', source: hasPkg ? 'not declared in any indexed Package.swift; not on the platform module list' : 'not on the platform module list' };
+  }
+  if (row.lang === 'scala' && row.relative) return { cls: 'internal', source: 'import from a value or object in scope in the file, not from a library' };
   if (row.lang === 'js') {
     if (row.relative) return { cls: 'internal', source: 'relative specifier' };
     if (row.url) {
@@ -1811,9 +2026,19 @@ export function classifyImportRow(row, facts) {
     if (_hasManifestFor(facts, 'py')) return { cls: 'external', source: 'not declared in any indexed manifest' };
     return { cls: 'external', source: 'not python stdlib; not an indexed module' };
   }
-  // java / kotlin / c#
+  // java / kotlin / scala / c#
   for (const pkg of facts.javaPackages) {
     if (_underPrefix(mod, pkg)) return { cls: 'internal', source: `corpus declares package \`${pkg}\`` };
+  }
+  // Scala resolves an import against the packages the file is in: `import sql.Row` inside org.apache.spark.
+  if (row.lang === 'scala' && row.scope) {
+    for (const outer of row.scope) {
+      const full = `${outer}.${mod}`;
+      for (const pkg of facts.javaPackages) {
+        // The declared package must lie below `outer`: otherwise every import would be "under" the file's own package.
+        if (pkg.startsWith(outer + '.') && _underPrefix(full, pkg)) return { cls: 'internal', source: `corpus declares package \`${pkg}\` (written relative to the file's package \`${outer}\`)` };
+      }
+    }
   }
   const prefixes = row.lang === 'cs' ? CS_PLATFORM_PREFIXES : JAVA_PLATFORM_PREFIXES;
   for (const [pre, label] of prefixes) {
@@ -1824,6 +2049,15 @@ export function classifyImportRow(row, facts) {
   }
   for (const dep of facts.depPrefixes) {
     if (_underPrefix(mod, dep)) return { cls: 'third-party', source: `declared in an indexed manifest (\`${dep}\`)${_lockNote(facts, dep.split('.').pop())}` };
+  }
+  // A wildcard import from a value some Scala class here declares (`import spark.implicits._`, where the file
+  // inherits `spark`), when no package this index declares starts with that name. Asked last: a platform
+  // or declared library of the same name wins.
+  if (row.lang === 'scala' && row.star) {
+    const first = mod.split('.')[0];
+    if (facts.scalaValues.has(first) && ![...facts.javaPackages].some((p) => p === first || p.startsWith(first + '.'))) {
+      return { cls: 'internal', source: `\`${first}\` is a value declared in this index's Scala: an import from a value, not from a library` };
+    }
   }
   if (row.lang === 'cs' && COM_TLB_RE.test(mod.split('.')[0])) {
     return { cls: 'external', source: 'COM type-library interop namespace (tlbimp convention); component origin not determinable from the name' };
@@ -1843,6 +2077,7 @@ const MANIFEST_KINDS = {
   py: { re: /^(requirements[^/]*\.txt|constraints\.txt|pyproject\.toml)$/i, label: 'Python', none: 'No Python manifest (requirements*.txt, pyproject.toml)' },
   js: { re: /^package\.json$/i, label: 'JavaScript/TypeScript', none: 'No package.json' },
   java: { re: /^(pom\.xml|.*\.gradle(\.kts)?)$/i, label: 'Java/Kotlin', none: 'No Gradle or Maven file' },
+  scala: { re: /^(pom\.xml|.*\.gradle(\.kts)?)$/i, label: 'Scala', none: 'No Maven or Gradle file (build.sbt is not read)' },
   cs: { re: /^(.*\.csproj|packages\.config)$/i, label: 'C#', none: 'No .csproj or packages.config' },
 };
 function _hasManifestFor(facts, lang) {
@@ -1890,7 +2125,7 @@ const _rowPackage = (r) => {
   let segs = String(r.module || '').split('.');
   // Java/Kotlin (Part D): packages are lower case, so a capitalised segment is a class. `import static
   // org.junit.Assert.assertThrows;` and `import a.b.Outer.Inner;` are filed under the package, not the class.
-  if (r.lang === 'java') {
+  if (r.lang === 'java' || r.lang === 'scala') {
     const cap = segs.findIndex((s) => /^[A-Z]/.test(s));
     if (cap > 0) segs = segs.slice(0, cap);
   }
@@ -1935,7 +2170,7 @@ export function bomSurface(rows, { sitesPerRow = 20 } = {}) {
 }
 
 /** How many external sites a catalog could be asked about: C/C++ angle includes and Java/Kotlin imports. */
-export const platformAskable = (rows) => rows.filter((r) => r.cls === 'external' && ['c', 'java', 'py', 'js', 'go', 'rust', 'cs'].includes(r.lang) && !r.linkLib && !r.typeLib && !r.dynamic && !r.url && !r.objcModule).length;
+export const platformAskable = (rows) => rows.filter((r) => r.cls === 'external' && ['c', 'java', 'py', 'js', 'go', 'rust', 'cs', 'swift', 'scala'].includes(r.lang) && !r.linkLib && !r.typeLib && !r.dynamic && !r.url && !r.objcModule).length;
 
 export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, platform = null, catalogFile = null } = {}) {
   const { rows, facts, summary, filesByLang } = classifyImports(index, { platform });

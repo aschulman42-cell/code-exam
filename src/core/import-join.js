@@ -363,13 +363,14 @@ export const isPlatformEntry = (entry) => !!entry && (entry.wholeTree === true |
  * `cls` is 'platform' when the answering library was catalogued as a platform
  * (isPlatformEntry) and 'catalogued' otherwise. The answer is at library level
  * in every language: a C/C++ header, a Java/Kotlin package, a Python top-level
- * package, a JavaScript package, a Go module, a Rust crate, a C# namespace.
+ * package, a JavaScript package, a Go module, a Rust crate, a C# namespace,
+ * a Swift module, a Scala package (which Java imports are asked about too).
  * (bom-catalog-class-more-languages, 2026-12-28; C/C++ and Java/Kotlin since 2026-12-27.)
  */
 export function catalogPlatformClassifier(catalog) {
   const libs = (catalog && catalog.libraries) || {};
   const add = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
-  const javaPkgs = new Map(); const py = new Map(); const js = new Map(); const goMods = []; const rust = new Map(); const csNs = new Map();
+  const javaPkgs = new Map(); const py = new Map(); const js = new Map(); const goMods = []; const rust = new Map(); const csNs = new Map(); const swift = new Map();
   let hasC = false;
   for (const [key, entry] of Object.entries(libs)) {
     if (!entry) continue;
@@ -382,7 +383,10 @@ export function catalogPlatformClassifier(catalog) {
       else if (entry.language === 'rust' && entry.manifest) {
         add(rust, String(entry.name).replace(/-/g, '_'), { key, entry });
         for (const u of Object.keys(entry.units || {})) { const id = u.split('::')[0]; if (id !== String(entry.name).replace(/-/g, '_')) add(rust, id, { key, entry }); }
-      } else if (entry.language === 'cs') for (const ns of Object.keys(entry.units || {})) if (!ns.startsWith('(')) add(csNs, ns, { key, entry });
+      } else if (entry.language === 'cs') { for (const ns of Object.keys(entry.units || {})) if (!ns.startsWith('(')) add(csNs, ns, { key, entry }); }
+      // Swift: a target is imported by its name. Scala: a package, asked the way a Java package is, by Scala and Java imports alike.
+      else if (entry.language === 'swift' && entry.manifest) add(swift, entry.name, { key, entry });
+      else if (entry.language === 'scala') { for (const p of Object.keys(entry.units || {})) if (!p.startsWith('(')) add(javaPkgs, p, { key, entry }); }
       continue;
     }
     // Python: the entry's key is the top-level package name.
@@ -412,7 +416,12 @@ export function catalogPlatformClassifier(catalog) {
       const lib = v.label || v.name;
       return { cls: isPlatformEntry(e) ? 'platform' : 'catalogued', library: lib, index: e.index, source: `\`${v.header}\` of \`${lib}\`, catalogued from ${e.index}` };
     }
-    if (row.lang === 'java') {
+    if (row.lang === 'swift') {
+      const hit = swift.get(mod.split('.')[0]);
+      return hit ? answer(hit, `module \`${mod.split('.')[0]}\``) : null;
+    }
+    if (row.lang === 'java' || row.lang === 'kotlin' || row.lang === 'scala') {
+      if (row.relative) return null;
       // The longest leading part of the import that the catalog lists as a package.
       const segs = mod.split('.');
       for (let n = segs.length; n >= 1; n--) {
@@ -535,7 +544,8 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
   const libs = catalog.libraries || {};
   for (const row of importRows) {
     if (!row.name || row.star) continue;            // named imports only
-    if (row.lang === 'java' || row.lang === 'kotlin') continue;   // credited below, by qualified type
+    if (row.lang === 'java' || row.lang === 'kotlin' || row.lang === 'scala') continue;   // credited below, by qualified type
+    if (row.lang === 'swift') continue;              // credited with the named languages, by module
     if (row.lang === 'js') continue;                 // credited below, by package; never to a Python library of the same name
     const lib = row.module.split('.')[0];
     const entry = libs[lib];
@@ -555,7 +565,7 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
   // Java/Kotlin imports, against the catalog's Java libraries. `opts.index` is the
   // importing index, read once for which of its own libraries each file belongs to
   // (so a module is not its own user and another module of the same index is).
-  if (Object.values(libs).some(isJavaEntry) && importRows.some((r) => r.lang === 'java' || r.lang === 'kotlin')) {
+  if (Object.values(libs).some(isJavaEntry) && importRows.some((r) => r.lang === 'java' || r.lang === 'kotlin' || r.lang === 'scala')) {
     const fileLibrary = opts.javaFileLibrary || (opts.index ? extractJavaExports(opts.index).fileLibrary : null);
     annotateUsedByJava(catalog, indexName, importRows, fileLibrary);
   }

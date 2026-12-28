@@ -1,4 +1,4 @@
-// census.js — --census-imports: ranks import targets (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust) across one index or a whole multi-index corpus
+// census.js — --census-imports: ranks import targets (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift, Scala) across one index or a whole multi-index corpus
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -73,7 +73,7 @@ function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote
   const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
   // imports-bill-of-materials tier 1: the census is multi-language now, and
   // the header says which files fed it instead of assuming Python.
-  const LANG_LABEL = { py: 'Python', js: 'JS/TS', c: 'C/C++', java: 'Java/Kotlin', cs: 'C#', html: 'HTML/template', go: 'Go', rust: 'Rust' };
+  const LANG_LABEL = { py: 'Python', js: 'JS/TS', c: 'C/C++', java: 'Java/Kotlin', cs: 'C#', html: 'HTML/template', go: 'Go', rust: 'Rust', swift: 'Swift', scala: 'Scala' };
   const langNote = filesByLang && Object.keys(filesByLang).length
     ? Object.entries(filesByLang).sort((a, b) => b[1] - a[1])
       .map(([l, n]) => `${n} ${LANG_LABEL[l] || l}`).join(', ')
@@ -90,7 +90,7 @@ function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote
       console.log(`  No import targets match --filter '${args.filter}'.`);
     } else {
       console.log('  No imports found. Covered languages: Python, JS/TS, C/C++,');
-      console.log('  Java/Kotlin, C#, Go, Rust, plus script/link tags in indexed HTML and page templates.');
+      console.log('  Java/Kotlin, C#, Go, Rust, Swift, Scala, plus script/link tags in indexed HTML and page templates.');
       if (htmlNote) console.log(`  ${htmlNote}`);
     }
     return;
@@ -157,7 +157,7 @@ function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote
   // What this census reads, said on the output itself: the report travels as
   // a file, and "why is library X not here" (Mermaid, loaded by a <script>
   // tag, 2026-10-17) is answered by the coverage, not by a docs page.
-  console.log('\nCoverage: import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go and Rust,');
+  console.log('\nCoverage: import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift and Scala,');
   console.log('plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML');
   console.log('and most template types need --add-extensions at build); a library loaded from a');
   console.log('vendored directory is counted from the tag alone (#27).');
@@ -212,7 +212,7 @@ export function doCensusImportsMulti(indexPaths, args) {
       dynamicTotal += dynamicLoads(idx).total;
       if (rows.length === 0) {
         process.stderr.write(`[multi-index] note: no imports extracted in '${p}' — ` +
-                             `covered languages: Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust\n`);
+                             `covered languages: Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift, Scala\n`);
       }
       perIndex.set(p, rows);
     } catch (err) {

@@ -110,11 +110,12 @@ plainly:
   a registry) still resolves statically or not at all; CommonJS `require` and non-ESM aliases
   give no import evidence; the digest's silent first-match pick for a bare target is unchanged.
 - **Import / BoM coverage** (#165) — import extraction covers Python, JS/TS, C/C++,
-  Java/Kotlin, C#, Go and Rust, plus the tags of indexed HTML and page templates; export
+  Java/Kotlin, C#, Go, Rust and (since 2026-12-28) Swift and Scala, plus the tags of indexed HTML and page templates; export
   extraction covers Python, (since 2026-12-26) Java/Kotlin, (since 2026-12-27)
   JavaScript/TypeScript, by evidence and per header, C/C++ (see the C/C++ item just
-  below), and Go, Rust and C# (see their items below that), and no other language: not
-  Swift, Scala, PHP or Ruby.
+  below), and Go, Rust and C# (see their items below that), and (since 2026-12-28) Swift and
+  Scala (see the item *Swift and Scala imports and exports*), and no other language: not
+  PHP, Ruby or Objective-C.
   JavaScript is read per package and subpath
   only: an import that binds a whole module (`import * as z`, `import x`, `require`: 63% of
   the import sites measured) is reported at package level and `z.object` is not followed;
@@ -380,6 +381,51 @@ plainly:
     single-crate application against the framework it is built on (751 paths, 19 names,
     all resolved, one of them through the framework's re-export of a second crate). Rust
     here is rustfmt-formatted code, and the reader depends on an item starting its line.
+- **Swift and Scala imports and exports** (since 2026-12-28; before, neither language's
+  imports were read, so `--census-imports` and `--bom` left their files out) — the gaps:
+  - **Swift: an import names a module, so names are found by word.** A public top-level
+    name of an imported module counts as used when it appears in the file as a word. A
+    local declaration, or a name of another imported module, spelled the same is counted
+    too. Members, nested types and extensions are not read, so a file that uses a module
+    only through extension methods is reported at package level.
+  - **Swift: a library is a `Package.swift` target.** An Xcode project's targets are not
+    read (project files are not parsed): its code is grouped by topmost directory, named
+    by that directory, and an import seldom matches a directory name. Measured on one
+    app: 14 targets from three `Package.swift` files, and 6 directories no target covers.
+    `@_exported import`, a product named differently from its target, `Podfile` and
+    `Cartfile` are not read. `#if canImport` is not evaluated.
+  - **Swift: the platform list is written by hand.** A module is `stdlib` in `--bom`
+    when it is on a list of Swift toolchain and Apple SDK module names; an Apple framework
+    the list lacks reads as `external`. A catalog cannot correct this without the SDK's
+    Swift interface files, which are not source.
+  - **Scala: types only, and public by default.** Every top-level type with no visibility
+    word is listed, which is most of a codebase (7,757 names in Spark); nothing in Scala
+    says which of them the authors mean as their API except annotations, which are shown
+    and decide nothing. Members, nested types, package object values and methods,
+    implicits, givens and `export` clauses are not read. A missing name in ALL_CAPS or
+    lower case is taken to be a package object member and reported at package level, not
+    as missing.
+  - **Scala: a library is a `pom.xml`.** `build.sbt` is not read (sbt names modules in
+    code) and neither is Gradle, so an sbt project's code is grouped by the directory
+    above `src/`. An sbt project's dependencies are not known to `--bom`, so its
+    third-party imports read as `external`.
+  - **Scala imports from values are told from library imports by convention.** An import
+    whose first part is declared in the file, capitalised, lowerCamel, or a value some
+    Scala class of the index declares is taken as an import from a value. A library whose
+    package name is also a value name somewhere in the index, and that no manifest or
+    platform list names, would be misread as internal by a wildcard import.
+  - **Scala and Java in one package.** Where both languages declare a package, a name
+    that is in neither is not reported as missing by either join. A Scala import written
+    relative to a package the file is in is not tried against Java libraries.
+  - **Scala 3 was not measured.** Its forms (`enum`, `as`, `*`, `given`, indented
+    bodies) are tested on hand-written files; the one Scala codebase at hand, Spark, has
+    13 such import forms in 51,560.
+  - **A `Package.swift` answers for Swift imports only.** Other manifests' dependencies go
+    into one pool that every language's rows are checked against, so a Cargo or npm
+    dependency that shares a name with an unrelated import of another language can make
+    that import read as `third-party`. Seen while adding Swift, when a Swift package named
+    `Testing` did it to a JavaScript import of a local `testing/` folder; kept out for
+    Swift, not changed for the others.
 - **C# exports are types only, and a `using` is joined by the words in the file** (since
   2026-12-27) — a library is a `.csproj`, a unit a namespace, an export a `public`
   top-level type.

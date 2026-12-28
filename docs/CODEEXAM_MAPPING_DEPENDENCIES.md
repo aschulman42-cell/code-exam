@@ -29,8 +29,8 @@ worked example is on [`SOURCE_CODE_PROTECTIVE_ORDERS.md`](SOURCE_CODE_PROTECTIVE
 
 **Imports** are what the code *names*. An import is a site — a file and a line — where the
 code reaches for something by name: an `import`, `#include`, `using` or `use` statement in
-Python, JavaScript/TypeScript, C/C++ (including Objective-C `#import`), Java/Kotlin, C#, Go
-and Rust; a `<script src>`, `<link rel="stylesheet">` or importmap entry in an indexed HTML
+Python, JavaScript/TypeScript, C/C++ (including Objective-C `#import`), Java/Kotlin, C#, Go,
+Rust, Swift and Scala; a `<script src>`, `<link rel="stylesheet">` or importmap entry in an indexed HTML
 page or page template; or a run-time load whose target is written in the code
 (`dlopen("libcrypto.so.1.1")`, `LoadLibrary(L"foo.dll")`, `Class.forName("...")`,
 `importlib.import_module("os")`). `--census-imports` ranks them; the GUI's Imports accordion
@@ -50,8 +50,8 @@ catalog can be asked about that residue (`--bom --catalog <file>`, also spelled
 `--platform-catalog`): an include or import that a catalogued library provides is counted apart,
 with the library named, and what is left is *external*. It is *platform* when the library was
 catalogued as a platform (an SDK's whole header tree, or libraries marked `--as-platform`) and
-*catalogued* otherwise; since 2026-12-28 the question is asked of Python, JavaScript, Go, Rust
-and C# imports as well as C/C++ and Java/Kotlin, always at the level of the library. It matters most for code built on a platform SDK:
+*catalogued* otherwise; since 2026-12-28 the question is asked of Python, JavaScript, Go, Rust,
+C#, Swift and Scala imports as well as C/C++ and Java/Kotlin, always at the level of the library. It matters most for code built on a platform SDK:
 the built-in lists know a few dozen Windows header names, and a catalog of the SDK's whole
 include folder (`--exports --emit-catalog <file> --all-headers`) knows 3,635. Catalogs made
 separately are used together as `a.json+b.json`, or merged into one file with
@@ -148,7 +148,7 @@ about runtime reach").
 | `--why-depends <package>` (experimental) | How does a package in the lockfile reach the code, and which operation needs it? | The lockfile's own edges (`package-lock.json` v1–v3, `Cargo.lock`, `poetry.lock`, `composer.lock`); the head dependency's import sites and the functions that use the binding (JavaScript, Python); their callers to `--depth`; the command catalog | `go.sum` and `Pipfile.lock` edges (none exist); bindings in other languages; whether anything executes | CLI ([`cli.md`](cli.md)) |
 | `--copyrights` | Whose (c)-identified code is in the tree? | The first 60 lines of every indexed file, `/*! */` banners anywhere in a file, license documents whole | Files with no notice (counted, not attributed); a notice past line 60 outside a banner; who the parties actually are | CLI ([`cli.md`](cli.md)); GUI **Copyrights** accordion (`/api/copyrights`) |
 | GUI **Imports** accordion | Which libraries, grouped, with every site | The census's rows, every language, grouped by top-level library | Relative imports; dynamic loads | GUI (`/api/imports`) |
-| `--exports [pkg]`, `--emit-catalog`, `--used-by` | What does a library say its public API is, and who imports it? | Python packages: `__all__`, export decorators, `__init__` re-exports, a heuristic floor. Java/Kotlin top-level types: `public`, and the API markers above each (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable` ...), grouped by Gradle module or package root. JavaScript/TypeScript packages (a `package.json` with a name): what each subpath of the `exports` map, or the main file, exports. C/C++ headers, by directory, each with the evidence that it is public (an export marker or macro on a name, an `include/` directory, a build file's header list, an include from another directory), the names so marked, and a `.def` file's `EXPORTS`. Go packages, by module (`go.mod`): the names that start with a capital letter, with packages under `internal/` marked. Rust crates (`Cargo.toml`), by public module: `pub` items and what `pub use` re-exports, each at its declaration, with `#[doc(hidden)]` marked. C# projects (`.csproj`), by namespace: `public` top-level types | Swift, Scala, PHP, Ruby; for C#, members and nested types, and which project references which; for Go, methods and fields, and build constraints; for Rust, what a macro generates, `#[cfg]`, methods, and another crate's module re-exported whole; for Java/Kotlin, a nested type's or member's own marker; for JavaScript, member access on a bound module, types (`.d.ts`), the properties of a single exported value, and code under `dist/`; for C/C++, a prototype with no export marker, include paths (`-I`), linker version scripts, and the export table of a built binary (`--inspect-binary` reads the import table of one) | CLI ([`cli.md`](cli.md), `--exports`, has the table of which language has what); GUI **Exports** accordion (Python, Java/Kotlin, JS/TS, C/C++) |
+| `--exports [pkg]`, `--emit-catalog`, `--used-by` | What does a library say its public API is, and who imports it? | Python packages: `__all__`, export decorators, `__init__` re-exports, a heuristic floor. Java/Kotlin top-level types: `public`, and the API markers above each (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable` ...), grouped by Gradle module or package root. JavaScript/TypeScript packages (a `package.json` with a name): what each subpath of the `exports` map, or the main file, exports. C/C++ headers, by directory, each with the evidence that it is public (an export marker or macro on a name, an `include/` directory, a build file's header list, an include from another directory), the names so marked, and a `.def` file's `EXPORTS`. Go packages, by module (`go.mod`): the names that start with a capital letter, with packages under `internal/` marked. Rust crates (`Cargo.toml`), by public module: `pub` items and what `pub use` re-exports, each at its declaration, with `#[doc(hidden)]` marked. C# projects (`.csproj`), by namespace: `public` top-level types. Swift targets (`Package.swift`): `public` and `open` top-level names. Scala Maven modules (`pom.xml`), by package: top-level types not written private, `private[pkg]` ones apart | PHP, Ruby, Objective-C; for Swift, members and extensions, and Xcode projects; for Scala, members, package object members, and `build.sbt`; for C#, members and nested types, and which project references which; for Go, methods and fields, and build constraints; for Rust, what a macro generates, `#[cfg]`, methods, and another crate's module re-exported whole; for Java/Kotlin, a nested type's or member's own marker; for JavaScript, member access on a bound module, types (`.d.ts`), the properties of a single exported value, and code under `dist/`; for C/C++, a prototype with no export marker, include paths (`-I`), linker version scripts, and the export table of a built binary (`--inspect-binary` reads the import table of one) | CLI ([`cli.md`](cli.md), `--exports`, has the table of which language has what); GUI **Exports** accordion (Python, Java/Kotlin, JS/TS, C/C++, Go, Rust, C#, Swift, Scala) |
 | `--imports <catalog.json>`, `--imports-from <index>` | Which library provides each of this index's imports, and is the name public there? | This index's imports against an export catalog, or one library's index; a Java/Kotlin import of a type marked as not the stable API is `restricted`, with the marker; a JavaScript import is joined by package and subpath, with `package level`, `not exposed` and `entry not in the index`; a C/C++ `#include` is joined to a header, with the header's tier, or reported `ambiguous` when several headers carry the name | Any library without a Python, Java/Kotlin, JavaScript or C/C++ export catalog; for C/C++, which functions of a header are called, and anything loaded at run time (`LoadLibrary`, `dlopen`: the join counts those sites and `--bom` lists them) | CLI ([`CODEEXAM_INDEXES.md`](CODEEXAM_INDEXES.md), "Cross-index catalogs") |
 | `--referenced-resources` | What does the code point to but not contain? | URLs and hosts, environment variables, file paths, embedded SQL, external commands, cloud config, model ids — including the URLs of script tags that code emits as strings | Imports as such | CLI; GUI **Referenced Resources** accordion; MCP `referenced_resources` |
 | `--client-server` | Which HTTP routes does the code declare, which does it call, and which calls have no route in the production? | Route declarations (Express, Flask, FastAPI, Rails, Go) and client calls (`fetch`, `axios`, XHR, `requests`, URL literals), reconciled by path | Anything not HTTP; a route table built at run time | CLI; GUI **Client / Server** accordion; MCP `client_server` |
@@ -513,8 +513,9 @@ first use, which is why CodeExam pins it off (#231).
 Issue #27 (May 2026) scoped the feature in three phases. Against what has landed by 2026-10-18:
 
 1. **Source-level declarations** — done for C/C++, Java/Kotlin, C#, Python,
-   JavaScript/TypeScript, Go and Rust, plus HTML and page templates, which #27 did not list.
-   Not done: Ruby, PHP as code (a `.php` file is read as a template, for its tags), Swift,
+   JavaScript/TypeScript, Go, Rust, and (since 2026-12-28) Swift and Scala, plus HTML and
+   page templates, which #27 did not list.
+   Not done: Ruby, PHP as code (a `.php` file is read as a template, for its tags),
    Perl, Lua.
 2. **Binary-level dependencies** — the import tables of `.dll`, `.so`, `.dylib` and `.lib`
    files shipped alongside source. Not started; CodeExam indexes a binary's strings and
@@ -604,8 +605,8 @@ Not done, in rough order of how often it will matter:
 - Libraries injected from code — `document.createElement('script')`, loader calls, CSS
   `@import` — are not `--bom` rows; script tags inside code strings are counted in the footer and
   their URLs land in `--referenced-resources`.
-- Export catalogs beyond Python, Java/Kotlin, JavaScript/TypeScript, C/C++, Go, Rust and C#, so cross-index
-  resolution (`--imports`, `--imports-from`) covers those seven. The asymmetry with imports closed on 2026-12-27 in count and not in depth: imports are counted
+- Export catalogs beyond Python, Java/Kotlin, JavaScript/TypeScript, C/C++, Go, Rust, C#, Swift and Scala, so cross-index
+  resolution (`--imports`, `--imports-from`) covers those nine (Swift and Scala since 2026-12-28). The asymmetry with imports closed on 2026-12-27 in count and not in depth: imports are counted
   in seven language families and exports are now read in the same seven, each to a different depth, because an export catalog needs a
   language's convention for "public API" written down — Python's `__all__`, `__init__`
   re-exports and export decorators are done; Java's and Kotlin's `public` types with the API
@@ -649,7 +650,7 @@ Not done, in rough order of how often it will matter:
     another index, spread over 86 libraries (16 with twenty sites or more; one used by ten
     projects); C/C++ had one clean pair; Go, Rust and C# had none. JavaScript is the next
     language by that count.
-- Ruby, PHP code, Swift, Perl and Lua imports; template types outside the list the HTML
+- Ruby, PHP code, Perl and Lua imports; Swift dependencies declared outside `Package.swift` (`Podfile`, `Cartfile`, Xcode project files) and Scala ones declared in `build.sbt`; template types outside the list the HTML
   extractor knows.
 - Vendored code is recognized by directory name, by a manifest, or by a copyright notice, and
   by nothing else: a library pasted into `lib/` under the first party's header is invisible

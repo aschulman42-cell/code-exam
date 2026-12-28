@@ -23,7 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable, noManifestNotes } from '../core/imports.js';
-import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry } from '../core/exports-java.js';
+import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry, isJvmImportRow } from '../core/exports-java.js';
 import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE } from '../core/exports-js.js';
 import { joinNamedToCatalog, describeNamedVerdict, isNamedEntry, namedById, NAMED_VERDICTS } from '../core/exports-named.js';
 import { buildCJoinContext, classifyCInclude, classifyCAgainstCatalog, cIncludeRows, cDynamicLoads, cDynamicNote, describeCVerdict, isCEntry, C_JOIN_NOTE } from '../core/exports-c.js';
@@ -73,7 +73,7 @@ export function doBom(index, args) {
   console.log(`Bill of materials — ${index.indexPath}`);
   console.log(`  ${rows.length} import site(s) across ${langLine || 'no extractable files'}\n`);
   if (!rows.length) {
-    console.log('  No imports extracted. Languages covered today: Python, JS/TS, C/C++ #include, Java/Kotlin, C#, Go, Rust; plus script/link tags in indexed HTML and page templates.');
+    console.log('  No imports extracted. Languages covered today: Python, JS/TS, C/C++ #include, Java/Kotlin, C#, Go, Rust, Swift, Scala; plus script/link tags in indexed HTML and page templates.');
     return;
   }
 
@@ -161,7 +161,7 @@ export function doBom(index, args) {
       console.log(`  --imports ${args.imports} on this command line prints its own report after this one; this bill of materials did not read that catalog.`);
       console.log(`  To class the external imports from it${ask ? ` (${ask} site(s) could be asked about)` : ''}:  --bom --catalog ${args.imports}\n`);
     } else if (ask) {
-      console.log(`  ${ask} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#).`);
+      console.log(`  ${ask} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#, Swift, Scala).`);
       console.log('  If you have the sources or headers of what this code depends on (a Windows SDK Include folder, an Android source tree, node_modules,');
       console.log('  site-packages, a crate or module checkout): index them, write a catalog (--exports --emit-catalog <file>; with --all-headers for a C/C++');
       console.log('  SDK, --as-platform for a platform\'s own libraries), then --bom --catalog <file>. Naming the catalog under --imports on the same line');
@@ -280,7 +280,7 @@ export function doBom(index, args) {
   // here" (Mermaid, loaded by a <script> tag, 2026-10-17) is answered by the
   // coverage line, not by a docs page.
   console.log('');
-  console.log('Coverage: import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go and Rust,');
+  console.log('Coverage: import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift and Scala,');
   console.log('plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML');
   console.log('and most template types need --add-extensions at build). A file under a vendored');
   console.log('directory (vendor/, third_party/, ...) is skipped at build, so a library loaded from');
@@ -323,7 +323,7 @@ export function doImports(index, args) {
   // alias -> module map per file, for qualified-access resolution.
   // (file -> { alias -> module }) from `import mod [as alias]` rows.
   const aliasByFile = new Map();
-  const isJavaRow = (r) => r.lang === 'java' || r.lang === 'kotlin';   // joined below, by qualified type
+  const isJavaRow = isJvmImportRow;   // Java, Kotlin and Scala: joined below, by qualified type
   for (const r of rows) {
     if (r.name || r.star || isJavaRow(r) || r.lang === 'js') continue; // only plain module imports; a JS import is never a Python library's
     const root = r.module.split('.')[0];
@@ -472,7 +472,7 @@ export function doImports(index, args) {
     if (actx.x.cFiles) c.dyn = cDynamicLoads(index);
   }
 
-  // --- Go, Rust, C#: by the name the language itself says is exported (exports-named.js).
+  // --- Go, Rust, C#, Swift, Scala: by the name the language itself says is exported (exports-named.js).
   const named = joinNamedToCatalog(index, catalog);
   for (const [k] of NAMED_VERDICTS) verdicts[k] ||= [];
   for (const g of named) for (const j of g.items) verdicts[j.verdict].push(j);

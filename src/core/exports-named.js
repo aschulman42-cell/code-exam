@@ -1,10 +1,11 @@
-// exports-named.js — the export catalog and import join for languages that state their own exports (Go, Rust, C#), in one shared shape
+// exports-named.js — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala), in one shared shape
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
 // Licensed under the Apache License, Version 2.0; see LICENSE.
 /**
- * exports-catalog-go-rust-csharp (2026-12-27).
+ * exports-catalog-go-rust-csharp (2026-12-27); Swift and Scala added by
+ * exports-catalog-swift-scala (2026-12-28).
  *
  * Go, Rust and C# each say in the language what is exported (a capital
  * letter, `pub`, `public`) and each names its library in a manifest (go.mod,
@@ -40,6 +41,8 @@ import { reTestExamplePath } from './ai-ml-detectors.js';
 import { extractGoExports, goImportRows, linkGo, resolveGoImport } from './exports-go.js';
 import { extractRustExports, rustImportRows, linkRust, resolveRustImport } from './exports-rust.js';
 import { extractCSharpExports, csImportRows, linkCSharp, resolveCSharpImport } from './exports-csharp.js';
+import { extractSwiftExports, swiftImportRows, linkSwift, resolveSwiftImport } from './exports-swift.js';
+import { extractScalaExports, scalaImportRows, linkScala, resolveScalaImport } from './exports-scala.js';
 
 const norm = (p) => String(p).replace(/\\/g, '/');
 
@@ -100,8 +103,48 @@ const CSHARP = {
     'Members, nested types and #if conditions are not read.',
 };
 
+// exports-catalog-swift-scala (2026-12-28).
+const SWIFT = {
+  id: 'swift', title: 'Swift',
+  words: { library: ['target', 'targets'], unit: ['module', 'modules'], manifest: 'Package.swift', fallbackUnit: 'directory' },
+  read: extractSwiftExports,
+  rows: swiftImportRows,
+  link: linkSwift,
+  resolve: resolveSwiftImport,
+  join: (unit, name) => (name ? `${unit}.${name}` : unit),
+  show: (libName, v) => (v.name ? `${v.unit}.${v.name}` : v.unit),
+  legend: 'Swift: a top-level declaration is exported when it is written public or open; one with no access word (internal), or written package, is visible inside its module or package only and is not listed. ' +
+    'Top-level names only: members, nested types and extensions are not read. A name marked @_spi(...) is listed apart (R).',
+  joinNote: 'Swift: an import names a module, so the names are the ones of that module that appear in the file as words; `import struct M.Name` names one outright. ' +
+    '"package level" (P) is an import from which no top-level name is written (members and extensions only, or nothing). ' +
+    '"restricted" (R) is @_spi. "private-or-internal" (!) is an internal name reached through @testable import, or one named outright. ' +
+    'A word in the file that is also a name of the module is counted as a use of it, whatever else of that name is in scope. ' +
+    'Members, extensions, @_exported re-exports and #if conditions are not read.',
+};
+
+const SCALA = {
+  id: 'scala', title: 'Scala',
+  words: { library: ['Maven module', 'Maven modules'], unit: ['package', 'packages'], manifest: 'pom.xml', fallbackUnit: 'directory' },
+  read: extractScalaExports,
+  rows: scalaImportRows,
+  link: linkScala,
+  resolve: resolveScalaImport,
+  join: (unit, name) => (name ? `${unit}.${name}` : unit),
+  show: (libName, v) => (v.name ? `${v.unit}.${v.name}${v.member ? `.${v.member}` : ''}` : `${v.unit}${v.star ? '._' : ''}`),
+  legend: 'Scala: a top-level class, trait, object, enum or type is exported unless it is written private or protected (Scala is public by default). ' +
+    'One written private[pkg] is listed apart (R): hidden from Scala code outside pkg, and public to Java code. So is one annotated @Private or @InternalApi. ' +
+    'Types only: members, nested types and package object members are not read. An API annotation (@DeveloperApi, @Experimental, ...) is shown beside the kind.',
+  joinNote: 'Scala: an import path names a type (or a member through it), and is joined by that path, tried as written and then under each package the file is in. ' +
+    'The imports of Java and Kotlin files are read too: a Java file that imports a Scala type is a user of it. ' +
+    '"package level" (P) is a wildcard import of a package from which no type is named, or an import of a package or of a package object member. ' +
+    '"restricted" (R) is private[pkg] or @Private. "private-or-internal" (!) is a private type or one in a test source set. ' +
+    'A wildcard import and the file\'s own packages are joined by the type names the file writes as words. ' +
+    'In a package that Java files also declare, a name that is not a Scala type is left to the Java join and not reported as missing. ' +
+    'Members, implicits, givens, export clauses and build.sbt are not read.',
+};
+
 /** The languages read this way, in the order they are listed. */
-export const NAMED = [GO, RUST, CSHARP];
+export const NAMED = [GO, RUST, CSHARP, SWIFT, SCALA];
 
 /** Whether a name is exported: it is listed and counted. One that exists and is not (pub(crate), internal) is kept only to say so of an import. */
 export const isExported = (rec) => !rec.private;
@@ -181,7 +224,7 @@ export function namedCatalogEntries(index, { indexName = null, importsReader = n
       for (const U of L.units.values()) {
         const names = {};
         for (const [n, r] of U.names) { names[n] = { kind: r.kind, at: `${r.file}:${r.line}`, ...(r.restricted ? { restricted: r.restricted } : {}), ...(r.private ? { private: r.private } : {}), ...(r.via ? { via: r.via } : {}) }; if (isExported(r)) count++; }
-        units[U.label] = { dir: U.dir, ...(U.alias ? { alias: U.alias } : {}), ...(U.main ? { main: true } : {}), ...(U.restricted ? { restricted: U.restricted } : {}), ...(U.globs ? { globs: U.globs } : {}), names };
+        units[U.label] = { dir: U.dir, ...(U.alias ? { alias: U.alias } : {}), ...(U.main ? { main: true } : {}), ...(U.restricted ? { restricted: U.restricted } : {}), ...(U.globs ? { globs: U.globs } : {}), ...(U.mixed ? { mixed: true } : {}), names };
       }
       out[L.manifest ? `${namedKey(d)}${L.name}` : `${namedKey(d)}${idx}/${L.name}`] = {
         language: d.id, name: L.name, index: idx, manifest: !!L.manifest, dir: L.dir, exportCount: count, units,
@@ -210,7 +253,7 @@ export function librariesFromCatalog(d, catalog) {
         const at = String(r.at || ''); const c = at.lastIndexOf(':');
         names.set(nm, { kind: r.kind, file: c > 0 ? at.slice(0, c) : at, line: c > 0 ? Number(at.slice(c + 1)) : 0, restricted: r.restricted || null, private: r.private || null, ...(r.via ? { via: r.via } : {}) });
       }
-      L.units.set(label, { label, dir: u.dir || '', alias: u.alias || null, main: !!u.main, restricted: u.restricted || null, names, ...(u.globs ? { globs: u.globs } : {}) });
+      L.units.set(label, { label, dir: u.dir || '', alias: u.alias || null, main: !!u.main, restricted: u.restricted || null, names, ...(u.globs ? { globs: u.globs } : {}), ...(u.mixed ? { mixed: true } : {}) });
     }
     // Two indexes can each name a library by the same directory; the key tells them apart, the name does not.
     out.set(out.has(L.name) ? key : L.name, L);
