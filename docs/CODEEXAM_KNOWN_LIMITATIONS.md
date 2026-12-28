@@ -215,10 +215,38 @@ plainly:
   from its index. Tried on six real catalogs (550 libraries in all, one library held by
   two of them); a pair of files holding different emits of the same index has been
   exercised in the tests only.
-- **`platform` in the bill of materials is a match by name against a catalog** (since
-  2026-12-27) — `--bom --platform-catalog <file>` moves an import out of `external` when a
-  catalogued library provides a C/C++ header of that name or a Java/Kotlin package of that
-  name.
+- **`platform` and `catalogued` in the bill of materials are a match by name against a
+  catalog** (since 2026-12-27; `catalogued`, and languages other than C/C++ and Java/Kotlin,
+  since 2026-12-28) — `--bom --catalog <file>` (`--platform-catalog`) moves an import out of
+  `external` when a catalogued library provides a C/C++ header of that name, or is or
+  declares a Java/Kotlin package, Python top-level package, JavaScript package, Go module,
+  Rust crate or C# namespace of that name.
+  - **`platform` is a label someone applied.** A library reads `platform` when its catalog
+    entry was written with `--all-headers` or `--as-platform`, and `catalogued` otherwise.
+    Nothing checks that such a library is a platform's. A catalog of a platform's Java
+    sources written before 2026-12-28 carries no such mark: its rows read `catalogued` until
+    it is marked (`--merge-catalogs <file> --emit-catalog <new> --as-platform`). Tried on
+    ExoPlayer: 74 sites `catalogued` with the Android catalog as it was, `platform` once
+    marked.
+  - **The name used is not checked, in any language.** `import numpy` is `catalogued` when
+    the catalog holds `numpy`, whatever is then taken from it. `--imports <file>` is the
+    report that says which names resolve.
+  - **Python and JavaScript are matched on the exact name.** A distribution whose import
+    name differs from the name its catalog entry carries is not found, and a local package
+    that shares a catalogued library's name is counted as that library.
+  - **Go and Rust libraries catalogued without their manifest answer nothing.** Such an
+    entry is named by its folder, which no import could match.
+  - **Only `external` rows are asked.** An import a manifest declares stays `third-party`
+    and does not say whether a catalog also holds it. On Bram, with a catalog that includes
+    Tauri, nothing moved.
+  - **Measured on one codebase per new language at most.** Python: a research codebase with
+    a merged catalog of 853 libraries, 874 of 5,413 external sites `catalogued` across 17
+    libraries, the same 17 the `--imports` join found. JavaScript, Go, Rust and C#: the
+    tests' hand-written catalogs only; no real index at hand had externals that a real
+    catalog of those languages held.
+  - **What is left as `external` may not be external at all.** In that Python codebase the
+    largest remaining rows (2,045, 394 and 354 sites) were the project's own packages. That
+    is a defect in how `--bom` recognises a project's own code, apart from catalogs.
   - **Not checked: where the build took it from.** A header named `strsafe.h` is counted as
     the catalogued SDK's even if the build's include path found a same-named file
     elsewhere. Nothing reads include paths.
@@ -228,12 +256,19 @@ plainly:
     SDK stays external (the `Nap*.h` headers in the Windows samples).
   - **A catalog provides whatever its tree held.** A catalog made from Android 1.5 sources
     lists `junit.framework`, which that tree bundled, so two JUnit 3 import targets in
-    ExoPlayer read as platform.
+    ExoPlayer are attributed to it.
   - **A whole-tree catalog (`--all-headers`) is a claim by the person who made it.** Every
     header of the index is listed as published. Made from an ordinary codebase by mistake,
     it publishes that codebase's private headers, and lets them answer for system names.
   - **Java/Kotlin is answered by package**, so an import of a type the catalog does not
-    hold is still platform; C/C++ by header. No other language is asked.
+    hold is still placed; C/C++ by header.
+  - **Several report options on one line do not combine.** `--bom --imports <file>` prints
+    the plain bill of materials and then the join; until 2026-12-28 nothing said so, and it
+    was stated once, in an example. It is now in `--help`, `cli.md` (Conventions) and the
+    bill of materials itself. No line is printed between the two reports.
+  - **`--used-by <index folder>` prints its message once per language section** of the
+    exports listing, so twice for an index with Python and JavaScript. Seen 2026-12-28, not
+    changed.
   - **Measured on**: the Windows classic samples against the Windows SDK include folder
     catalogued whole (3,635 headers, 14 folders): 3,931 of 4,263 external sites and 500 of
     601 targets became platform; the 332 sites left are Visual C++'s own headers

@@ -295,6 +295,7 @@ export function parseArgs() {
     emit_catalog: null,
     all_headers: false,
     platform_catalog: null,
+    as_platform: false,
     catalog_replace: false,
     catalog_forget: null,
     merge_catalogs: null,
@@ -663,7 +664,8 @@ export function parseArgs() {
     ['catalog_replace',      'flag',           ['--catalog-replace']],
     // bom-classify-from-platform-catalog: catalogue a whole header tree; class --bom's externals from a catalog.
     ['all_headers',          'flag',           ['--all-headers']],
-    ['platform_catalog',     'value',          ['--platform-catalog']],
+    ['platform_catalog',     'value',          ['--platform-catalog', '--catalog']],
+    ['as_platform',          'flag',           ['--as-platform']],
     ['catalog_forget',       'value',          ['--catalog-forget']],
     // catalog-merge-files: one catalog from several files; loads no index.
     ['merge_catalogs',       'value',          ['--merge-catalogs']],
@@ -1296,6 +1298,11 @@ USAGE:
   --help [filter]            Show this help; with a filter, show only matching
                              option entries (e.g. --help cpu)
 
+  Several report options on one line (--bom --imports cat.json) each print
+  their own report, one after another, against the one loaded index, in the
+  program's order and not the order typed. No report reads another's result:
+  for a bill of materials that reads a catalog, use --bom --catalog <file>.
+
 INDEX MANAGEMENT:
   --build-index <path>       Build index from directory, file, glob, @filelist,
                              archive (.zip/.tar/.gz), or .har network capture
@@ -1817,9 +1824,11 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              / stdlib-or-platform / third-party (manifest-
                              declared) / vendored — each with its stated
                              source; unconfirmable targets report themselves
-                             as external (or, with --platform-catalog
-                             <file>, as platform when a catalogued library
-                             provides them). C/C++ includes differing only
+                             as external (or, with --catalog <file>, as
+                             platform or catalogued when a catalogued
+                             library provides them; --imports <file> on the
+                             same line is a separate report and does not do
+                             this). C/C++ includes differing only
                              in letter case are one row.
                              Ranked external surface, vendored
                              subtrees, indexed manifests (package manifests
@@ -1971,16 +1980,28 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              recorded as published on your say-so, and the
                              entry as a whole tree: only a whole tree
                              answers for a system name such as windows.h.
-  --platform-catalog <file>  With --bom: ask a catalog about each import
-                             that would be classed external. One that a
-                             catalogued library provides (a C/C++ header it
-                             publishes, a Java/Kotlin package it declares)
-                             is classed "platform", counted apart and
-                             listed with the library and the index it was
-                             catalogued from. By name only: not checked
-                             against the build's include path or the SDK
-                             version. Without it, --bom says how many
-                             external sites a catalog could place.
+  --catalog <file>           With --bom (also --platform-catalog): ask a
+                             catalog about each import that would be classed
+                             external. One that a catalogued library
+                             provides (a C/C++ header; a Java/Kotlin
+                             package, Python package, JavaScript package, Go
+                             module, Rust crate or C# namespace) is classed
+                             "platform" when the library was catalogued as
+                             a platform (--all-headers or --as-platform at
+                             emit) and "catalogued" otherwise, counted
+                             apart and listed with the library and its
+                             index. By library name only: not checked
+                             against the build, the version, or whether the
+                             name used is in the library (--imports <file>
+                             answers that, as a separate report). Without
+                             it, --bom says how many external sites a
+                             catalog could be asked about. <file> may be
+                             a.json+b.json or @list.txt.
+  --as-platform              With --exports --emit-catalog: record the
+                             libraries of this emit as a platform's own (an
+                             SDK, a runtime's sources), on your say-so.
+                             --bom --catalog then classes what they provide
+                             as "platform" and not "catalogued".
   --catalog-forget <index>   With --emit-catalog <file>, and no --exports: take
                              one index's who-uses data out of the file (a
                              codebase no longer in the corpus). Name the index

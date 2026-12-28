@@ -430,7 +430,10 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
     bad.push(`--catalog-forget <index> goes with --emit-catalog <file>: it takes that index's who-uses data out of the file. Try:  ${exeBase()} --emit-catalog <file> --catalog-forget ${args.catalog_forget}`);
   }
   if (given('platform_catalog') && !given('bom')) {
-    bad.push(`--platform-catalog <file> goes with --bom: it classes the bill of materials' external imports from the catalog. Try:  ${exeBase()} --index-path <index> --bom --platform-catalog "${args.platform_catalog}"  (for which names are used: --imports "${args.platform_catalog}")`);
+    bad.push(`--catalog <file> (--platform-catalog) goes with --bom: it classes the bill of materials' external imports from the catalog. Try:  ${exeBase()} --index-path <index> --bom --catalog "${args.platform_catalog}"  (for which names are used: --imports "${args.platform_catalog}")`);
+  }
+  if (given('as_platform') && !((given('exports') || given('merge_catalogs')) && given('emit_catalog'))) {
+    bad.push(`--as-platform goes with --exports --emit-catalog <file>: it records the libraries written as a platform's own. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog <file> --as-platform   (or, for a catalog already written:  --merge-catalogs <file> --emit-catalog <new file> --as-platform)`);
   }
   if (given('all_headers') && !given('exports')) {
     bad.push(`--all-headers goes with --exports --emit-catalog <file>: it catalogues every C/C++ header of the index. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog <file> --all-headers`);

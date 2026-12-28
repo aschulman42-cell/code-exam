@@ -3894,7 +3894,7 @@ function bomSubsection(container, title, count, { open = false, hint = null } = 
 
 const BOM_CLASS_COLORS = {
   'third-party': 'var(--accent-blue)', vendored: '#d08a3a', external: 'var(--text-muted)',
-  'first-party': '#4caf7d', undetermined: 'var(--text-muted)', platform: '#7a9fc0',
+  'first-party': '#4caf7d', undetermined: 'var(--text-muted)', platform: '#7a9fc0', catalogued: '#8fb0a0',
 };
 const classTag = (cls) => h('span', {
   text: cls, className: 'metric',
@@ -3911,7 +3911,7 @@ export function renderBomList(container, data, { onRowClick } = {}) {
   const s = d.summary || {};
   if (!d.sites) { container.innerHTML = '<div class="list-placeholder">No imports extracted. Languages covered: Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, plus script/link tags in indexed HTML and page templates.</div>'; return; }
   const langs = Object.entries(d.filesByLang || {}).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${n} ${l}`).join(', ');
-  noteLine(container, `${d.sites} import site(s) across ${langs}. Classes: internal ${s.internal || 0} · stdlib ${s.stdlib || 0} · third-party ${s['third-party'] || 0} · vendored ${s.vendored || 0}${d.platform ? ` · platform ${s.platform || 0}` : ''} · external ${s.external || 0}${d.htmlSites ? ` (${d.htmlSites} from HTML/template tags)` : ''}. Every row names its reason (hover); click a row for its sites.`, { strong: true });
+  noteLine(container, `${d.sites} import site(s) across ${langs}. Classes: internal ${s.internal || 0} · stdlib ${s.stdlib || 0} · third-party ${s['third-party'] || 0} · vendored ${s.vendored || 0}${d.platform ? ` · platform ${s.platform || 0}` : ''}${d.catalogued ? ` · catalogued ${s.catalogued || 0}` : ''} · external ${s.external || 0}${d.htmlSites ? ` (${d.htmlSites} from HTML/template tags)` : ''}. Every row names its reason (hover); click a row for its sites.`, { strong: true });
 
   // External surface — the BoM proper, open by default.
   const surf = bomSubsection(container, 'External surface', d.surfaceTotal, { open: true, hint: 'third-party, vendored and external targets ranked by use' });
@@ -3928,12 +3928,15 @@ export function renderBomList(container, data, { onRowClick } = {}) {
   if (d.surfaceTotal > (d.surface || []).length) noteLine(surf, `${d.surface.length} of ${d.surfaceTotal} targets shown`);
 
   // Platform (bom-classify-from-platform-catalog): what the catalog given at start-up provides, apart from the external list.
-  if (d.platform) {
-    const p = bomSubsection(container, 'Platform', d.platform.total, { hint: `imports a library in ${d.platform.catalog || 'the catalog'} provides: by name, not checked against the build's include path or the SDK version` });
-    if (!(d.platform.rows || []).length) noteLine(p, 'None: no catalogued library provides an import that was otherwise external.');
-    for (const e of d.platform.rows || []) {
-      const item = h('div', { className: 'list-item', title: `${e.label}\nplatform: ${e.why}\n${e.count} site(s)` }, [
-        classTag('platform'),
+  // Catalogued (bom-catalog-class-more-languages, 2026-12-28): the same for a library not catalogued as a platform. An empty
+  // list is shown only when the other has rows or is absent, so two "None" lines never stand in for one answer.
+  const catalogList = (list, cls, title, hint, showEmpty) => {
+    if (!list || (!(list.rows || []).length && !showEmpty)) return;
+    const p = bomSubsection(container, title, list.total, { hint });
+    if (!(list.rows || []).length) noteLine(p, 'None: no catalogued library provides an import that was otherwise external.');
+    for (const e of list.rows || []) {
+      const item = h('div', { className: 'list-item', title: `${e.label}\n${cls}: ${e.why}\n${e.count} site(s)` }, [
+        classTag(cls),
         h('span', { className: 'name clickable', text: e.label, style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' }),
         h('span', { className: 'metric', text: e.library || '', style: 'flex-shrink:0;color:var(--text-muted);font-size:10px;margin-right:6px' }),
         h('span', { className: 'metric', text: '×' + e.count, style: 'flex-shrink:0;color:var(--text-muted);font-size:10px' }),
@@ -3941,9 +3944,15 @@ export function renderBomList(container, data, { onRowClick } = {}) {
       if (onRowClick) item.addEventListener('click', (ev) => { ev.stopPropagation(); onRowClick(e); });
       p.appendChild(item);
     }
-    if (d.platform.total > (d.platform.rows || []).length) noteLine(p, `${d.platform.rows.length} of ${d.platform.total} targets shown`);
+    if (list.total > (list.rows || []).length) noteLine(p, `${list.rows.length} of ${list.total} targets shown`);
+  };
+  if (d.platform || d.catalogued) {
+    const file = (d.platform || d.catalogued).catalog || 'the catalog';
+    const nP = ((d.platform || {}).rows || []).length; const nC = ((d.catalogued || {}).rows || []).length;
+    catalogList(d.platform, 'platform', 'Platform', `imports a library catalogued as a platform in ${file} provides: by name, not checked against the build's include path or the SDK version`, nP > 0 || nC === 0);
+    catalogList(d.catalogued, 'catalogued', 'Catalogued', `imports a library in ${file} provides: by the library's name, not checked against the build, the version, or whether the name used is in the library`, nC > 0);
   } else if (d.platformAskable) {
-    noteLine(container, `${d.platformAskable} of the external site(s) are C/C++ includes or Java/Kotlin imports that a catalog of the platform's own libraries could be asked about. Start the GUI with --exports-catalog <file> (a catalog written with --exports --emit-catalog; add --all-headers for a C/C++ SDK) and they are listed apart, as platform.`);
+    noteLine(container, `${d.platformAskable} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#). Start the GUI with --exports-catalog <file> (a catalog written with --exports --emit-catalog; add --all-headers for a C/C++ SDK, --as-platform for a platform's own libraries) and they are listed apart, as platform or catalogued.`);
   }
 
   if ((d.vendorSubtrees || []).length) {

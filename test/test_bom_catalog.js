@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { classifyImports, bomReport, bomSurface, platformAskable } from '../src/core/imports.js';
 import { cCatalogEntries, classifyCAgainstCatalog, WHOLE_TREE_WHY } from '../src/core/exports-c.js';
-import { buildCatalogEntry, mergeCatalog, catalogPlatformClassifier, CATALOG_VERSION } from '../src/core/import-join.js';
+import { buildCatalogEntry, mergeCatalog, catalogPlatformClassifier, isPlatformEntry, CATALOG_VERSION } from '../src/core/import-join.js';
 
 const CE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -154,8 +154,16 @@ describe('Java/Kotlin against a catalog', () => {
     'app/A.java': 'package app;\nimport org.json.JSONObject;\nimport org.json.JSONArray;\nimport org.xmlpull.v1.XmlPullParser;\nimport com.other.Thing;\npublic class A { }\n',
   }, '.app-java');
 
-  it('an import of a package a catalogued library declares is platform, whether or not the catalog holds that type', () => {
-    const { rows, summary } = classifyImports(user, { platform });
+  it('is "catalogued" when the library was not catalogued as a platform (since 2026-12-28; it was "platform" for a day)', () => {
+    const { summary } = classifyImports(user, { platform });
+    assert.equal(summary.catalogued, 3);
+    assert.equal(summary.platform, 0);
+    assert.equal(summary.external, 1);
+  });
+
+  it('an import of a package a library catalogued as a platform declares is platform, whether or not the catalog holds that type', () => {
+    const marked = { ...cat, libraries: Object.fromEntries(Object.entries(cat.libraries).map(([k, e]) => [k, { ...e, platform: true }])) };
+    const { rows, summary } = classifyImports(user, { platform: catalogPlatformClassifier(marked) });
     const by = Object.fromEntries(rows.map((r) => [r.module + (r.name ? '.' + r.name : ''), r.cls]));
     assert.equal(summary.platform, 3);
     assert.equal(summary.external, 1);
@@ -177,8 +185,8 @@ describe('--bom --platform-catalog and --all-headers, end to end on the command 
 
       const plain = ce('--index-path', '.appsrc', '--bom').stdout;
       assert.doesNotMatch(plain, /^\s+platform\s/m);
-      assert.match(plain, /9 of the external site\(s\) are C\/C\+\+ includes or Java\/Kotlin imports that a catalog of the platform's own libraries could be asked about/);
-      assert.match(plain, /--bom --platform-catalog <file>/);
+      assert.match(plain, /9 of the external site\(s\) are imports that a catalog of libraries could be asked about \(C\/C\+\+, Java\/Kotlin, Python/);
+      assert.match(plain, /--bom --catalog <file>/);
       assert.match(plain, /2 C\/C\+\+ target\(s\) are written in more than one letter case/);
 
       const emit = ce('--index-path', '.sdksrc', '--exports', '--emit-catalog', 'sdk.json', '--all-headers');
@@ -188,22 +196,107 @@ describe('--bom --platform-catalog and --all-headers, end to end on the command 
       assert.equal(Object.values(cat.libraries).every((e) => e.wholeTree), true);
 
       const bom = ce('--index-path', '.appsrc', '--bom', '--platform-catalog', 'sdk.json').stdout;
-      assert.match(bom, /platform\s+7 site\(s\) — provided by a library in sdk\.json \(2 libraries, catalogued from \.sdksrc\)/);
+      assert.match(bom, /platform\s+7 site\(s\) — provided by a library catalogued as a platform in sdk\.json \(2 libraries, catalogued from \.sdksrc\)/);
+      assert.doesNotMatch(bom, /^\s+catalogued\s+\d+ site/m, 'every library here is a whole tree, so there is no "catalogued" line');
       assert.match(bom, /external\s+3 site\(s\) — outside this index and the stated lists and the catalog/);
-      assert.match(bom, /Platform — 3 distinct target\(s\) that a catalogued library provides/);
+      assert.match(bom, /Platform — 3 distinct target\(s\) that a library catalogued as a platform provides/);
       assert.match(bom, /by library: um \(2 targets, 6 sites\); shared \(1 target, 1 site\)/);
       assert.match(bom, /5\s+platform\s+Widget\.h\s+`.*um\/widget\.h` of `um`, catalogued from \.sdksrc\s+\[3 spellings\]/);
-      assert.match(bom, /"platform" is by name/);
+      assert.match(bom, /"platform" and "catalogued" are by name, at the level of the library/);
       assert.doesNotMatch(bom, /could be asked about/);
 
       // The join reads the same catalog: windows.h, a system name, is now answered by the whole tree.
       const im = ce('--index-path', '.appsrc', '--imports', 'sdk.json').stdout;
       assert.match(im, /windows\.h/);
 
-      assert.match(ce('--index-path', '.appsrc', '--bom', '--platform-catalog', 'nosuch.json').stdout, /No catalog at: nosuch\.json \(--platform-catalog\)/);
+      assert.match(ce('--index-path', '.appsrc', '--bom', '--platform-catalog', 'nosuch.json').stdout, /No catalog at: nosuch\.json \(--catalog\)/);
       assert.match(ce('--index-path', '.sdksrc', '--exports', '--all-headers').stdout, /--all-headers applies when a catalog is written/);
     } finally {
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
     }
+  });
+});
+
+// bom-catalog-class-more-languages (2026-12-28). The catalogs below are written
+// by hand in the shape an emit writes, one library per language.
+describe('the catalog is asked about every language it holds: "platform" and "catalogued"', () => {
+  const cat = (libraries) => ({ version: CATALOG_VERSION, libraries });
+  const LIBS = {
+    numpy: { language: 'python', index: '.site', exportCount: 2, packages: { numpy: {} } },
+    'js:lodash': { language: 'js', name: 'lodash', version: '4.17.21', index: '.node_modules', exportCount: 1, subpaths: { '.': {} } },
+    'js:@scope/kit': { language: 'js', name: '@scope/kit', index: '.node_modules', exportCount: 1, subpaths: { '.': {} } },
+    'go:example.com/mod': { language: 'go', name: 'example.com/mod', index: '.gomod', manifest: true, exportCount: 1, units: { 'example.com/mod/sub': {} } },
+    'go:.gomod/dirname': { language: 'go', name: 'dirname', index: '.gomod', manifest: false, exportCount: 1, units: { dirname: {} } },
+    'rust:my-crate': { language: 'rust', name: 'my-crate', index: '.crates', manifest: true, exportCount: 1, units: { my_crate: {} } },
+    'cs:Acme.Core': { language: 'cs', name: 'Acme.Core', index: '.dotnet', exportCount: 1, units: { 'Acme.Core': {}, 'Acme.Core.IO': {} } },
+  };
+  const ask = (c, row) => catalogPlatformClassifier(c)(row);
+
+  it('Python: the top-level package; a relative import is never asked', () => {
+    const c = cat(LIBS);
+    assert.equal(ask(c, { lang: 'py', module: 'numpy.linalg' }).cls, 'catalogued');
+    assert.match(ask(c, { lang: 'py', module: 'numpy' }).source, /^package `numpy`, catalogued from \.site$/);
+    assert.equal(ask(c, { lang: 'py', module: 'numpyish' }), null);
+    assert.equal(ask(c, { lang: 'py', module: 'numpy', relative: true }), null);
+  });
+
+  it('JavaScript: the package, scoped or not, whatever the subpath', () => {
+    const c = cat(LIBS);
+    assert.match(ask(c, { lang: 'js', module: 'lodash/fp' }).source, /package `lodash` 4\.17\.21, catalogued from \.node_modules/);
+    assert.equal(ask(c, { lang: 'js', module: '@scope/kit/deep/file.js' }).library, '@scope/kit');
+    assert.equal(ask(c, { lang: 'js', module: '@scope/other' }), null);
+    assert.equal(ask(c, { lang: 'js', module: './lodash', relative: true }), null);
+  });
+
+  it('Go: the module path and what lies under it; a library named by its folder answers nothing', () => {
+    const c = cat(LIBS);
+    assert.equal(ask(c, { lang: 'go', module: 'example.com/mod' }).cls, 'catalogued');
+    assert.match(ask(c, { lang: 'go', module: 'example.com/mod/sub/deeper' }).source, /module `example\.com\/mod`/);
+    assert.equal(ask(c, { lang: 'go', module: 'example.com/module' }), null, 'a longer name that only starts the same is another module');
+    assert.equal(ask(c, { lang: 'go', module: 'dirname' }), null);
+  });
+
+  it('Rust: the crate, as code writes it (- is _)', () => {
+    const c = cat(LIBS);
+    assert.match(ask(c, { lang: 'rust', module: 'my_crate::thing' }).source, /crate `my_crate` of `my-crate`, catalogued from \.crates/);
+    assert.equal(ask(c, { lang: 'rust', module: 'crate::thing', relative: true }), null);
+    assert.equal(ask(c, { lang: 'rust', module: 'other_crate' }), null);
+  });
+
+  it('C#: a declared namespace, or a type named in full inside one; not a deeper namespace nobody declares', () => {
+    const c = cat(LIBS);
+    assert.match(ask(c, { lang: 'cs', module: 'Acme.Core.IO' }).source, /namespace `Acme\.Core\.IO` of `Acme\.Core`/);
+    assert.equal(ask(c, { lang: 'cs', module: 'Acme.Core.Widget' }).library, 'Acme.Core', 'using static, or an alias, of a type');
+    assert.equal(ask(c, { lang: 'cs', module: 'Acme.Core.Other.Deep' }), null);
+    assert.equal(ask(c, { lang: 'cs', module: 'Acme' }), null);
+  });
+
+  it('a library is "platform" when it was catalogued as one (--as-platform, or a whole tree), and "catalogued" otherwise', () => {
+    assert.equal(isPlatformEntry({ platform: true }), true);
+    assert.equal(isPlatformEntry({ wholeTree: true }), true);
+    assert.equal(isPlatformEntry({}), false);
+    const c = cat({ ...LIBS, numpy: { ...LIBS.numpy, platform: true } });
+    assert.equal(ask(c, { lang: 'py', module: 'numpy' }).cls, 'platform');
+    assert.equal(ask(c, { lang: 'js', module: 'lodash' }).cls, 'catalogued');
+  });
+
+  it('the bill of materials counts the two apart, and lists them apart from the external surface', () => {
+    const idx = fakeIndex({
+      'app/main.py': 'import numpy\nimport numpy.linalg as la\nfrom requests import get\nimport os\n',
+      'app/web.js': "import _ from 'lodash';\nimport x from 'left-pad';\n",
+    });
+    const c = cat({ ...LIBS, 'js:lodash': { ...LIBS['js:lodash'], platform: true } });
+    const { summary, rows } = classifyImports(idx, { platform: catalogPlatformClassifier(c) });
+    assert.equal(summary.catalogued, 2, 'both numpy sites');
+    assert.equal(summary.platform, 1, 'lodash, marked as a platform');
+    assert.equal(summary.external, 2, 'requests and left-pad: nothing in the catalog');
+    assert.equal(rows.find((r) => r.module === 'os').cls, 'stdlib', 'a row placed by another rule is not asked');
+    const rep = bomReport(idx, { platform: catalogPlatformClassifier(c), catalogFile: 'c.json' });
+    assert.deepEqual(rep.catalogued.rows.map((e) => [e.pkg, e.count]), [['numpy', 2]]);
+    assert.deepEqual(rep.platform.rows.map((e) => e.pkg), ['lodash']);
+    assert.ok(!rep.surface.some((e) => e.pkg === 'numpy' || e.pkg === 'lodash'), 'neither is on the external surface');
+    const none = classifyImports(idx);
+    assert.equal(none.summary.catalogued, undefined, 'no catalog, no such class');
+    assert.equal(platformAskable(none.rows), 5, 'the Python and JavaScript externals (numpy twice, requests, lodash, left-pad) are now ones a catalog could be asked about');
   });
 });

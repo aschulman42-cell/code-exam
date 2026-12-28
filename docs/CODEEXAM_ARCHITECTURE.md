@@ -314,7 +314,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_basic.js` — CodeSearchIndex smoke: build, search, function parsing, extraction, persistence reload
 - `test/test_binary_sniff.js` — TreeSitterParser guards: binary/MPEG-TS sniff keeps grammars off non-source (#299)
 - `test/test_binstrings.js` — binstrings: string extraction, noise filter, mangled names, `.op` pseudo-source gate
-- `test/test_bom_catalog.js` — `--bom --platform-catalog`: externals a catalogued library provides are classed "platform"; `--all-headers` catalogues a whole header tree
+- `test/test_bom_catalog.js` — `--bom --catalog` (`--platform-catalog`): externals a catalogued library provides are classed "platform" or "catalogued", in every catalogued language; `--all-headers` catalogues a whole header tree
 - `test/test_call_inventory.js` — `--call-inventory`: in-index vs external callee split, provenance labels, `--filter`
 - `test/test_carve.js` — `--carve clusters|calls`: the two techniques recover planted groups, the listing's rows and tags, the header's counts, what is said when something is missing, and the command line
 - `test/test_catalog_merge.js` — several catalog files as one: `--merge-catalogs` writes one, `a.json+b.json` and `@list` read several without writing, and a file of catalogs joined end to end is recognised
@@ -383,6 +383,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_minified.js` — `isMinified` gate: `.min.*` shortcut, eligible extensions, the maxLine clause for bundles
 - `test/test_models_used_defaults.js` — `listModelsUsed`: declared model ids (config defaults, fallbacks, bare literals) and unresolved call arguments (#345)
 - `test/test_models_used_fp.js` — `listModelsUsed`: four false-positive shapes suppressed, real model ids kept
+- `test/test_multiple_reports.js` — several report options on one command line print in the program's order and none reads another's result (`--bom` with `--imports`); `--bom --catalog` and `--as-platform` end to end; what is said when an index is given where a catalog belongs, or the reverse
 - `test/test_multisect_scoring.js` — comment-vs-code match classification, IDF weighting, match-density scoring
 - `test/test_overview.js` — #181 `buildOverview`/`formatOverview`: collection detect, language histogram, key files
 - `test/test_overview_example_resolution.js` — concept examples resolve to a definition, never the mention hub

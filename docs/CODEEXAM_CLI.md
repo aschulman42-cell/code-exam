@@ -16,6 +16,11 @@ examples of running CLI commands, see [`GETTING_STARTED.md`](GETTING_STARTED.md)
   --functions`. Runs one command and exits. The shims ship in the repo root: **`ce`** (POSIX) /
   **`ce.bat`** (Windows) for the short name, and **`CodeExam`** / **`CodeExam.bat`** for the
   long-form help text — otherwise identical.
+  - **Several report commands on one line** (`ce --index-path .foobar --bom --imports cat.json`)
+    each print their own report, one after another, against the one loaded index: in the program's
+    order, not the order typed, and with nothing between them but the next report's heading. No
+    report reads another's result. [`cli.md`](cli.md) has the rule and its exceptions under
+    *Conventions*.
 - **Interactive REPL** — `ce --interactive` (`-i`) keeps the index resident and takes slash-commands
   (`/extract`, `/callers`, `/file-map`, `/help`, …); a few are REPL-only. Keeping the index loaded
   matters on large codebases, where the load is the slow step.

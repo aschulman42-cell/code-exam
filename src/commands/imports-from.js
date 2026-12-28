@@ -22,6 +22,7 @@
  * Never silently assume a bare name resolves (#154; cf. #85).
  */
 
+import fs from 'fs';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractImports, isCFile } from '../core/imports.js';
@@ -159,6 +160,17 @@ function renderJavaJoin(index, bPath, jctx, jj, args) {
 
 export function doImportsFrom(index, args) {
   const bPath = args.imports_from;
+  // A file where an index folder belongs: say what it is. A catalog is the likely one, since --imports takes one.
+  let asFile = null;
+  try { if (fs.statSync(bPath).isFile()) asFile = bPath; } catch { /* not there: the message below covers it */ }
+  if (asFile) {
+    let isCatalog = false;
+    try { isCatalog = /^\uFEFF?\s*\{\s*"(?:version|libraries|users)"/.test(fs.readFileSync(asFile, 'utf8').slice(0, 400)); } catch { /* unreadable */ }
+    console.log(isCatalog
+      ? `${bPath} is an export catalog, not an index. --imports-from takes a built library index (a folder); a catalog goes to --imports:  --index-path ${index.indexPath} --imports ${bPath}`
+      : `${bPath} is a file, not an index. --imports-from takes a built library index (a folder, as --build-index writes); for a catalog file use --imports <file>.`);
+    return;
+  }
   process.stderr.write(`[imports-from] loading library index: ${bPath}\n`);
   const B = new CodeSearchIndex({ indexPath: bPath });
   if (B.files.size === 0) {

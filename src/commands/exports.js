@@ -93,7 +93,12 @@ const JOINED_HINT = (file, n) => `${file} holds ${n} catalogs joined end to end 
 /** One catalog file, parsed. `joined` accepts a file of several catalogs end to end and returns them all. Throws with what to do. */
 function parseCatalogFile(file, { joined = false, files = 1 } = {}) {
   if (!fs.existsSync(file)) throw new Error(`No catalog at: ${file}. Build one with --exports --emit-catalog <file>.`);
-  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\u001a\s*$/, '');
+  // A folder where a catalog file belongs is nearly always an index (was: "EISDIR: illegal operation on a directory, read").
+  if (fs.statSync(file).isDirectory()) {
+    throw new Error(`${file} is a folder, not a catalog file. A catalog is the JSON file that --exports --emit-catalog <file> writes. ` +
+      `To write one from this index:  --index-path ${file} --exports --emit-catalog <file>.  To join imports to a library's index directly, with no catalog:  --imports-from ${file}`);
+  }
+  const text =fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\u001a\s*$/, '');
   let docs;
   try { docs = [JSON.parse(text)]; }
   catch (e) {
@@ -162,6 +167,13 @@ export function doMergeCatalogs(args) {
   let parts;
   try {
     parts = catalogSpecFiles(args.merge_catalogs).flatMap((f, _i, all) => parseCatalogFile(f, { joined: true, files: all.length }));
+    // --as-platform here marks every library of the files named (not of an existing output), so a catalog already written
+    // need not be emitted again to be marked.
+    if (args.as_platform) {
+      let n = 0;
+      for (const p of parts) for (const e of Object.values((p.catalog && p.catalog.libraries) || {})) if (e && typeof e === 'object') { e.platform = true; n++; }
+      process.stderr.write(`[merge-catalogs] --as-platform: ${n} librar${n === 1 ? 'y' : 'ies'} recorded as a platform's own, on your say-so.\n`);
+    }
     if (!args.catalog_replace && fs.existsSync(out) && !catalogSpecFiles(args.merge_catalogs).some((f) => path.resolve(f) === path.resolve(out))) {
       parts = [...parseCatalogFile(out, { joined: false }), ...parts];
     }
@@ -297,11 +309,21 @@ function wholeTreeNote(built, name) {
 }
 
 /** Single-index emit: --index-path .foo --exports --emit-catalog file. */
+/** --as-platform: record on every library of this emit that it was catalogued as a platform, which is what --bom's "platform" class reads. */
+function markPlatform(built, args, name) {
+  if (!args.as_platform) return;
+  const entries = Object.values(built || {}).filter((e) => e && typeof e === 'object');
+  for (const e of entries) e.platform = true;
+  process.stderr.write(`[emit-catalog] --as-platform: ${entries.length} librar${entries.length === 1 ? 'y' : 'ies'} of ${name} recorded as a platform's own, on your say-so; --bom --catalog classes what they provide as "platform".
+`);
+}
+
 export function doEmitCatalog(index, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
   const name = index.indexPath;
   const report = [];
   const built = buildCatalogEntry(index, { indexName: name, allHeaders: !!args.all_headers });
+  markPlatform(built, args, name);
   if (args.all_headers) process.stderr.write(wholeTreeNote(built, name) + '\n');
   mergeCatalog(catalog, built, report);
   // This index's own imports, credited to whatever libraries the file holds
@@ -333,6 +355,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
       const idx = new CodeSearchIndex({ indexPath: p });
       if (idx.files.size === 0) { failures++; process.stderr.write(`[multi-index] '${p}' has no loadable index — skipped\n`); continue; }
       const built = buildCatalogEntry(idx, { indexName: p, allHeaders: !!args.all_headers });
+      markPlatform(built, args, p);
       if (args.all_headers) process.stderr.write(wholeTreeNote(built, p) + '\n');
       mergeCatalog(catalog, built, report);
       // Which of its own Java libraries each file belongs to, kept so the index itself need not be.

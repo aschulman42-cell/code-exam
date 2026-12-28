@@ -1772,12 +1772,12 @@ const _rowPackage = (r) => {
 export function bomSurface(rows, { sitesPerRow = 20 } = {}) {
   const surface = new Map();
   for (const r of rows) {
-    if (r.cls !== 'third-party' && r.cls !== 'external' && r.cls !== 'vendored' && r.cls !== 'platform') continue;
+    if (r.cls !== 'third-party' && r.cls !== 'external' && r.cls !== 'vendored' && r.cls !== 'platform' && r.cls !== 'catalogued') continue;
     const pkg = _rowPackage(r);
     const ver = (r.lang === 'html' || r.url) ? (r.libVersion || null) : null;
     const key = `${r.cls}\u0000${r.lang === 'c' ? String(pkg).toLowerCase() : pkg}\u0000${ver || ''}`;
     let e = surface.get(key);
-    if (!e) { e = { cls: r.cls, pkg, ver, lang: r.lang, count: 0, why: r.clsSource, sites: [], _spell: new Map(), ...(r.cls === 'platform' ? { library: r.platformLibrary || null, from: r.platformIndex || null } : {}) }; surface.set(key, e); }
+    if (!e) { e = { cls: r.cls, pkg, ver, lang: r.lang, count: 0, why: r.clsSource, sites: [], _spell: new Map(), ...(r.cls === 'platform' || r.cls === 'catalogued' ? { library: r.platformLibrary || null, from: r.platformIndex || null } : {}) }; surface.set(key, e); }
     e.count++;
     e._spell.set(pkg, (e._spell.get(pkg) || 0) + 1);
     if (e.sites.length < sitesPerRow) e.sites.push({ filepath: r.file, line: r.line, name: r.target });
@@ -1794,14 +1794,15 @@ export function bomSurface(rows, { sitesPerRow = 20 } = {}) {
 }
 
 /** How many external sites a catalog could be asked about: C/C++ angle includes and Java/Kotlin imports. */
-export const platformAskable = (rows) => rows.filter((r) => r.cls === 'external' && (r.lang === 'java' || (r.lang === 'c' && !r.linkLib && !r.typeLib && !r.dynamic))).length;
+export const platformAskable = (rows) => rows.filter((r) => r.cls === 'external' && ['c', 'java', 'py', 'js', 'go', 'rust', 'cs'].includes(r.lang) && !r.linkLib && !r.typeLib && !r.dynamic && !r.url && !r.objcModule).length;
 
 export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, platform = null, catalogFile = null } = {}) {
   const { rows, facts, summary, filesByLang } = classifyImports(index, { platform });
   const match = filter ? makeFilterMatcher(filter) : null;
   const rolled = bomSurface(rows, { sitesPerRow }).filter((e) => !match || match(e.pkg) || match(e.why));
-  const all = rolled.filter((e) => e.cls !== 'platform');
+  const all = rolled.filter((e) => e.cls !== 'platform' && e.cls !== 'catalogued');
   const plat = rolled.filter((e) => e.cls === 'platform');
+  const catd = rolled.filter((e) => e.cls === 'catalogued');
   const lockfiles = facts.lockfiles.map((lf) => ({
     file: lf.file, kind: lf.kind, read: lf.read, total: lf.total, direct: lf.directCount, transitive: lf.total - lf.directCount,
     directKnown: lf.direct.size > 0, directFrom: lf.directFrom || null,
@@ -1812,6 +1813,7 @@ export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, p
     summary, filesByLang, sites: rows.length,
     surface: all.slice(0, max), surfaceTotal: all.length,
     platform: platform ? { catalog: catalogFile, rows: plat.slice(0, max), total: plat.length } : null,
+    catalogued: platform ? { catalog: catalogFile, rows: catd.slice(0, max), total: catd.length } : null,
     platformAskable: platform ? 0 : platformAskable(rows),
     vendorSubtrees: [...facts.vendorSubtrees.entries()].map(([subtree, files]) => ({ subtree, files })).sort((a, b) => b.files - a.files),
     manifests: facts.manifests.map((m) => ({ file: m.file, declared: m.deps.size })),
@@ -1840,12 +1842,12 @@ export function classifyImports(index, opts = {}) {
   // other four counts are what they would be without the catalog, less the
   // sites that moved out of external.
   const platform = opts.platform || null;
-  if (platform) summary.platform = 0;
+  if (platform) { summary.platform = 0; summary.catalogued = 0; }
   for (const r of rows) {
     let { cls, source } = classifyImportRow(r, facts);
     if (cls === 'external' && platform) {
       const p = platform(r);
-      if (p) { cls = 'platform'; source = p.source; r.platformLibrary = p.library; r.platformIndex = p.index; }
+      if (p) { cls = p.cls === 'catalogued' ? 'catalogued' : 'platform'; source = p.source; r.platformLibrary = p.library; r.platformIndex = p.index; }
     }
     r.cls = cls; r.clsSource = source;
     summary[cls] += 1;

@@ -205,7 +205,10 @@ place of a catalog name reads several as one without writing. Joining the files 
 repair it. A merge carries the who-uses data the files hold and finds none they do not.
 A catalog of a platform's own C/C++ headers is written with `--all-headers` (since 2026-12-27),
 which lists every header of the index and not only the marked or published ones; such a catalog
-is what `--bom --platform-catalog <file>` reads to tell a platform's headers from third-party code.
+is what `--bom --catalog <file>` reads to tell a platform's headers from third-party code. For a
+platform in another language (an Android source tree), `--as-platform` at emit records the same
+thing; without either, what a catalogued library provides reads `catalogued` in the bill of
+materials and not `platform` (since 2026-12-28).
 Who-uses data grows the same way (since 2026-12-26): an emit records it for the indexes it ran
 and keeps what the file holds from the others, with the date each was taken, and names any
 index that has changed on disk since. An index's data is as of its own last emit, so emit it

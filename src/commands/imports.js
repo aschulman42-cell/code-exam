@@ -31,7 +31,7 @@ import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { readCatalogSpec, mergedCatalogNotes } from './exports.js';
 import { copyrightNotices } from '../core/copyrights.js';
-import { classifyAgainstCatalogEntry, CATALOG_VERSION, norm, NO_DEFINITION, oldReaderNote, catalogPlatformClassifier } from '../core/import-join.js';
+import { classifyAgainstCatalogEntry, CATALOG_VERSION, norm, NO_DEFINITION, oldReaderNote, catalogPlatformClassifier, isPlatformEntry } from '../core/import-join.js';
 
 const CAP = 50;
 
@@ -57,7 +57,7 @@ const BOM_CAP = 40;
 function loadPlatformCatalog(file) {
   let read;
   try { read = readCatalogSpec(file); }
-  catch (e) { return { error: /^No catalog at/.test(e.message) ? `${e.message.replace(/\. Build one.*$/, '')} (--platform-catalog). Build one with --exports --emit-catalog <file>; add --all-headers for a platform SDK's include folder.` : `Error: ${e.message}` }; }
+  catch (e) { return { error: /^No catalog at/.test(e.message) ? `${e.message.replace(/\. Build one.*$/, '')} (--catalog). Build one with --exports --emit-catalog <file>; add --all-headers for a platform SDK's include folder.` : `Error: ${e.message}` }; }
   for (const l of mergedCatalogNotes(read)) _provenanceNote(`[bom] ${l}`);
   return { catalog: read.catalog, platform: catalogPlatformClassifier(read.catalog, { file }) };
 }
@@ -85,7 +85,11 @@ export function doBom(index, args) {
   if (pc) {
     const libs = Object.values(pc.catalog.libraries || {});
     const from = [...new Set(libs.map((l) => l.index).filter(Boolean))];
-    console.log(`  platform     ${String(summary.platform).padStart(6)} site(s) — provided by a library in ${args.platform_catalog} (${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}, catalogued from ${from.length <= 3 ? from.join(', ') : `${from.length} indexes`})`);
+    const nPlat = libs.filter(isPlatformEntry).length;
+    const fromWhat = `${args.platform_catalog} (${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}, catalogued from ${from.length <= 3 ? from.join(', ') : `${from.length} indexes`})`;
+    // Each line is printed when the catalog could give that answer, so a zero is a finding and an absent line is not one.
+    if (nPlat || summary.platform) console.log(`  platform     ${String(summary.platform).padStart(6)} site(s) — provided by a library catalogued as a platform in ${nPlat === libs.length ? fromWhat : `${args.platform_catalog} (${nPlat} of its ${libs.length} libraries)`}`);
+    if (nPlat < libs.length || summary.catalogued) console.log(`  catalogued   ${String(summary.catalogued).padStart(6)} site(s) — provided by a library in ${fromWhat}`);
   }
   console.log(`  external     ${String(summary.external).padStart(6)} site(s) — outside this index and the stated lists${pc ? ' and the catalog' : ''}`);
   const htmlSites = rows.filter((r) => r.lang === 'html').length;
@@ -108,8 +112,9 @@ export function doBom(index, args) {
   // One row per dependency; a C/C++ include is one row whatever its letter case (bomSurface).
   const rolled = bomSurface(rows, { sitesPerRow: 3 }).filter((e) => match(e.pkg))
     .map((e) => ({ ...e, occ: e.count, source: e.why, sites: e.sites.map((s) => `${s.filepath}:${s.line}`) }));
-  const ranked = rolled.filter((e) => e.cls !== 'platform');
+  const ranked = rolled.filter((e) => e.cls !== 'platform' && e.cls !== 'catalogued');
   const plat = rolled.filter((e) => e.cls === 'platform');
+  const catd = rolled.filter((e) => e.cls === 'catalogued');
   const cap = effectiveMaxResults(args, BOM_CAP);
   const folded = rolled.filter((e) => e.spellings).length;
   const printRows = (list, what) => {
@@ -126,28 +131,40 @@ export function doBom(index, args) {
     console.log(`External surface — ${ranked.length} distinct target(s)${args.filter ? ` — filter: '${args.filter}'` : ''}:\n`);
     printRows(ranked, 'targets');
   } else {
-    console.log(`External surface: none — every import classified internal${pc ? ', stdlib or platform' : ' or stdlib/platform'}.\n`);
+    console.log(`External surface: none — every import classified internal${pc ? ', stdlib, platform or catalogued' : ' or stdlib/platform'}.\n`);
   }
   if (pc) {
-    if (plat.length) {
+    const libs = Object.values(pc.catalog.libraries || {});
+    const nPlat = libs.filter(isPlatformEntry).length;
+    const block = (list, title, what, none) => {
+      if (!list.length) { if (none) console.log(`${none}\n`); return; }
       const byLib = new Map();
-      for (const e of plat) { const k = e.library || '(several)'; const b = byLib.get(k) || { targets: 0, sites: 0 }; b.targets++; b.sites += e.occ; byLib.set(k, b); }
-      console.log(`Platform — ${plat.length} distinct target(s) that a catalogued library provides${args.filter ? ` — filter: '${args.filter}'` : ''}:\n`);
+      for (const e of list) { const k = e.library || '(several)'; const b = byLib.get(k) || { targets: 0, sites: 0 }; b.targets++; b.sites += e.occ; byLib.set(k, b); }
+      console.log(`${title} — ${list.length} distinct target(s) that ${what} provides${args.filter ? ` — filter: '${args.filter}'` : ''}:\n`);
       console.log('  by library: ' + [...byLib.entries()].sort((a, b) => b[1].sites - a[1].sites).slice(0, 8).map(([k, b]) => `${k} (${b.targets} target${b.targets === 1 ? '' : 's'}, ${b.sites} site${b.sites === 1 ? '' : 's'})`).join('; ') + (byLib.size > 8 ? `; and ${byLib.size - 8} more` : '') + '\n');
-      printRows(plat, 'platform targets');
-    } else {
-      console.log(`Platform: none — no library in ${args.platform_catalog} provides an import that was otherwise external.\n`);
-    }
-    console.log('  "platform" is by name: a C/C++ header whose name a catalogued library publishes, a Java/Kotlin package a catalogued library declares.');
-    console.log('  It is not checked that the build took the header from that library and not a same-named file elsewhere on the include path,');
-    console.log('  nor that the catalogue is of the version this code was built against. Which names are used: --imports <catalog>.\n');
+      printRows(list, `${title.toLowerCase()} targets`);
+    };
+    block(plat, 'Platform', 'a library catalogued as a platform',
+      nPlat ? `Platform: none — no platform library in ${args.platform_catalog} provides an import that was otherwise external.` : null);
+    block(catd, 'Catalogued', 'a catalogued library',
+      nPlat < libs.length ? `Catalogued: none — no library in ${args.platform_catalog} provides an import that was otherwise external.` : null);
+    console.log('  "platform" and "catalogued" are by name, at the level of the library: a C/C++ header a catalogued library publishes; a Java/Kotlin');
+    console.log('  package, Python top-level package, JavaScript package, Go module, Rust crate or C# namespace a catalogued library is or declares.');
+    console.log('  "platform" is a library catalogued as one (a whole header tree with --all-headers, or --as-platform at emit); the rest are "catalogued".');
+    console.log('  It is not checked that the build took the library from there and not a same-named one elsewhere, nor that the catalogue is of the');
+    console.log('  version this code was built against, nor that the name used is in the library. Which names are used: --imports <catalog>.\n');
   } else {
     const ask = platformAskable(rows);
-    if (ask) {
-      console.log(`  ${ask} of the external site(s) are C/C++ includes or Java/Kotlin imports that a catalog of the platform's own libraries could be asked about.`);
-      console.log('  If you have the platform\'s headers or sources (a Windows SDK Include folder, an Android source tree): index them, write a catalog');
-      console.log('  (--exports --emit-catalog <file>; with --all-headers for a C/C++ SDK), then --bom --platform-catalog <file>.');
-      console.log('  --imports <file> then says which names of each library are used.\n');
+    // A catalog named under --imports on the same line is a second report, printed after this one. Say so here, where it is looked for.
+    if (args.imports && typeof args.imports === 'string') {
+      console.log(`  --imports ${args.imports} on this command line prints its own report after this one; this bill of materials did not read that catalog.`);
+      console.log(`  To class the external imports from it${ask ? ` (${ask} site(s) could be asked about)` : ''}:  --bom --catalog ${args.imports}\n`);
+    } else if (ask) {
+      console.log(`  ${ask} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#).`);
+      console.log('  If you have the sources or headers of what this code depends on (a Windows SDK Include folder, an Android source tree, node_modules,');
+      console.log('  site-packages, a crate or module checkout): index them, write a catalog (--exports --emit-catalog <file>; with --all-headers for a C/C++');
+      console.log('  SDK, --as-platform for a platform\'s own libraries), then --bom --catalog <file>. Naming the catalog under --imports on the same line');
+      console.log('  prints a second, separate report and does not change this one.\n');
     }
   }
   if (folded) console.log(`  ${folded} C/C++ target(s) are written in more than one letter case (\`MI.h\`, \`mi.h\`) and are counted as one row each, in the spelling used most.\n`);
@@ -583,7 +600,7 @@ export function doImports(index, args) {
     const dynNote = cDynamicNote(c.dyn, cLabels);
     if (dynNote) console.log(`  ${dynNote}`);
     // The pair of this note is in --bom, which points here for the names used.
-    console.log(`  For the dependency list with these headers counted as provided by their libraries: --bom --platform-catalog ${file}.`);
+    console.log(`  For the dependency list with these headers counted as provided by their libraries: --bom --catalog ${file}.`);
   }
   named.filter((g) => g.sites + g.own > 0).forEach((g, i) => {
     console.log((i === 0 && !all.some((x) => !x.named) ? '\n' : '') + `  ${g.d.joinNote}` +

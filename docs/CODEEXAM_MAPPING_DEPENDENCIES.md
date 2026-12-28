@@ -46,9 +46,12 @@ library or platform SDK), *third-party* (declared by an indexed package manifest
 file) or *vendored* (resolves into a carried-in-tree subtree such as `vendor/`) — with the
 residue reported as *external* and the reason spelled out on the line ("not declared in any
 indexed manifest"; "angle include; no standard-list or index match"). Since 2026-12-27 a
-catalog can be asked about that residue (`--bom --platform-catalog <file>`): an include or
-import that a catalogued library provides is counted apart as *platform*, with the library
-named, and what is left is *external*. It matters most for code built on a platform SDK:
+catalog can be asked about that residue (`--bom --catalog <file>`, also spelled
+`--platform-catalog`): an include or import that a catalogued library provides is counted apart,
+with the library named, and what is left is *external*. It is *platform* when the library was
+catalogued as a platform (an SDK's whole header tree, or libraries marked `--as-platform`) and
+*catalogued* otherwise; since 2026-12-28 the question is asked of Python, JavaScript, Go, Rust
+and C# imports as well as C/C++ and Java/Kotlin, always at the level of the library. It matters most for code built on a platform SDK:
 the built-in lists know a few dozen Windows header names, and a catalog of the SDK's whole
 include folder (`--exports --emit-catalog <file> --all-headers`) knows 3,635. Catalogs made
 separately are used together as `a.json+b.json`, or merged into one file with
@@ -141,7 +144,7 @@ about runtime reach").
 | Surface | Answers | Reads | Does not read | Where |
 |---|---|---|---|---|
 | `--census-imports` | What does the code reach for, ranked by sites? With `--multi-index`, what do all the indexes share? | Import, include and `use` statements in the seven language families; script, stylesheet and importmap tags of indexed HTML and page templates | Relative (in-tree) imports; dynamic loads and tags inside code strings (the footer counts both); manifests and lockfiles | CLI ([`cli.md`](cli.md)) |
-| `--bom` | What does the code depend on, and how do we know? | Everything the census reads plus relative imports; run-time dynamic loads; manifests and build files; six lockfile kinds; copyright notices (capped); with `--platform-catalog <file>`, a catalog's answer for what would be external, counted apart as *platform* (C/C++ headers, Java/Kotlin packages) | `yarn.lock` and `pnpm-lock.yaml`; binary import tables; what a package does once loaded; whether a *platform* header really came from that SDK and that version (the match is by name) | CLI ([`cli.md`](cli.md)); GUI **Bill of Materials** accordion (`/api/bom`) |
+| `--bom` | What does the code depend on, and how do we know? | Everything the census reads plus relative imports; run-time dynamic loads; manifests and build files; six lockfile kinds; copyright notices (capped); with `--catalog <file>`, a catalog's answer for what would be external, counted apart as *platform* or *catalogued* (C/C++ headers; Java/Kotlin, Python and JavaScript packages; Go modules; Rust crates; C# namespaces). `--imports <file>` on the same line is a separate report and does not change this one | `yarn.lock` and `pnpm-lock.yaml`; binary import tables; what a package does once loaded; whether a *platform* header really came from that SDK and that version (the match is by name) | CLI ([`cli.md`](cli.md)); GUI **Bill of Materials** accordion (`/api/bom`) |
 | `--why-depends <package>` (experimental) | How does a package in the lockfile reach the code, and which operation needs it? | The lockfile's own edges (`package-lock.json` v1–v3, `Cargo.lock`, `poetry.lock`, `composer.lock`); the head dependency's import sites and the functions that use the binding (JavaScript, Python); their callers to `--depth`; the command catalog | `go.sum` and `Pipfile.lock` edges (none exist); bindings in other languages; whether anything executes | CLI ([`cli.md`](cli.md)) |
 | `--copyrights` | Whose (c)-identified code is in the tree? | The first 60 lines of every indexed file, `/*! */` banners anywhere in a file, license documents whole | Files with no notice (counted, not attributed); a notice past line 60 outside a banner; who the parties actually are | CLI ([`cli.md`](cli.md)); GUI **Copyrights** accordion (`/api/copyrights`) |
 | GUI **Imports** accordion | Which libraries, grouped, with every site | The census's rows, every language, grouped by top-level library | Relative imports; dynamic loads | GUI (`/api/imports`) |
@@ -276,7 +279,9 @@ ce --index-path .ce_ndx --bom
 ce --index-path .ce_ndx --census-imports
 ce --index-path .ce_ndx --copyrights
 
-# several reports in one run, printed in sequence:
+# several reports in one run, printed in sequence (the program's order, not the order typed;
+# each is the report it would be alone: --bom does not read a catalog named under --imports,
+# for that use --bom --catalog <file>):
 ce --index-path .ce_ndx --bom --census-imports --copyrights
 
 # --all-results lifts the caps and -v adds example sites; save the full text and search it:

@@ -355,42 +355,104 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
 // the particular type or function exists there is --imports' question.
 // ---------------------------------------------------------------------------
 
+/** A catalogued library that was catalogued as a platform: a whole header tree (--all-headers), or marked at emit (--as-platform). */
+export const isPlatformEntry = (entry) => !!entry && (entry.wholeTree === true || entry.platform === true);
+
 /**
- * A function from an import row to `{ library, index, source }` or null. `file`
- * is the catalog's name as the person gave it, quoted in each row's reason.
- * Languages answered: C/C++ and Java/Kotlin. Others return null.
+ * A function from an import row to `{ cls, library, index, source }` or null.
+ * `cls` is 'platform' when the answering library was catalogued as a platform
+ * (isPlatformEntry) and 'catalogued' otherwise. The answer is at library level
+ * in every language: a C/C++ header, a Java/Kotlin package, a Python top-level
+ * package, a JavaScript package, a Go module, a Rust crate, a C# namespace.
+ * (bom-catalog-class-more-languages, 2026-12-28; C/C++ and Java/Kotlin since 2026-12-27.)
  */
-export function catalogPlatformClassifier(catalog, { file = 'the catalog' } = {}) {
+export function catalogPlatformClassifier(catalog) {
   const libs = (catalog && catalog.libraries) || {};
-  const javaPkgs = new Map();          // package -> [{ key, entry }]
+  const add = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
+  const javaPkgs = new Map(); const py = new Map(); const js = new Map(); const goMods = []; const rust = new Map(); const csNs = new Map();
+  let hasC = false;
   for (const [key, entry] of Object.entries(libs)) {
-    if (!isJavaEntry(entry)) continue;
-    for (const p of Object.keys(entry.packages || {})) { if (!javaPkgs.has(p)) javaPkgs.set(p, []); javaPkgs.get(p).push({ key, entry }); }
+    if (!entry) continue;
+    if (isCEntry(entry)) { hasC = true; continue; }
+    if (isJavaEntry(entry)) { for (const p of Object.keys(entry.packages || {})) add(javaPkgs, p, { key, entry }); continue; }
+    if (isJsEntry(entry)) { add(js, entry.name || key.replace(/^js:/, ''), { key, entry }); continue; }
+    if (isNamedEntry(entry)) {
+      // A library named by its directory because no manifest was indexed has no name an import could match, except in C#, where it is named by its namespace.
+      if (entry.language === 'go' && entry.manifest) goMods.push({ key, entry, path: entry.name });
+      else if (entry.language === 'rust' && entry.manifest) {
+        add(rust, String(entry.name).replace(/-/g, '_'), { key, entry });
+        for (const u of Object.keys(entry.units || {})) { const id = u.split('::')[0]; if (id !== String(entry.name).replace(/-/g, '_')) add(rust, id, { key, entry }); }
+      } else if (entry.language === 'cs') for (const ns of Object.keys(entry.units || {})) if (!ns.startsWith('(')) add(csNs, ns, { key, entry });
+      continue;
+    }
+    // Python: the entry's key is the top-level package name.
+    if (!entry.language || entry.language === 'python') add(py, key, { key, entry });
   }
-  const hasC = Object.values(libs).some(isCEntry);
+  goMods.sort((a, b) => b.path.length - a.path.length);
+  const answer = (hits, what) => {
+    const names = [...new Set(hits.map((h) => h.entry.name || h.key))];
+    const from = [...new Set(hits.map((h) => h.entry.index))];
+    return { cls: hits.some((h) => isPlatformEntry(h.entry)) ? 'platform' : 'catalogued', library: names[0], index: from.join(', '),
+      // "package `torch` of `torch`" says the name twice: the library is named only when it differs from what was matched.
+      source: (names.length === 1 && what.includes('`' + names[0] + '`') ? what : `${what} of \`${names.join('`, `')}\``) + `, catalogued from ${from.join(', ')}` };
+  };
   return (row) => {
     if (!row) return null;
-    if (row.lang === 'c' && hasC) {
+    const mod = String(row.module || '');
+    if (row.lang === 'c') {
+      if (!hasC) return null;
       const v = classifyCAgainstCatalog(catalog, row);
       if (!v) return null;
       if (v.verdict === 'ambiguous') {
         const from = [...new Set(v.candidates.map((c) => c.split(': ')[0]))];
-        return { library: null, index: from.join(', '), source: `a header of this name is in ${v.candidates.length} catalogued libraries (from ${from.join(', ')})` };
+        const plat = Object.values(libs).some((e) => isCEntry(e) && isPlatformEntry(e) && from.includes(e.index));
+        return { cls: plat ? 'platform' : 'catalogued', library: null, index: from.join(', '), source: `a header of this name is in ${v.candidates.length} catalogued libraries (from ${from.join(', ')})` };
       }
       const e = libs[v.library];
       const lib = v.label || v.name;
-      return { library: lib, index: e.index, source: `\`${v.header}\` of \`${lib}\`, catalogued from ${e.index}` };
+      return { cls: isPlatformEntry(e) ? 'platform' : 'catalogued', library: lib, index: e.index, source: `\`${v.header}\` of \`${lib}\`, catalogued from ${e.index}` };
     }
-    if (row.lang === 'java' && javaPkgs.size) {
+    if (row.lang === 'java') {
       // The longest leading part of the import that the catalog lists as a package.
-      const segs = String(row.module || '').split('.');
+      const segs = mod.split('.');
       for (let n = segs.length; n >= 1; n--) {
         const hit = javaPkgs.get(segs.slice(0, n).join('.'));
-        if (!hit) continue;
-        const from = [...new Set(hit.map((h) => h.entry.index))];
-        const names = [...new Set(hit.map((h) => h.entry.name))];
-        return { library: names[0], index: from.join(', '), source: `package \`${segs.slice(0, n).join('.')}\` of \`${names.join('`, `')}\`, catalogued from ${from.join(', ')}` };
+        if (hit) return answer(hit, `package \`${segs.slice(0, n).join('.')}\``);
       }
+      return null;
+    }
+    if (row.lang === 'py') {
+      if (row.relative) return null;
+      const top = mod.split('.')[0];
+      const hit = top && py.get(top);
+      return hit ? answer(hit, `package \`${top}\``) : null;
+    }
+    if (row.lang === 'js') {
+      if (row.relative || row.url) return null;
+      const b = mod.replace(/^node:/, '');
+      const name = b.startsWith('@') ? b.split('/').slice(0, 2).join('/') : b.split('/')[0];
+      const hit = name && js.get(name);
+      return hit ? answer(hit, `package \`${name}\`${hit[0].entry.version ? ` ${hit[0].entry.version}` : ''}`) : null;
+    }
+    if (row.lang === 'go') {
+      const m = goMods.find((g) => mod === g.path || mod.startsWith(g.path + '/'));
+      return m ? answer([m], `module \`${m.path}\``) : null;
+    }
+    if (row.lang === 'rust') {
+      if (row.relative) return null;
+      const crate = mod.split('::')[0];
+      const hit = crate && rust.get(crate);
+      return hit ? answer(hit, `crate \`${crate}\``) : null;
+    }
+    if (row.lang === 'cs') {
+      const segs = mod.split('.');
+      for (let n = segs.length; n >= 1; n--) {
+        const ns = segs.slice(0, n).join('.');
+        const hit = csNs.get(ns);
+        // A shorter namespace answers only for a type named in full (Ns.Type); a using of a deeper namespace nobody declares is not that library's.
+        if (hit && (n === segs.length || n === segs.length - 1)) return answer(hit, `namespace \`${ns}\``);
+      }
+      return null;
     }
     return null;
   };

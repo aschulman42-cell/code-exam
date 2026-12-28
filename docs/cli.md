@@ -43,6 +43,18 @@ This file is the reference for every CodeExam command-line option. Every option 
 - `<value>...` — repeatable list argument
 - *(rationale unknown — investigate)* — naming or design choice whose history is not obvious from code or commit log; left as a trackable gap, not a silent omission
 
+### Several report options on one command line
+
+Stated here since 2026-12-28; the behaviour is older.
+
+- **Each report option prints its own report, one after another, against the one loaded index.** `--bom --imports cat.json` prints the bill of materials and then the import join. The index is loaded once, which is the reason to do it.
+- **No report reads another's result.** The bill of materials in that run is the one `--bom` alone prints: a catalog named under `--imports` is not read by `--bom`. The option that makes `--bom` read a catalog is `--bom --catalog <file>`. The bill of materials says so when it sees `--imports <file>` beside it.
+- **The order is the program's, not the order typed.** It is the order of the dispatch in `src/index.js`. For the dependency reports: `--census-imports`, `--bom`, `--why-depends`, `--copyrights`, `--exports`, `--imports-from`, `--imports`. `--overview` and `--stats` come before the searches, which come before these.
+- **Nothing marks where one report ends and the next begins.** Each report starts with its own heading line (`Bill of materials — `, `Imports join — `); in a saved file, search for the second heading.
+- **Options that shape output apply to each report that reads them**: `--filter`, `--max-results`, `--all-results`, `-v`.
+- **Exceptions checked**: `--exports --emit-catalog <file>` writes the file and prints no listing; `--merge-catalogs` and `--catalog-forget` load no index and run nothing else on the line. Other options that take over the run (building an index, the GUI, the MCP server, `--multi-index`) are described under their own entries and were not re-checked for this section.
+- Pinned by `test/test_multiple_reports.js` for `--bom` with `--imports`, in both typed orders.
+
 ---
 
 ## INDEX MANAGEMENT
@@ -1037,23 +1049,43 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Couples with**: `--filter`, `--max-results`, `-v`; `--add-extensions .html,.htm` at build for HTML (not indexed by default).
   - Manifests, lockfiles and build files are indexed by name in every default build; only an explicit `--extensions` list leaves them out.
   - What imports, the bill of materials and dependencies each mean, every related surface in one table, and what is not done: [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md).
-- **What a catalog adds** (since 2026-12-27): without `--platform-catalog`, an include or import that no built-in list and no indexed manifest places is `external`, and that includes most of a platform's own headers (the built-in Windows list is a few dozen names). When any such C/C++ or Java/Kotlin sites exist, the report counts them and says how to make and pass a catalog. See `--platform-catalog` below.
+- **What a catalog adds** (since 2026-12-27): without `--catalog <file>`, an include or import that no built-in list and no indexed manifest places is `external`, and that includes most of a platform's own headers (the built-in Windows list is a few dozen names). When any such sites exist in a language a catalog can be asked about, the report counts them and says how to make and pass a catalog. A catalog named under `--imports` on the same line is not read by `--bom`; the report says so. See `--catalog` below.
 - **Letter case** (since 2026-12-27): C/C++ includes that differ only in case (`MI.h`, `mi.h`) are one row, shown in the spelling used most and marked `[N spellings]`. Other languages keep case.
 - **Naming**: the industry acronym (bill of materials); the SBOM umbrella is #27.
 - **Verified against**: `src/argparse.js` (`bom`)
 
-#### `--platform-catalog <file>`
+#### `--catalog <file>`, `--platform-catalog <file>`
 
-- **Does**: With `--bom`, asks an export catalog about each import that would otherwise be `external`. One that a catalogued library provides is classed **`platform`**: a fifth count in the classification block, apart from `stdlib`, and its own list ("Platform") after the external surface, with a per-library rollup and, on each row, the header or package, the library, and the index the library was catalogued from.
-  - The other four counts are what they are without the catalog; `platform` plus `external` equals the `external` count of a run without it.
-  - **C/C++**: the include is matched to a catalogued header by name, as `--imports` does. A header a built-in list already placed stays `stdlib`.
-  - **Java/Kotlin**: the import is matched to the longest package a catalogued library declares. It is a package-level answer: the type need not be in the catalog (`--imports` is where a missing type shows).
-  - Other languages are not asked; their rows are unchanged.
-- **Good for**: A bill of materials for code built on a platform SDK, where `external` otherwise mixes the platform's headers with real third-party code. Measured on the Windows classic samples with a catalog of the whole Windows SDK include folder: 3,931 of 4,263 external sites (500 of 601 targets) became `platform`, leaving 332.
-- **Limits**: by name only. It is not checked that the build took the header from that library and not a same-named file elsewhere on the include path, nor that the catalog is of the SDK version the code was built against. A catalog provides whatever was in the tree it was made from: one made from Android 1.5 sources lists `junit.framework`, which that tree bundled.
-- **Couples with**: `--exports --emit-catalog <file>` to make the catalog, with `--all-headers` for a C/C++ SDK; `--imports <file>` for which names of each library are used. `<file>` may be several (`sdk.json+ndk.json`, `@list.txt`). In the GUI, the catalog given at start-up (`--exports-catalog`) is used the same way and the Bill of Materials panel gains a Platform list.
-  - Given without `--bom`, the command stops and says what to run.
-- **Verified against**: `src/argparse.js` (`platform_catalog`), `test/test_bom_catalog.js`
+- **Does**: With `--bom`, asks an export catalog about each import that would otherwise be `external`. One that a catalogued library provides is taken out of `external` and classed one of two ways, each with its own count in the classification block and its own list after the external surface (a per-library rollup, then a row per target with what was matched, the library, and the index it was catalogued from):
+  - **`platform`** when the library was catalogued as a platform: a whole header tree (`--all-headers`), or libraries marked at emit (`--as-platform`).
+  - **`catalogued`** otherwise (since 2026-12-28): a library that happens to be in the catalog, such as a package from `node_modules` or site-packages.
+  - The other four counts are what they are without the catalog; `platform` plus `catalogued` plus `external` equals the `external` count of a run without it. A count line is printed when the catalog could give that answer, so `catalogued 0` is a finding and a missing `platform` line means the catalog holds no platform library.
+- **What is matched**, per language, always the library and never the name used:
+  - **C/C++**: the include, to a catalogued header by name, as `--imports` does. A header a built-in list already placed stays `stdlib`.
+  - **Java/Kotlin**: the import, to the longest package a catalogued library declares. The type need not be in the catalog.
+  - **Python** (since 2026-12-28): the import's top-level package, to a catalogued library of that name. Relative imports are not asked.
+  - **JavaScript/TypeScript** (since 2026-12-28): the package (`name` or `@scope/name`), whatever the subpath. Relative and URL imports are not asked.
+  - **Go** (since 2026-12-28): the import path, to a catalogued module's path or anything under it. A library catalogued without its `go.mod` is named by its folder and answers nothing.
+  - **Rust** (since 2026-12-28): the crate, as code writes it (`my_crate` for `my-crate`). `crate::`, `self::` and `super::` paths are not asked. A crate catalogued without its `Cargo.toml` answers nothing.
+  - **C#** (since 2026-12-28): the namespace, to one a catalogued project declares, or a type named in full inside one.
+- **Only `external` rows are asked.** An import a manifest already declares stays `third-party`, whether or not a catalog holds the library. Measured on Bram (Rust, with a catalog that includes Tauri): nothing moved, because its Tauri imports are declared in `Cargo.toml`.
+- **Not the same as `--imports <file>`.** `--bom --imports <file>` on one command line is two reports printed one after the other (see *Several report options on one command line* under Conventions): the bill of materials does not read a catalog named under `--imports`, and says so, with the command that would.
+- **Good for**: A bill of materials where `external` otherwise mixes libraries you have the source of with ones nobody has identified. Measured:
+  - The Windows classic samples with a catalog of the whole Windows SDK include folder: 3,931 of 4,263 external sites (500 of 601 targets) became `platform`, leaving 332.
+  - A Python research codebase with a merged catalog of 853 libraries, 2026-12-28: 874 of 5,413 external sites became `catalogued` (17 libraries: `torch` 544, `numpy` 104, `tqdm` 68, ...), leaving 4,539. Most of what was left was the project's own packages, read as external for a reason that has nothing to do with catalogs.
+- **Limits**: by library name only. It is not checked that the build took the library from there and not a same-named one elsewhere, that the catalog is of the version the code was built against, or that the name used is in the library (`--imports <file>` answers the last). A catalog provides whatever was in the tree it was made from: one made from Android 1.5 sources lists `junit.framework`, which that tree bundled. A Python or JavaScript name is matched exactly, so a distribution whose import name differs from its catalogued name is not found.
+- **Changed 2026-12-28**: a library not catalogued as a platform used to read `platform` (2026-12-27 only) and now reads `catalogued`. A catalog written before then from a platform's sources, other than with `--all-headers`, can be marked without its index: `--merge-catalogs <file> --emit-catalog <new file> --as-platform`.
+- **Couples with**: `--exports --emit-catalog <file>` to make the catalog, with `--all-headers` for a C/C++ SDK and `--as-platform` for a platform's own libraries; `--imports <file>` for which names of each library are used. `<file>` may be several (`sdk.json+ndk.json`, `@list.txt`). In the GUI, the catalog given at start-up (`--exports-catalog`) is used the same way and the Bill of Materials panel gains a Platform list, a Catalogued list, or both.
+  - Given without `--bom`, the command stops and says what to run. Given an index folder in place of a catalog file, it says so (before 2026-12-28: `EISDIR: illegal operation on a directory`).
+- **Verified against**: `src/argparse.js` (`platform_catalog`), `src/core/import-join.js` (`catalogPlatformClassifier`, `isPlatformEntry`), `test/test_bom_catalog.js`, `test/test_multiple_reports.js`
+
+#### `--as-platform`
+
+- **Does** (since 2026-12-28): With `--exports --emit-catalog <file>`, records on every library of that emit that it is a platform's own (an SDK, a runtime's sources), on your say-so. `--bom --catalog <file>` then classes what those libraries provide as `platform` and not `catalogued`. With `--merge-catalogs <files> --emit-catalog <out>`, it marks every library of the files named, which is how a catalog already written is marked without its index.
+- **Good for**: Keeping "the platform this code is built on" apart from "a library we happen to have catalogued" in a bill of materials.
+- **Limits**: it is a label you apply; nothing checks that the libraries are a platform's. `--all-headers` implies it for the C/C++ headers it catalogues.
+- **Couples with**: `--exports --emit-catalog`, `--merge-catalogs`; read by `--bom --catalog`. Given with anything else, the command stops and says what to run.
+- **Verified against**: `src/argparse.js` (`as_platform`), `src/commands/exports.js` (`markPlatform`, `doMergeCatalogs`), `test/test_multiple_reports.js`
 
 #### `--why-depends <package>`
 
