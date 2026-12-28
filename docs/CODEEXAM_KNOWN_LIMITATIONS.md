@@ -202,6 +202,19 @@ plainly:
   - **Across codebases it has one real example.** ffmpeg includes `zlib.h` at 41 sites, and
     the join puts them on zlib's tier A header. No other pair of indexes here includes one
     another's headers, so the cross-index join is otherwise shown on fixtures.
+- **Merged catalogs carry the who-uses data their files hold, and find none of their own**
+  (since 2026-12-28) — `--merge-catalogs`, and `a.json+b.json` in place of a catalog name,
+  combine library entries fully, and combine who-uses data only as far as it was recorded.
+  An index emitted into one file was never checked against a library that only another
+  file holds, so after a merge it is not credited with using that library, and `--used-by`
+  reads `(none in corpus)` for it. Emitting the index into the merged file fills that in.
+  When two files hold the same library from the same index with different contents, the
+  one recorded later is kept; a file with no recorded date for that index loses to one
+  named later on the command line, which is a rule of thumb and is said in the report. A
+  catalog of an older version cannot be merged or read at all; it has to be written again
+  from its index. Tried on six real catalogs (550 libraries in all, one library held by
+  two of them); a pair of files holding different emits of the same index has been
+  exercised in the tests only.
 - **`platform` in the bill of materials is a match by name against a catalog** (since
   2026-12-27) — `--bom --platform-catalog <file>` moves an import out of `external` when a
   catalogued library provides a C/C++ header of that name or a Java/Kotlin package of that

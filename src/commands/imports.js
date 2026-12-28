@@ -29,6 +29,7 @@ import { joinNamedToCatalog, describeNamedVerdict, isNamedEntry, namedById, NAME
 import { buildCJoinContext, classifyCInclude, classifyCAgainstCatalog, cIncludeRows, cDynamicLoads, cDynamicNote, describeCVerdict, isCEntry, C_JOIN_NOTE } from '../core/exports-c.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
+import { readCatalogSpec, mergedCatalogNotes } from './exports.js';
 import { copyrightNotices } from '../core/copyrights.js';
 import { classifyAgainstCatalogEntry, CATALOG_VERSION, norm, NO_DEFINITION, oldReaderNote, catalogPlatformClassifier } from '../core/import-join.js';
 
@@ -54,12 +55,11 @@ const BOM_CAP = 40;
 
 /** --platform-catalog <file>: the catalog and the question it answers, or a message to print. */
 function loadPlatformCatalog(file) {
-  if (!fs.existsSync(file)) return { error: `No catalog at: ${file} (--platform-catalog). Build one with --exports --emit-catalog <file>; add --all-headers for a platform SDK's include folder.` };
-  let catalog;
-  try { catalog = JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) { return { error: `Error: ${file} is not valid catalog JSON (${e.message}).` }; }
-  if (catalog.version !== CATALOG_VERSION) return { error: `Error: catalog ${file} is version ${catalog.version}, this build reads version ${CATALOG_VERSION}. Re-emit with --exports --emit-catalog --catalog-replace.` };
-  return { catalog, platform: catalogPlatformClassifier(catalog, { file }) };
+  let read;
+  try { read = readCatalogSpec(file); }
+  catch (e) { return { error: /^No catalog at/.test(e.message) ? `${e.message.replace(/\. Build one.*$/, '')} (--platform-catalog). Build one with --exports --emit-catalog <file>; add --all-headers for a platform SDK's include folder.` : `Error: ${e.message}` }; }
+  for (const l of mergedCatalogNotes(read)) _provenanceNote(`[bom] ${l}`);
+  return { catalog: read.catalog, platform: catalogPlatformClassifier(read.catalog, { file }) };
 }
 
 export function doBom(index, args) {
@@ -281,18 +281,12 @@ export function doBom(index, args) {
 
 export function doImports(index, args) {
   const file = args.imports;
-  if (!fs.existsSync(file)) {
-    console.log(`No catalog at: ${file} — build one with --exports --emit-catalog (#162).`);
-    return;
-  }
-  let catalog;
-  try { catalog = JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) { console.log(`Error: ${file} is not valid catalog JSON (${e.message}).`); return; }
-  if (catalog.version !== CATALOG_VERSION) {
-    console.log(`Error: catalog ${file} is version ${catalog.version}, this build reads ` +
-      `version ${CATALOG_VERSION}. Re-emit with --exports --emit-catalog --catalog-replace.`);
-    return;
-  }
+  // One file, or several read as one (a.json+b.json, @list): catalog-merge-files.
+  let read;
+  try { read = readCatalogSpec(file); }
+  catch (e) { console.log(`Error: ${e.message}`); return; }
+  const catalog = read.catalog;
+  for (const l of mergedCatalogNotes(read)) _provenanceNote(`[imports] ${l}`);
   const libraries = catalog.libraries || {};
   const libNames = new Set(Object.keys(libraries));
   _provenanceNote(`[imports] using exports catalog "${file}": ${libNames.size} librar${libNames.size === 1 ? 'y' : 'ies'}`);

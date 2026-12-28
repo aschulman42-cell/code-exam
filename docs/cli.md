@@ -1051,7 +1051,7 @@ The first principle is not yet fully kept: exact commands still cap their result
   - Other languages are not asked; their rows are unchanged.
 - **Good for**: A bill of materials for code built on a platform SDK, where `external` otherwise mixes the platform's headers with real third-party code. Measured on the Windows classic samples with a catalog of the whole Windows SDK include folder: 3,931 of 4,263 external sites (500 of 601 targets) became `platform`, leaving 332.
 - **Limits**: by name only. It is not checked that the build took the header from that library and not a same-named file elsewhere on the include path, nor that the catalog is of the SDK version the code was built against. A catalog provides whatever was in the tree it was made from: one made from Android 1.5 sources lists `junit.framework`, which that tree bundled.
-- **Couples with**: `--exports --emit-catalog <file>` to make the catalog, with `--all-headers` for a C/C++ SDK; `--imports <file>` for which names of each library are used. In the GUI, the catalog given at start-up (`--exports-catalog`) is used the same way and the Bill of Materials panel gains a Platform list.
+- **Couples with**: `--exports --emit-catalog <file>` to make the catalog, with `--all-headers` for a C/C++ SDK; `--imports <file>` for which names of each library are used. `<file>` may be several (`sdk.json+ndk.json`, `@list.txt`). In the GUI, the catalog given at start-up (`--exports-catalog`) is used the same way and the Bill of Materials panel gains a Platform list.
   - Given without `--bom`, the command stops and says what to run.
 - **Verified against**: `src/argparse.js` (`platform_catalog`), `test/test_bom_catalog.js`
 
@@ -1135,6 +1135,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 #### `--imports <catalog.json>`
 
 - **Does**: Discovery join (#162): resolve this index's imports against a pre-built multi-library catalog from `--exports --emit-catalog`; each import is attributed to whichever catalogued library provides it, including qualified attribute access. `--imports-from <index>` is the single-library form (#154).
+- **Several catalogs** (since 2026-12-28): `--imports a.json+b.json`, or `--imports @list.txt`, reads several catalog files as one without writing anything; see `--merge-catalogs` for the rules and for writing one file.
 - **Good for**: "Which of these imports are *that* library's, and which does the catalog not explain" — the join that turns an import list into a dependency map.
 - **Reading a row**: `name -> file:line (tier B)` is a name the library exports, with where it is defined. `-> no definition in this index` is also a resolved name: the library exports it, and no definition was found in the indexed source (compiled code, as with numpy's `array`, `zeros` and `exp`; generated code; or a name bound some other way when the module loads). Before 2026-12-26 this read `unresolved`, which looked like a failure. `? name (not found in <library>'s catalogued exports)` is the one that means the catalog does not list the name.
 - **Where a definition is looked for**: In the file the package's `__init__` imports the name from, and then on through that file's own imports: a named import of the name (under its original name when it is aliased), then each star-import, up to eight files on. A `def` or `class` anywhere along the way is preferred to an assignment. `-v` adds "definition reached through N re-exports" under a row whose site is not in the file imported from.
@@ -1244,6 +1245,21 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Couples with**: `--bom --platform-catalog <file>`, `--imports <file>`. With `--exports` alone (no `--emit-catalog`) it changes nothing and says so.
 - **Verified against**: `src/argparse.js` (`all_headers`), `test/test_bom_catalog.js`
 
+#### `--merge-catalogs <files>`
+
+- **Does** (since 2026-12-28): With `--emit-catalog <out>`, writes one catalog from several catalog files and loads no index. `<files>` is `a.json+b.json+c.json`, or `@list.txt` with one file per line (`#` starts a comment). An existing `<out>` is merged into, as an emit does; `--catalog-replace` starts it afresh. It prints, per file, how many libraries it held, how many were new, and how many were already there, and names each library that two files held differently with which file was kept and why (`--all-results` for more than 20).
+- **A library two files hold**:
+  - The same library from the same index is two emits of that index: the later one wins, by the date each file recorded for that index. With no date on either side, the file named later wins. The report says which rule applied.
+  - The same library from different indexes: the entry with more exports is kept and the other index is noted on it, the rule an emit already follows.
+- **Who-uses data**: an index's credits to a library are taken from the file with the latest emit of that index among the files that hold the library; a file that does not hold the library says nothing about who uses it. A credit to a name the kept entry no longer has is dropped. The merged file records, per index, the oldest emit its credits came from, so that "changed on disk since" is said too often and not too seldom.
+  - **A merge finds no use that no file recorded.** An index emitted into `a.json` was never checked against the libraries only `b.json` holds, and is not credited with using them after the merge. For complete who-uses data, emit the index into the merged file (`--index-path <index> --exports --emit-catalog <out>`).
+- **Reading several without writing one**: wherever a catalog file is named (`--imports`, `--used-by`, `--bom --platform-catalog`, the GUI's `--exports-catalog`), `a.json+b.json` or `@list.txt` reads several as one by the same rules, says so on stderr, and writes nothing. A name that exists as a file is that file, whatever characters it holds.
+- **Files joined end to end**: `copy a.json+b.json all.json` and `cat a.json b.json > all.json` make a file that is several JSON documents in a row, which is not a catalog. A command reading one says how many catalogs it holds and what to run; `--merge-catalogs all.json --emit-catalog <new file>` takes it apart and merges it (its parts are shown as `all.json#1`, `all.json#2`).
+- **A catalog of an older version** stops the merge, named by the libraries it holds and the index it came from; nothing is written. Write it again from its index, or leave it out.
+- **Good for**: Building one large catalog gradually from catalogs made on different days or machines, when re-emitting every index is not practical.
+- **Couples with**: `--emit-catalog <out>` (required), `--catalog-replace`, `--all-results`. Not with `--exports` or `--catalog-forget`.
+- **Verified against**: `src/argparse.js` (`merge_catalogs`), `src/commands/exports.js` (`doMergeCatalogs`, `readCatalogSpec`), `src/core/import-join.js` (`mergeCatalogFiles`), `test/test_catalog_merge.js`
+
 #### `--emit-catalog <file>`, `--catalog-replace`, `--catalog-forget <index>`
 
 - **Does**: `--emit-catalog` writes the export catalog to a JSON file in place of the console listing, one entry per library. An existing file is merged into: the same index replaces its own entry, and when two indexes provide one library the entry with more exports is kept and the other is named in `alsoProvidedBy`. `--catalog-replace` starts the file over.
@@ -1264,6 +1280,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 
 #### `--used-by <catalog>`
 
+- **Several catalogs** (since 2026-12-28): `<catalog>` may be `a.json+b.json` or `@list.txt`; see `--merge-catalogs`.
 - **Does**: With `--exports`: under each exported name, lists the other indexes that import it, with counts, or `(none in corpus)`, and totals both at the end. It reads a catalog of the current version. Only imports by name are counted.
   - The data may come from several emits (since 2026-12-26): `-v` adds the date each index's data was recorded, and a line after the totals names any index that has changed on disk since, with the command that refreshes it.
   - Java/Kotlin (since 2026-12-26): a use is an import statement naming the type; a nested type or a statically imported member counts for its type, and a star import of the package counts for nothing. Restricted types are credited too, and the closing line says how many of the used names are restricted. Uses by other libraries of the same index are listed once under the index, `<index> :: <library>(count), <library>(count)`, the six largest unless `-v`.

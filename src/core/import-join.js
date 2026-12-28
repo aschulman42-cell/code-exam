@@ -547,6 +547,10 @@ export function whoUsesSnapshot(catalog) {
 // ---------------------------------------------------------------------------
 
 /** The export names of a library entry (all its packages): bare for Python, qualified for Java, as `usedBy` keys them. */
+/** exportNames as a Set. It returns a sorted list for C/C++, Go, Rust and C# entries and a Set for the
+ *  others; asking `.has` of the list made a second emit of such a library into the same file throw. */
+const nameSet = (entry) => new Set(exportNames(entry));
+
 export function exportNames(entry) {
   if (isJsEntry(entry)) return jsExportKeys(entry);
   if (isCEntry(entry)) return cExportKeys(entry);
@@ -601,7 +605,7 @@ export function carriedUsers(catalog, ran) {
 function carryUsedBy(from, to) {
   const had = (from && from.usedBy) || null;
   if (!had) return [];
-  const names = exportNames(to);
+  const names = nameSet(to);
   const self = new Set([to.index, ...(to.alsoProvidedBy || [])]);
   const kept = {}; const dropped = [];
   for (const [name, m] of Object.entries(had)) {
@@ -634,7 +638,7 @@ export function mergeCatalog(catalog, libMap, report = null) {
       if (report) report.push({ library: lib, added: true, newNames: [...exportNames(entry)].sort(), droppedNames: [] });
       continue;
     }
-    const before = exportNames(prev);
+    const before = nameSet(prev);
     let winner;
     // Same index re-emitted → replace outright (appendable refresh).
     if (prev.index === entry.index) {
@@ -657,4 +661,124 @@ export function mergeCatalog(catalog, libMap, report = null) {
     }
   }
   return catalog;
+}
+
+// ---------------------------------------------------------------------------
+// catalog-merge-files: several catalog files as one. Emitting grows a catalog
+// from indexes; this grows one from catalogs already written, for a person who
+// has the files and not, any longer or on this machine, the indexes.
+//
+// Rules, each the emit path's own rule applied to files:
+// - A library only one file holds is taken as it is.
+// - The same library from the same index in two files is two emits of that
+//   index. The later emit wins, by the date the file recorded for that index;
+//   with no date on either side, the file named later wins.
+// - The same library from different indexes: the richer entry wins and the
+//   other index is noted (mergeCatalog's rule).
+// - Who-uses data is per user index and per library. An index's credits to a
+//   library are taken from the file with the latest emit of that index among
+//   the files that hold the library: a file without the library says nothing
+//   about who uses it. A credit to a name the winning entry no longer has is
+//   dropped, as on any merge.
+// ---------------------------------------------------------------------------
+
+/**
+ * The top-level JSON values in a text, as texts. One catalog gives one; files
+ * joined end to end (`copy a.json+b.json`, `cat a.json b.json`) give several.
+ */
+export function splitJsonDocuments(text) {
+  const out = []; let depth = 0; let start = -1; let inStr = false; let esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{' || ch === '[') { if (depth === 0) start = i; depth++; }
+    else if (ch === '}' || ch === ']') { depth--; if (depth === 0 && start >= 0) { out.push(text.slice(start, i + 1)); start = -1; } if (depth < 0) return out; }
+  }
+  return out;
+}
+
+const stampOf = (catalog, index) => String((((catalog && catalog.users) || {})[index] || {}).recordedAt || '');
+
+/**
+ * Merge catalogs. `parts` is [{ file, catalog }] in the order given. Returns
+ * { catalog, report } where report has one row per part:
+ * { file, libraries, added, merged: [{ library, kept, why }], users }.
+ * The parts are not modified.
+ */
+export function mergeCatalogFiles(parts) {
+  const out = { version: CATALOG_VERSION, libraries: {}, users: {} };
+  const from = new Map();      // library key -> index of the part its entry came from
+  const report = [];
+  parts.forEach((part, pi) => {
+    const row = { file: part.file, libraries: 0, added: 0, merged: [], users: 0 };
+    for (const [key, raw] of Object.entries((part.catalog && part.catalog.libraries) || {})) {
+      row.libraries++;
+      const entry = JSON.parse(JSON.stringify(raw)); delete entry.usedBy;
+      const prev = out.libraries[key];
+      if (!prev) { out.libraries[key] = entry; from.set(key, pi); row.added++; continue; }
+      const prevPart = parts[from.get(key)];
+      if (prev.index === entry.index) {
+        const a = stampOf(prevPart.catalog, prev.index); const b = stampOf(part.catalog, entry.index);
+        const takeNew = b >= a;      // a later emit, or no date to go by and named later
+        const why = a && b && a !== b ? `the later emit of ${entry.index} (${(takeNew ? b : a).slice(0, 10)} against ${(takeNew ? a : b).slice(0, 10)})`
+          : a === b && a ? `both record the same emit of ${entry.index}` : `no emit date for ${entry.index} in ${!a && !b ? 'either file' : !a ? prevPart.file : part.file}, so the file named later`;
+        if (takeNew) { entry.alsoProvidedBy = [...new Set([...(prev.alsoProvidedBy || []), ...(entry.alsoProvidedBy || [])])].sort(); if (!entry.alsoProvidedBy.length) delete entry.alsoProvidedBy; out.libraries[key] = entry; from.set(key, pi); }
+        row.merged.push({ library: key, kept: takeNew ? part.file : prevPart.file, why, same: JSON.stringify({ ...prev, alsoProvidedBy: 0 }) === JSON.stringify({ ...entry, alsoProvidedBy: 0 }) });
+      } else {
+        const takeNew = entry.exportCount > prev.exportCount;
+        const [winner, loser] = takeNew ? [entry, prev] : [prev, entry];
+        const also = new Set([...(winner.alsoProvidedBy || []), ...(loser.alsoProvidedBy || []), loser.index]); also.delete(winner.index);
+        winner.alsoProvidedBy = [...also].sort();
+        if (takeNew) { out.libraries[key] = entry; from.set(key, pi); }
+        row.merged.push({ library: key, kept: takeNew ? part.file : prevPart.file, why: `two indexes provide it (${prev.index}, ${entry.index}); the entry with more exports is kept (${winner.exportCount} against ${loser.exportCount}) and the other index noted`, same: false });
+      }
+    }
+    report.push(row);
+  });
+
+  // Who uses what: per (user index, library), from the latest emit of that index among the files holding the library.
+  const pick = new Map();      // `${user}\u0000${library}` -> part index
+  const usedStamps = new Map(); // user -> [stamp, ...] of the parts credits were taken from
+  parts.forEach((part, pi) => {
+    const libs = (part.catalog && part.catalog.libraries) || {};
+    const users = new Set(Object.keys((part.catalog && part.catalog.users) || {}));
+    for (const e of Object.values(libs)) for (const m of Object.values(e.usedBy || {})) for (const k of Object.keys(m)) users.add(creditIndex(k));
+    report[pi].users = users.size;
+    for (const u of users) for (const key of Object.keys(libs)) {
+      const id = `${u}\u0000${key}`; const had = pick.get(id);
+      if (had === undefined || stampOf(part.catalog, u) >= stampOf(parts[had].catalog, u)) pick.set(id, pi);
+    }
+  });
+  for (const [id, pi] of pick) {
+    const [u, key] = id.split('\u0000');
+    const part = parts[pi]; const src = part.catalog.libraries[key]; const dst = out.libraries[key];
+    if (!src || !dst || !src.usedBy) continue;
+    const names = nameSet(dst);
+    const self = new Set([dst.index, ...(dst.alsoProvidedBy || [])]);
+    for (const [name, m] of Object.entries(src.usedBy)) {
+      if (!names.has(name)) continue;
+      for (const [k, n] of Object.entries(m)) {
+        if (creditIndex(k) !== u) continue;
+        const own = k !== creditIndex(k) && creditIndex(k) === dst.index;
+        if (!own && self.has(creditIndex(k))) continue;
+        ((dst.usedBy ||= {})[name] ||= {})[k] = n;
+        if (!usedStamps.has(u)) usedStamps.set(u, new Set());
+        usedStamps.get(u).add(pi);
+      }
+    }
+  }
+  // An index's record: of the files its credits came from, the oldest emit, so that
+  // "changed on disk since" is said too often and not too seldom. An index with no
+  // credits taken keeps its latest record.
+  const allUsers = new Set(); parts.forEach((p) => Object.keys((p.catalog && p.catalog.users) || {}).forEach((u) => allUsers.add(u)));
+  for (const u of allUsers) {
+    const cands = (usedStamps.has(u) ? [...usedStamps.get(u)] : parts.map((_, i) => i)).filter((i) => ((parts[i].catalog.users || {})[u]));
+    if (!cands.length) continue;
+    cands.sort((i, j) => stampOf(parts[i].catalog, u).localeCompare(stampOf(parts[j].catalog, u)));
+    const chosen = usedStamps.has(u) ? cands[0] : cands[cands.length - 1];
+    out.users[u] = JSON.parse(JSON.stringify(parts[chosen].catalog.users[u]));
+  }
+  if (!Object.keys(out.users).length) delete out.users;
+  return { catalog: out, report };
 }

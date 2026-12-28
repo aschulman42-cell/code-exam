@@ -317,6 +317,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_bom_catalog.js` — `--bom --platform-catalog`: externals a catalogued library provides are classed "platform"; `--all-headers` catalogues a whole header tree
 - `test/test_call_inventory.js` — `--call-inventory`: in-index vs external callee split, provenance labels, `--filter`
 - `test/test_carve.js` — `--carve clusters|calls`: the two techniques recover planted groups, the listing's rows and tags, the header's counts, what is said when something is missing, and the command line
+- `test/test_catalog_merge.js` — several catalog files as one: `--merge-catalogs` writes one, `a.json+b.json` and `@list` read several without writing, and a file of catalogs joined end to end is recognised
 - `test/test_catalog.js` — #162 catalog emit: `buildCatalogEntry` root aliasing, `mergeCatalog` de-dupe and refresh
 - `test/test_command_catalog.js` — the command catalog's CLI rows and option-to-handler joins on in-memory indexes: four-element argparse rows, one-line and block dispatch, modifiers, dispatch tables, and one answer whatever the file order
 - `test/test_claim_analyze.js` — claim-analyze: claim scope, term probes, multisect scope ladder, per-element arm

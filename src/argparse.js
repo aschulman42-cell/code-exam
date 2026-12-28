@@ -297,6 +297,7 @@ export function parseArgs() {
     platform_catalog: null,
     catalog_replace: false,
     catalog_forget: null,
+    merge_catalogs: null,
     used_by: null,
     include_path: null,
     top_n: null,
@@ -664,6 +665,8 @@ export function parseArgs() {
     ['all_headers',          'flag',           ['--all-headers']],
     ['platform_catalog',     'value',          ['--platform-catalog']],
     ['catalog_forget',       'value',          ['--catalog-forget']],
+    // catalog-merge-files: one catalog from several files; loads no index.
+    ['merge_catalogs',       'value',          ['--merge-catalogs']],
     ['used_by',              'value',          ['--used-by']],
     ['call_tree',            'value',          ['--call-tree']],
     ['class_tree',           'optional_value', ['--class-tree']],
@@ -1983,6 +1986,22 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              codebase no longer in the corpus). Name the index
                              as it was emitted. Loads no index; the library
                              entries are left.
+  --merge-catalogs <files>   With --emit-catalog <out>: write one catalog from
+                             several catalog files. <files> is a.json+b.json
+                             (joined with +), or @list.txt with one file per
+                             line. Loads no index. An existing <out> is
+                             merged into (--catalog-replace starts afresh).
+                             A library two files hold: the later emit of the
+                             same index wins, or the richer entry of two
+                             indexes; the report names each and which file
+                             was kept. A file made by joining catalogs end
+                             to end (copy a+b, cat a b) is taken apart and
+                             merged. A merge adds no who-uses data that no
+                             file recorded.
+                             Wherever a catalog is read (--imports,
+                             --used-by, --bom --platform-catalog, the GUI's
+                             --exports-catalog), a.json+b.json or @list.txt
+                             reads several as one without writing a file.
   --used-by <catalog>        With --exports: annotate each export with the
                              corpus codebases that import it (the de facto
                              API), read from a who-uses catalog (--exports

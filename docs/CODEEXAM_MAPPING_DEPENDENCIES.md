@@ -50,7 +50,9 @@ catalog can be asked about that residue (`--bom --platform-catalog <file>`): an 
 import that a catalogued library provides is counted apart as *platform*, with the library
 named, and what is left is *external*. It matters most for code built on a platform SDK:
 the built-in lists know a few dozen Windows header names, and a catalog of the SDK's whole
-include folder (`--exports --emit-catalog <file> --all-headers`) knows 3,635. Around the rows sit the
+include folder (`--exports --emit-catalog <file> --all-headers`) knows 3,635. Catalogs made
+separately are used together as `a.json+b.json`, or merged into one file with
+`--merge-catalogs` (since 2026-12-28). Around the rows sit the
 other evidence the index holds: the manifests and build files, the lockfiles with the
 direct/transitive split and where each package comes from, the joins those make decidable
 (declared but imported nowhere, imported but not declared, declared but not locked), the

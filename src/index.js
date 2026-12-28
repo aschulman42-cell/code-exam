@@ -61,7 +61,7 @@ import {
 import { doBuildFpRenames } from './commands/build_fp_renames.js';
 import { doEmitHarness, doListHarnessable } from './commands/harness.js';
 import { doCensusImports, doCensusImportsMulti } from './commands/census.js';
-import { doExports, doEmitCatalog, doEmitCatalogMulti, doCatalogForget } from './commands/exports.js';
+import { doExports, doEmitCatalog, doEmitCatalogMulti, doCatalogForget, doMergeCatalogs } from './commands/exports.js';
 import { doImportsFrom } from './commands/imports-from.js';
 import { doImports, doBom } from './commands/imports.js';
 import { doWhy } from './commands/why.js';
@@ -438,7 +438,13 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
   if (given('catalog_forget') && given('exports')) {
     bad.push('--catalog-forget does not go with --exports: it only removes an index\'s who-uses data from the file. Run the emit as a second command.');
   }
-  if (given('emit_catalog') && !given('exports') && !given('catalog_forget')) {
+  if (given('merge_catalogs') && !given('emit_catalog')) {
+    bad.push(`--merge-catalogs <files> goes with --emit-catalog <out>: it writes one catalog from several. Try:  ${exeBase()} --merge-catalogs "${args.merge_catalogs}" --emit-catalog <out.json>  (to use the files together without writing one:  --imports "${args.merge_catalogs}")`);
+  }
+  if (given('merge_catalogs') && (given('exports') || given('catalog_forget'))) {
+    bad.push('--merge-catalogs does not go with --exports or --catalog-forget: it reads catalog files and loads no index. Run the other as a second command.');
+  }
+  if (given('emit_catalog') && !given('exports') && !given('catalog_forget') && !given('merge_catalogs')) {
     bad.push(`--emit-catalog <file> goes with --exports: it writes the export catalog to the file in place of the listing. Nothing was written. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog "${args.emit_catalog}"`);
   }
   if (bad.length) {
@@ -449,6 +455,8 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
   }
   // --emit-catalog <file> --catalog-forget <index>: edits the file, loads no index.
   if (given('catalog_forget')) process.exit(doCatalogForget(args));
+  // --merge-catalogs <files> --emit-catalog <out>: reads catalog files, loads no index.
+  if (given('merge_catalogs')) process.exit(doMergeCatalogs(args));
 }
 
 // --exclude-tests / --no-tests given to a command that does not read them: say so, once, before

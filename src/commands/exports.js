@@ -27,7 +27,7 @@ import { NAMED, namedModels, namedUses } from '../core/exports-named.js';
 import { doNamedExports, namedScoped } from './exports-named.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
-import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote } from '../core/import-join.js';
+import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote, mergeCatalogFiles, splitJsonDocuments } from '../core/import-join.js';
 
 const CAP = 50;  // same default + explicit --max-results override as census
 
@@ -66,18 +66,125 @@ function loadCatalog(file, replace) {
 // must surface the error and keep running, not exit.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// catalog-merge-files: wherever a catalog file is named, several may be:
+// `a.json+b.json`, or `@list.txt` with one file per line. They are merged in
+// memory by mergeCatalogFiles and nothing is written. A name that exists as a
+// file is that file, whatever characters it holds.
+// ---------------------------------------------------------------------------
+
+/** The files a catalog argument names. */
+export function catalogSpecFiles(spec) {
+  const s = String(spec || '');
+  if (s.startsWith('@')) {
+    const list = s.slice(1);
+    if (!fs.existsSync(list)) throw new Error(`No catalog list at: ${list} (a file with one catalog file per line).`);
+    const files = fs.readFileSync(list, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+    if (!files.length) throw new Error(`${list} names no catalog file (one per line; # starts a comment).`);
+    return files;
+  }
+  if (fs.existsSync(s) || !s.includes('+')) return [s];
+  return s.split('+').map((x) => x.trim()).filter(Boolean);
+}
+
+const JOINED_HINT = (file, n) => `${file} holds ${n} catalogs joined end to end (as "copy a.json+b.json" or "cat a.json b.json" makes), which is not one JSON document. ` +
+  `To make one catalog of them:  --merge-catalogs ${file} --emit-catalog <new file>.  To use separate files together without writing one:  --imports a.json+b.json`;
+
+/** One catalog file, parsed. `joined` accepts a file of several catalogs end to end and returns them all. Throws with what to do. */
+function parseCatalogFile(file, { joined = false, files = 1 } = {}) {
+  if (!fs.existsSync(file)) throw new Error(`No catalog at: ${file}. Build one with --exports --emit-catalog <file>.`);
+  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\u001a\s*$/, '');
+  let docs;
+  try { docs = [JSON.parse(text)]; }
+  catch (e) {
+    const pieces = splitJsonDocuments(text);
+    if (pieces.length < 2) throw new Error(`${file} is not valid catalog JSON (${e.message}).`);
+    if (!joined) throw new Error(JOINED_HINT(file, pieces.length));
+    try { docs = pieces.map((p) => JSON.parse(p)); }
+    catch (e2) { throw new Error(`${file} looks like ${pieces.length} catalogs joined end to end, and one of them is not valid JSON (${e2.message}).`); }
+  }
+  docs.forEach((d, i) => {
+    const which = docs.length > 1 ? `${file} (catalog ${i + 1} of ${docs.length})` : file;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error(`${which} is JSON but not a catalog.`);
+    if (d.version !== CATALOG_VERSION) {
+      const libs = Object.keys(d.libraries || {});
+      const idx = [...new Set(Object.values(d.libraries || {}).map((e) => e && e.index).filter(Boolean))];
+      throw new Error(`${which} is catalog version ${d.version}; this build reads version ${CATALOG_VERSION}` +
+        (libs.length ? ` (it holds ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}, e.g. ${libs.slice(0, 3).join(', ')}${idx.length ? `; from ${idx.slice(0, 2).join(', ')}` : ''})` : '') +
+        `. Write it again from its index with --exports --emit-catalog <file> --catalog-replace${docs.length > 1 || files > 1 ? ', or leave it out' : ''}. Nothing was written.`);
+    }
+    d.libraries ||= {};
+  });
+  return docs.map((catalog, i) => ({ file: docs.length > 1 ? `${file}#${i + 1}` : file, catalog }));
+}
+
+/**
+ * Read a catalog argument: one file, `a.json+b.json`, or `@list`. Returns
+ * { catalog, files, report }: the single catalog as it is, or the merge of
+ * several with mergeCatalogFiles' report. Throws an Error whose message is for the person.
+ */
+export function readCatalogSpec(spec, { joined = false } = {}) {
+  const files = catalogSpecFiles(spec);
+  const parts = files.flatMap((f) => parseCatalogFile(f, { joined, files: files.length }));
+  if (parts.length === 1) return { catalog: parts[0].catalog, files, report: null };
+  const { catalog, report } = mergeCatalogFiles(parts);
+  return { catalog, files, report };
+}
+
+/** One line for a command that read several catalogs as one, and one per library that two of them held differently. */
+export function mergedCatalogNotes(read) {
+  if (!read || !read.report) return [];
+  const n = Object.keys(read.catalog.libraries).length;
+  const lines = [`${read.report.length} catalog files read as one: ${n} librar${n === 1 ? 'y' : 'ies'} (${read.report.map((r) => `${r.file} ${r.libraries}`).join(', ')}). Nothing was written.`];
+  const differ = read.report.flatMap((r) => r.merged.filter((m) => !m.same).map((m) => `${m.library}: in more than one file and not the same; kept from ${m.kept} (${m.why}).`));
+  for (const l of differ.slice(0, 6)) lines.push(l);
+  if (differ.length > 6) lines.push(`... and ${differ.length - 6} more libraries held differently by two files; --merge-catalogs lists them all.`);
+  return lines;
+}
+
 /** Load + version-check a who-uses catalog for reading. Throws on bad input. */
 export function loadUsedByCatalog(file) {
-  let cat;
-  try { cat = JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) { throw new Error(`--used-by catalog ${file} unreadable (${e.message}).`); }
-  if (cat.version !== CATALOG_VERSION) {
-    throw new Error(`--used-by catalog is version ${cat.version}; this build needs ` +
-      `version ${CATALOG_VERSION} (who-uses provenance). Re-emit with ` +
-      `--multi-index ... --exports --emit-catalog --catalog-replace.`);
+  let read;
+  try { read = readCatalogSpec(file); }
+  catch (e) { throw new Error(`--used-by catalog: ${e.message}`); }
+  for (const l of mergedCatalogNotes(read)) process.stderr.write(`[catalog] ${l}\n`);
+  return read.catalog;
+}
+
+/**
+ * --merge-catalogs <a.json+b.json | @list> --emit-catalog <out>: write one catalog
+ * from several. Loads no index. An existing <out> is merged into, as an emit does
+ * (it counts as the first file); --catalog-replace starts it afresh. A file that
+ * is itself several catalogs joined end to end is taken apart and merged.
+ */
+export function doMergeCatalogs(args) {
+  const out = args.emit_catalog;
+  let parts;
+  try {
+    parts = catalogSpecFiles(args.merge_catalogs).flatMap((f, _i, all) => parseCatalogFile(f, { joined: true, files: all.length }));
+    if (!args.catalog_replace && fs.existsSync(out) && !catalogSpecFiles(args.merge_catalogs).some((f) => path.resolve(f) === path.resolve(out))) {
+      parts = [...parseCatalogFile(out, { joined: false }), ...parts];
+    }
+  } catch (e) { process.stderr.write(`Error: ${e.message}\n`); return 1; }
+  const { catalog, report } = mergeCatalogFiles(parts);
+  fs.writeFileSync(out, JSON.stringify(catalog, null, 1));
+  const n = Object.keys(catalog.libraries).length;
+  console.log(`Merged ${report.length} catalog${report.length === 1 ? '' : 's'} into ${out}: ${n} librar${n === 1 ? 'y' : 'ies'}.\n`);
+  console.log('  libraries  added  already there  file');
+  for (const r of report) console.log(`  ${String(r.libraries).padStart(9)}  ${String(r.added).padStart(5)}  ${String(r.merged.length).padStart(13)}  ${r.file}`);
+  const differ = report.flatMap((r) => r.merged.filter((m) => !m.same));
+  const same = report.reduce((s, r) => s + r.merged.filter((m) => m.same).length, 0);
+  if (same) console.log(`\n  ${same} librar${same === 1 ? 'y was' : 'ies were'} in more than one file with the same contents.`);
+  if (differ.length) {
+    console.log(`\n  ${differ.length} librar${differ.length === 1 ? 'y was' : 'ies were'} in more than one file and not the same:`);
+    const cap = args.all_results ? differ.length : 20;
+    for (const m of differ.slice(0, cap)) console.log(`    ${m.library}  kept from ${m.kept}: ${m.why}`);
+    if (differ.length > cap) console.log(`    ... and ${differ.length - cap} more (--all-results lists them)`);
   }
-  cat.libraries ||= {};
-  return cat;
+  const users = Object.keys(catalog.users || {});
+  console.log(`\n  Who-uses data: ${users.length} index${users.length === 1 ? '' : 'es'} recorded. An index's credits to a library come from the latest emit of that index among the files that hold the library.`);
+  console.log('  A merge cannot find uses that no file recorded: an index emitted into one file is not credited with using a library that only another file holds. For that, emit the index into the merged file.');
+  return 0;
 }
 
 /**

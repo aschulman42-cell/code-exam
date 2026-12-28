@@ -198,6 +198,11 @@ table of which language has what is in [`cli.md`](cli.md) under `--exports`. No 
 catalog ships (one covering seven languages would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
+Catalogs already written can be combined too (since 2026-12-28): `--merge-catalogs a.json+b.json
+--emit-catalog all.json` writes one file from several, and `a.json+b.json` (or `@list.txt`) in
+place of a catalog name reads several as one without writing. Joining the files themselves
+(`copy a.json+b.json`) does not make a catalog; a command given such a file says so and how to
+repair it. A merge carries the who-uses data the files hold and finds none they do not.
 A catalog of a platform's own C/C++ headers is written with `--all-headers` (since 2026-12-27),
 which lists every header of the index and not only the marked or published ones; such a catalog
 is what `--bom --platform-catalog <file>` reads to tell a platform's headers from third-party code.
@@ -210,7 +215,7 @@ takes a retired codebase out.
 A catalog written before 2026-12-26 is short for any library whose public names are one long
 import list (numpy, sympy, transformers' `utils`): the list was read for 50 lines. `--imports`,
 `--used-by` and the next emit say so and name the indexes to emit again.
-For the GUI, start the server with `--exports-catalog <file>` to light up the "Used by" column;
+For the GUI, start the server with `--exports-catalog <file>` (or `a.json+b.json`, or `@list.txt`) to light up the "Used by" column;
 whenever a catalog is loaded, CodeExam notes which one on stderr, so the join's provenance is
 visible. Export catalogs and portable fingerprint files (`*.fp.json`) are separate, reusable
 artifacts — not part of the index directory. Note that an export catalog carries **symbolic
