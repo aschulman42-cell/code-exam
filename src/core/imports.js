@@ -1763,23 +1763,45 @@ const _rowPackage = (r) => {
   return segs.slice(0, Math.min(3, segs.length)).join('.');
 };
 
-export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20 } = {}) {
-  const { rows, facts, summary, filesByLang } = classifyImports(index);
-  const pkgOf = _rowPackage;
+/**
+ * The bill of materials' rows: one per dependency outside the index, rolled up
+ * from import sites. A C/C++ include is one row whatever its letter case
+ * (`MI.h` and `mi.h`), shown in the spelling used most; `spellings` counts the
+ * others. Rows classed `platform` are returned apart from the external surface.
+ */
+export function bomSurface(rows, { sitesPerRow = 20 } = {}) {
   const surface = new Map();
   for (const r of rows) {
-    if (r.cls !== 'third-party' && r.cls !== 'external' && r.cls !== 'vendored') continue;
-    const pkg = pkgOf(r);
+    if (r.cls !== 'third-party' && r.cls !== 'external' && r.cls !== 'vendored' && r.cls !== 'platform') continue;
+    const pkg = _rowPackage(r);
     const ver = (r.lang === 'html' || r.url) ? (r.libVersion || null) : null;
-    const key = `${r.cls}\u0000${pkg}\u0000${ver || ''}`;
+    const key = `${r.cls}\u0000${r.lang === 'c' ? String(pkg).toLowerCase() : pkg}\u0000${ver || ''}`;
     let e = surface.get(key);
-    if (!e) { e = { cls: r.cls, pkg, ver, label: ver ? `${pkg}@${ver}` : pkg, lang: r.lang, count: 0, why: r.clsSource, sites: [] }; surface.set(key, e); }
+    if (!e) { e = { cls: r.cls, pkg, ver, lang: r.lang, count: 0, why: r.clsSource, sites: [], _spell: new Map(), ...(r.cls === 'platform' ? { library: r.platformLibrary || null, from: r.platformIndex || null } : {}) }; surface.set(key, e); }
     e.count++;
+    e._spell.set(pkg, (e._spell.get(pkg) || 0) + 1);
     if (e.sites.length < sitesPerRow) e.sites.push({ filepath: r.file, line: r.line, name: r.target });
   }
+  const out = [];
+  for (const e of surface.values()) {
+    const sp = [...e._spell.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    e.pkg = sp[0][0]; e.label = e.ver ? `${e.pkg}@${e.ver}` : e.pkg;
+    if (sp.length > 1) e.spellings = sp.length;
+    delete e._spell;
+    out.push(e);
+  }
+  return out.sort((a, b) => b.count - a.count || a.pkg.localeCompare(b.pkg));
+}
+
+/** How many external sites a catalog could be asked about: C/C++ angle includes and Java/Kotlin imports. */
+export const platformAskable = (rows) => rows.filter((r) => r.cls === 'external' && (r.lang === 'java' || (r.lang === 'c' && !r.linkLib && !r.typeLib && !r.dynamic))).length;
+
+export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, platform = null, catalogFile = null } = {}) {
+  const { rows, facts, summary, filesByLang } = classifyImports(index, { platform });
   const match = filter ? makeFilterMatcher(filter) : null;
-  const all = [...surface.values()].filter((e) => !match || match(e.pkg) || match(e.why))
-    .sort((a, b) => b.count - a.count || a.pkg.localeCompare(b.pkg));
+  const rolled = bomSurface(rows, { sitesPerRow }).filter((e) => !match || match(e.pkg) || match(e.why));
+  const all = rolled.filter((e) => e.cls !== 'platform');
+  const plat = rolled.filter((e) => e.cls === 'platform');
   const lockfiles = facts.lockfiles.map((lf) => ({
     file: lf.file, kind: lf.kind, read: lf.read, total: lf.total, direct: lf.directCount, transitive: lf.total - lf.directCount,
     directKnown: lf.direct.size > 0, directFrom: lf.directFrom || null,
@@ -1789,6 +1811,8 @@ export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20 } 
   return {
     summary, filesByLang, sites: rows.length,
     surface: all.slice(0, max), surfaceTotal: all.length,
+    platform: platform ? { catalog: catalogFile, rows: plat.slice(0, max), total: plat.length } : null,
+    platformAskable: platform ? 0 : platformAskable(rows),
     vendorSubtrees: [...facts.vendorSubtrees.entries()].map(([subtree, files]) => ({ subtree, files })).sort((a, b) => b.files - a.files),
     manifests: facts.manifests.map((m) => ({ file: m.file, declared: m.deps.size })),
     manifestsNoLock: facts.manifestsNoLock, lockfiles,
@@ -1811,8 +1835,18 @@ export function classifyImports(index, opts = {}) {
   const { rows, filesByLang } = extractImports(index, { includeRelative: true, ...opts });
   const facts = corpusFacts(index);
   const summary = { internal: 0, stdlib: 0, 'third-party': 0, vendored: 0, external: 0 };
+  // bom-classify-from-platform-catalog: a catalog, when one is given, is asked
+  // about what would otherwise be external. `platform` is counted apart, so the
+  // other four counts are what they would be without the catalog, less the
+  // sites that moved out of external.
+  const platform = opts.platform || null;
+  if (platform) summary.platform = 0;
   for (const r of rows) {
-    const { cls, source } = classifyImportRow(r, facts);
+    let { cls, source } = classifyImportRow(r, facts);
+    if (cls === 'external' && platform) {
+      const p = platform(r);
+      if (p) { cls = 'platform'; source = p.source; r.platformLibrary = p.library; r.platformIndex = p.index; }
+    }
     r.cls = cls; r.clsSource = source;
     summary[cls] += 1;
   }

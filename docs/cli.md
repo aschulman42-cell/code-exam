@@ -1025,7 +1025,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 
 #### `--bom`
 
-- **Does**: Bill of materials — every import/include across the indexed languages (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust), plus the script, stylesheet and importmap tags of indexed HTML and page templates (`.php`, `.erb`, `.cshtml`, `.twig`, …) and URL imports, classified four ways (internal / stdlib-or-platform / third-party, manifest-declared / vendored), each row with its stated source; unconfirmable targets report themselves as external.
+- **Does**: Bill of materials — every import/include across the indexed languages (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust), plus the script, stylesheet and importmap tags of indexed HTML and page templates (`.php`, `.erb`, `.cshtml`, `.twig`, …) and URL imports, classified four ways (internal / stdlib-or-platform / third-party, manifest-declared / vendored), each row with its stated source; unconfirmable targets report themselves as external, or, with `--platform-catalog`, as `platform` when a catalogued library provides them.
   - Ranked external surface, vendored subtrees, indexed manifests, and a coverage line naming what was read, including the HTML the build skipped (#27).
 - **Libraries a page loads**: A library a page loads is named from its filename or CDN path, with the version when either carries one (`jquery@3.7.1`); a local copy of a library the manifest declares (`lib/lodash.min.js`) is third-party, with the copy's location named; a templated `src` resolves by the quoted asset inside it, or says it cannot.
   - HTML that code emits (a report generator writing a `<script>` tag into its output) is not a row — it is a dependency of the generated output, not of the program — but the footer counts those tag-shaped strings and points at `--referenced-resources`, which catalogues their URLs.
@@ -1037,8 +1037,23 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Couples with**: `--filter`, `--max-results`, `-v`; `--add-extensions .html,.htm` at build for HTML (not indexed by default).
   - Manifests, lockfiles and build files are indexed by name in every default build; only an explicit `--extensions` list leaves them out.
   - What imports, the bill of materials and dependencies each mean, every related surface in one table, and what is not done: [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md).
+- **What a catalog adds** (since 2026-12-27): without `--platform-catalog`, an include or import that no built-in list and no indexed manifest places is `external`, and that includes most of a platform's own headers (the built-in Windows list is a few dozen names). When any such C/C++ or Java/Kotlin sites exist, the report counts them and says how to make and pass a catalog. See `--platform-catalog` below.
+- **Letter case** (since 2026-12-27): C/C++ includes that differ only in case (`MI.h`, `mi.h`) are one row, shown in the spelling used most and marked `[N spellings]`. Other languages keep case.
 - **Naming**: the industry acronym (bill of materials); the SBOM umbrella is #27.
 - **Verified against**: `src/argparse.js` (`bom`)
+
+#### `--platform-catalog <file>`
+
+- **Does**: With `--bom`, asks an export catalog about each import that would otherwise be `external`. One that a catalogued library provides is classed **`platform`**: a fifth count in the classification block, apart from `stdlib`, and its own list ("Platform") after the external surface, with a per-library rollup and, on each row, the header or package, the library, and the index the library was catalogued from.
+  - The other four counts are what they are without the catalog; `platform` plus `external` equals the `external` count of a run without it.
+  - **C/C++**: the include is matched to a catalogued header by name, as `--imports` does. A header a built-in list already placed stays `stdlib`.
+  - **Java/Kotlin**: the import is matched to the longest package a catalogued library declares. It is a package-level answer: the type need not be in the catalog (`--imports` is where a missing type shows).
+  - Other languages are not asked; their rows are unchanged.
+- **Good for**: A bill of materials for code built on a platform SDK, where `external` otherwise mixes the platform's headers with real third-party code. Measured on the Windows classic samples with a catalog of the whole Windows SDK include folder: 3,931 of 4,263 external sites (500 of 601 targets) became `platform`, leaving 332.
+- **Limits**: by name only. It is not checked that the build took the header from that library and not a same-named file elsewhere on the include path, nor that the catalog is of the SDK version the code was built against. A catalog provides whatever was in the tree it was made from: one made from Android 1.5 sources lists `junit.framework`, which that tree bundled.
+- **Couples with**: `--exports --emit-catalog <file>` to make the catalog, with `--all-headers` for a C/C++ SDK; `--imports <file>` for which names of each library are used. In the GUI, the catalog given at start-up (`--exports-catalog`) is used the same way and the Bill of Materials panel gains a Platform list.
+  - Given without `--bom`, the command stops and says what to run.
+- **Verified against**: `src/argparse.js` (`platform_catalog`), `test/test_bom_catalog.js`
 
 #### `--why-depends <package>`
 
@@ -1218,6 +1233,16 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Good for**: Finding which parts of a dependency's API a codebase uses, where it reaches into internals, and where the versions do not match.
 - **Couples with**: `--index-path`, `--filter`, `--max-results`, `--verbose` (use sites, every importing library, and the library's exports that are never imported).
 - **Verified against**: `src/commands/imports-from.js` (`doImportsFrom`)
+
+#### `--all-headers`
+
+- **Does**: With `--exports --emit-catalog <file>`, for C/C++: catalogues every header of the index, where the default lists only a header with an export marker, a published location, or a use from another directory. A header with no marker is recorded as published "because the whole tree was catalogued as published", and each library entry is recorded as a whole tree.
+  - A whole tree is the only kind of entry that answers for a name on the built-in system list (`windows.h`, `stdio.h`). An ordinary codebase's header of such a name is its own copy and answers nothing, as before.
+  - The emit says on stderr how many headers were listed and how many of them on your say-so.
+- **Good for**: An index of a platform's own headers. A catalog of the Windows SDK include folder lists 606 headers by default and 3,635 with `--all-headers` (about 1 MB); `strsafe.h`, `objbase.h` and `windows.h` carry no export marker and are in the second only.
+- **Do not use it on** an ordinary codebase: it would publish that codebase's private headers to every join that reads the catalog.
+- **Couples with**: `--bom --platform-catalog <file>`, `--imports <file>`. With `--exports` alone (no `--emit-catalog`) it changes nothing and says so.
+- **Verified against**: `src/argparse.js` (`all_headers`), `test/test_bom_catalog.js`
 
 #### `--emit-catalog <file>`, `--catalog-replace`, `--catalog-forget <index>`
 

@@ -35,6 +35,7 @@ import { makeFilterMatcher } from './core/filter-match.js';
 import { chatSessionOptions, ggufContextOptions, stripLocalArtifacts, draftCloud, getLlamaShared, isNoBinaryError, NO_BINARY_MESSAGE } from './core/llm-runner.js';
 import { extractExports } from './core/exports.js';
 import { extractImports, bomReport } from './core/imports.js';
+import { catalogPlatformClassifier } from './core/import-join.js';
 import { loadMechanismsIndex, saveMechanismsIndex, describedByPhrase, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
 import { describeMechanisms, describeProjection, describeFailureNote } from './core/mechanisms-describe.js';
@@ -3667,7 +3668,10 @@ routes['/api/bom'] = (req, res) => {
   const q = parseQuery(req.url);
   const index = mgr.get(q.index);
   if (!index) return errorResponse(res, 'No index loaded', 404);
-  jsonResponse(res, bomReport(index, { filter: q.filter || null, max: safeMax(q.max, 500) }));
+  // bom-classify-from-platform-catalog: the catalog given at start-up (--exports-catalog) is also asked
+  // what provides each import that would be external; those rows come back apart, as `platform`.
+  const platform = exportsCatalog ? catalogPlatformClassifier(exportsCatalog, { file: serverArgs.catalogPath }) : null;
+  jsonResponse(res, bomReport(index, { filter: q.filter || null, max: safeMax(q.max, 500), platform, catalogFile: platform ? serverArgs.catalogPath : null }));
 };
 
 // The in-tree half: copyright holders with the first-vs-third presumption

@@ -202,6 +202,37 @@ plainly:
   - **Across codebases it has one real example.** ffmpeg includes `zlib.h` at 41 sites, and
     the join puts them on zlib's tier A header. No other pair of indexes here includes one
     another's headers, so the cross-index join is otherwise shown on fixtures.
+- **`platform` in the bill of materials is a match by name against a catalog** (since
+  2026-12-27) — `--bom --platform-catalog <file>` moves an import out of `external` when a
+  catalogued library provides a C/C++ header of that name or a Java/Kotlin package of that
+  name.
+  - **Not checked: where the build took it from.** A header named `strsafe.h` is counted as
+    the catalogued SDK's even if the build's include path found a same-named file
+    elsewhere. Nothing reads include paths.
+  - **Not checked: the version.** The reason on each row names the index the library was
+    catalogued from, and that is all that says which SDK answered. A catalog of a newer or
+    older SDK than the code was built with still answers; a header since removed from the
+    SDK stays external (the `Nap*.h` headers in the Windows samples).
+  - **A catalog provides whatever its tree held.** A catalog made from Android 1.5 sources
+    lists `junit.framework`, which that tree bundled, so two JUnit 3 import targets in
+    ExoPlayer read as platform.
+  - **A whole-tree catalog (`--all-headers`) is a claim by the person who made it.** Every
+    header of the index is listed as published. Made from an ordinary codebase by mistake,
+    it publishes that codebase's private headers, and lets them answer for system names.
+  - **Java/Kotlin is answered by package**, so an import of a type the catalog does not
+    hold is still platform; C/C++ by header. No other language is asked.
+  - **Measured on**: the Windows classic samples against the Windows SDK include folder
+    catalogued whole (3,635 headers, 14 folders): 3,931 of 4,263 external sites and 500 of
+    601 targets became platform; the 332 sites left are Visual C++'s own headers
+    (`comdef.h`), headers no longer shipped, linker inputs and type-library names. And
+    ExoPlayer against a catalog of Android 1.5 Java sources: 74 of 9,066 external sites
+    (`org.json`, `org.xmlpull.v1`, `org.xml.sax`, `junit.framework`); nearly all the rest
+    is Guava and test libraries, which no platform catalog would answer. With the
+    whole-tree catalog the import join on the Windows samples goes from 615 include sites
+    on 55 headers to 8,881 on 615, because system names such as `windows.h` are now
+    answered by a whole tree; 44 of those names are in two SDK folders and are reported
+    ambiguous. Not measured: any platform other than these two; how often a same-named
+    header from elsewhere is wrongly counted.
 - **Go exports are read by the language's own rule, with these gaps** (since 2026-12-27) —
   a module is a `go.mod`, a package is a directory, an exported name starts with a capital
   letter, and an import is joined to the names the importing file selects (`pkg.Name`).

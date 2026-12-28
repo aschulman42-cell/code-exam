@@ -438,27 +438,53 @@ export const cExportKeys = (entry) => Object.keys((entry && entry.headers) || {}
  * keyed `c:<index>/<dir>`. The index is part of the key because a directory
  * name (`include`, `src`) says nothing by itself.
  */
-export function cCatalogEntries(index, { indexName = null, importsReader = null } = {}) {
+export const WHOLE_TREE_WHY = 'the whole tree was catalogued as published (--all-headers)';
+
+export function cCatalogEntries(index, { indexName = null, importsReader = null, allHeaders = false } = {}) {
   const x = extractCExports(index);
   const idx = indexName || String(index.indexPath || '');
   const out = {};
+  // --all-headers: the person cataloguing says the whole tree is published (a
+  // platform SDK's include folder). Every header is listed; one with no export
+  // marker is listed as published on that say-so, and the entry records it.
+  const byDir = new Map();
+  if (allHeaders) for (const h of x.headers.values()) { if (!byDir.has(h.dir)) byDir.set(h.dir, []); byDir.get(h.dir).push(h.path); }
   for (const L of x.libraries.values()) {
-    if (!L.headers.length && !L.defExports.length) continue;
+    const paths = allHeaders ? (byDir.get(L.dir) || []).slice().sort() : L.headers;
+    if (!paths.length && !L.defExports.length) continue;
     const headers = {};
-    for (const p of L.headers) {
+    for (const p of paths) {
       const h = x.headers.get(p);
       const names = {}; for (const n of h.names) names[n.name] = n.line;
-      headers[h.base] = { tier: h.tier, why: h.why, path: h.path, ...(h.names.length ? { names } : {}) };
+      const marked = h.tier === 'declared';
+      headers[h.base] = { tier: marked ? h.tier : allHeaders ? 'promoted' : h.tier, why: marked ? h.why : allHeaders ? WHOLE_TREE_WHY : h.why, path: h.path, ...(h.names.length ? { names } : {}) };
     }
-    const name = L.name;
+    // The name is relative to what the exporting directories share; in a whole tree every directory with a header exports.
+    const name = allHeaders ? wholeRel(x, byDir, L.dir) : L.name;
     out[`${C_KEY}${idx}/${name}`] = {
       language: 'c', name, index: idx, label: L.label || null,
-      exportCount: L.headers.length, headers,
+      ...(allHeaders ? { wholeTree: true } : {}),
+      exportCount: paths.length, headers,
       ...(L.defExports.length ? { defExports: L.defExports.map((e) => ({ name: e.name, line: e.line, file: e.file, ...(e.private ? { private: true } : {}) })) } : {}),
       ...(importsReader ? { importsReader } : {}),
     };
   }
   return out;
+}
+
+/** A directory's name within a whole tree: its path below what every header directory shares. */
+const wholeCache = new WeakMap();
+function wholeRel(x, byDir, dir) {
+  let root = wholeCache.get(byDir);
+  if (root === undefined) {
+    const segs = [...byDir.keys()].map((d) => (d ? d.split('/') : []));
+    let n = 0;
+    while (segs.length && segs.every((s) => s.length > n && s[n] === segs[0][n])) n++;
+    const common = segs.length ? segs[0].slice(0, n).join('/') : '';
+    root = byDir.has(common) ? dirOf(common) : common;
+    wholeCache.set(byDir, root);
+  }
+  return !root ? (dir || '.') : dir === root ? '.' : dir.startsWith(root + '/') ? dir.slice(root.length + 1) : (dir || '.');
 }
 
 const catCache = new WeakMap();
@@ -488,9 +514,12 @@ function catalogHeaders(catalog) {
 export function classifyCAgainstCatalog(catalog, row) {
   if (!row || row.lang !== 'c' || row.linkLib || row.objcModule) return null;
   const mod = norm(row.module);
-  if (isSystemHeaderName(mod)) return null;
   const m = mod.toLowerCase(); const hasDir = m.includes('/');
   let cands = (catalogHeaders(catalog).byBase.get(baseOf(m)) || []).filter((c) => { const q = c.path.toLowerCase(); return q === m || q.endsWith('/' + m); });
+  // A name on the built-in system list (windows.h, stdio.h) is answered only by a
+  // tree that was catalogued whole: there the person said "this is the platform".
+  // An ordinary codebase's header of that name is its own copy and answers nothing.
+  if (isSystemHeaderName(mod)) cands = cands.filter((c) => c.entry.wholeTree);
   if (!hasDir) cands = cands.filter((c) => c.h.tier === 'declared' || c.h.tier === 'promoted');
   if (!cands.length) return null;
   const base = { module: mod, spec: mod };

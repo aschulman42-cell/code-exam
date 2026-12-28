@@ -179,12 +179,24 @@ function nameNotes(report, catalog, ran) {
   return lines;
 }
 
+/** What --all-headers did for one index, said as the catalog is written. */
+function wholeTreeNote(built, name) {
+  const c = Object.values(built).filter((e) => e.wholeTree);
+  if (!c.length) return `[emit-catalog] --all-headers: ${name} has no C/C++ header, so it changed nothing for this index.`;
+  let all = 0, onSay = 0;
+  for (const e of c) for (const h of Object.values(e.headers || {})) { all++; if (h.tier !== 'declared') onSay++; }
+  return `[emit-catalog] --all-headers: ${name} catalogued whole, ${all} header(s) in ${c.length} director${c.length === 1 ? 'y' : 'ies'}; ` +
+    `${onSay} of them carry no export marker and are listed as published because you said the whole tree is.`;
+}
+
 /** Single-index emit: --index-path .foo --exports --emit-catalog file. */
 export function doEmitCatalog(index, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
   const name = index.indexPath;
   const report = [];
-  mergeCatalog(catalog, buildCatalogEntry(index, { indexName: name }), report);
+  const built = buildCatalogEntry(index, { indexName: name, allHeaders: !!args.all_headers });
+  if (args.all_headers) process.stderr.write(wholeTreeNote(built, name) + '\n');
+  mergeCatalog(catalog, built, report);
   // This index's own imports, credited to whatever libraries the file holds
   // (a single-index emit used to credit nothing).
   forgetUser(catalog, name);
@@ -213,7 +225,9 @@ export function doEmitCatalogMulti(indexPaths, args) {
     try {
       const idx = new CodeSearchIndex({ indexPath: p });
       if (idx.files.size === 0) { failures++; process.stderr.write(`[multi-index] '${p}' has no loadable index — skipped\n`); continue; }
-      mergeCatalog(catalog, buildCatalogEntry(idx, { indexName: p }), report);
+      const built = buildCatalogEntry(idx, { indexName: p, allHeaders: !!args.all_headers });
+      if (args.all_headers) process.stderr.write(wholeTreeNote(built, p) + '\n');
+      mergeCatalog(catalog, built, report);
       // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
       const javaFileLibrary = extractJavaExports(idx).fileLibrary;
       const jsFileLibrary = extractJsExports(idx).fileLibrary;   // likewise, its own packages
@@ -289,7 +303,7 @@ function site(s) {
 function mergeRows(records) {
   const byKey = new Map();
   for (const r of records) {
-    const key = `${r.package} ${r.name}`;
+    const key = `${r.package}\u0000${r.name}`;
     const prev = byKey.get(key);
     if (!prev) {
       byKey.set(key, { ...r, tiers: new Set([r.tier]), idioms: new Set([r.idiom]) });
@@ -357,6 +371,7 @@ function scopedCount(rows, args, scope, fields) {
 }
 
 export function doExports(index, args) {
+  if (args.all_headers) console.log('Note: --all-headers applies when a catalog is written (--exports --emit-catalog <file> --all-headers); this listing is unchanged by it.\n');
   const scope = (typeof args.exports === 'string' && args.exports !== '.') ? args.exports : null;
   const py = extractExports(index);
   const java = extractJavaExports(index);

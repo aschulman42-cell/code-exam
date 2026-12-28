@@ -27,7 +27,7 @@ import { extractImports, extractPythonImports } from './imports.js';
 import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from './exports.js';
 import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
 import { extractJsExports, jsCatalogEntries, annotateUsedByJs, isJsEntry, jsExportKeys } from './exports-js.js';
-import { cCatalogEntries, annotateUsedByC, isCEntry, cExportKeys } from './exports-c.js';
+import { cCatalogEntries, annotateUsedByC, isCEntry, cExportKeys, classifyCAgainstCatalog } from './exports-c.js';
 import { namedCatalogEntries, annotateUsedByNamed, isNamedEntry, namedExportKeys } from './exports-named.js';
 
 export const norm = (fp) => fp.replace(/\\/g, '/');
@@ -287,7 +287,7 @@ export function oldReaderNote(catalog, { file = 'the catalog' } = {}) {
  * per top-level package. `packages` is name -> {tier, defSite, dottedPath}
  * keyed by the package label, exactly the --exports tiered records.
  */
-export function buildCatalogEntry(index, { language = 'python', indexName = null } = {}) {
+export function buildCatalogEntry(index, { language = 'python', indexName = null, allHeaders = false } = {}) {
   const ctx = buildJoinContext(index);
   const idx = indexName || index.indexPath;
   const libs = {};
@@ -341,10 +341,59 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
   // JavaScript/TypeScript packages, keyed `js:<name>` (exports-js.js).
   Object.assign(libs, jsCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   // C/C++ header libraries, one per directory, keyed `c:<index>/<dir>` (exports-c.js).
-  Object.assign(libs, cCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
+  Object.assign(libs, cCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER, allHeaders }));
   // Go, Rust, C#: the languages that state their own exports, keyed `<lang>:<library>` (exports-named.js).
   Object.assign(libs, namedCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   return libs;
+}
+
+// ---------------------------------------------------------------------------
+// bom-classify-from-platform-catalog: what a catalog says about an import the
+// bill of materials could not place. Asked only of rows classed `external`.
+// The answer is "a catalogued library provides this", at the level a bill of
+// materials works at: a header for C/C++, a package for Java/Kotlin. Whether
+// the particular type or function exists there is --imports' question.
+// ---------------------------------------------------------------------------
+
+/**
+ * A function from an import row to `{ library, index, source }` or null. `file`
+ * is the catalog's name as the person gave it, quoted in each row's reason.
+ * Languages answered: C/C++ and Java/Kotlin. Others return null.
+ */
+export function catalogPlatformClassifier(catalog, { file = 'the catalog' } = {}) {
+  const libs = (catalog && catalog.libraries) || {};
+  const javaPkgs = new Map();          // package -> [{ key, entry }]
+  for (const [key, entry] of Object.entries(libs)) {
+    if (!isJavaEntry(entry)) continue;
+    for (const p of Object.keys(entry.packages || {})) { if (!javaPkgs.has(p)) javaPkgs.set(p, []); javaPkgs.get(p).push({ key, entry }); }
+  }
+  const hasC = Object.values(libs).some(isCEntry);
+  return (row) => {
+    if (!row) return null;
+    if (row.lang === 'c' && hasC) {
+      const v = classifyCAgainstCatalog(catalog, row);
+      if (!v) return null;
+      if (v.verdict === 'ambiguous') {
+        const from = [...new Set(v.candidates.map((c) => c.split(': ')[0]))];
+        return { library: null, index: from.join(', '), source: `a header of this name is in ${v.candidates.length} catalogued libraries (from ${from.join(', ')})` };
+      }
+      const e = libs[v.library];
+      const lib = v.label || v.name;
+      return { library: lib, index: e.index, source: `\`${v.header}\` of \`${lib}\`, catalogued from ${e.index}` };
+    }
+    if (row.lang === 'java' && javaPkgs.size) {
+      // The longest leading part of the import that the catalog lists as a package.
+      const segs = String(row.module || '').split('.');
+      for (let n = segs.length; n >= 1; n--) {
+        const hit = javaPkgs.get(segs.slice(0, n).join('.'));
+        if (!hit) continue;
+        const from = [...new Set(hit.map((h) => h.entry.index))];
+        const names = [...new Set(hit.map((h) => h.entry.name))];
+        return { library: names[0], index: from.join(', '), source: `package \`${segs.slice(0, n).join('.')}\` of \`${names.join('`, `')}\`, catalogued from ${from.join(', ')}` };
+      }
+    }
+    return null;
+  };
 }
 
 // ---------------------------------------------------------------------------

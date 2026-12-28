@@ -293,6 +293,8 @@ export function parseArgs() {
     imports: null,
     infrastructure: false,
     emit_catalog: null,
+    all_headers: false,
+    platform_catalog: null,
     catalog_replace: false,
     catalog_forget: null,
     used_by: null,
@@ -658,6 +660,9 @@ export function parseArgs() {
     ['infrastructure',       'flag',           ['--infrastructure', '--infra']],
     ['emit_catalog',         'value',          ['--emit-catalog']],
     ['catalog_replace',      'flag',           ['--catalog-replace']],
+    // bom-classify-from-platform-catalog: catalogue a whole header tree; class --bom's externals from a catalog.
+    ['all_headers',          'flag',           ['--all-headers']],
+    ['platform_catalog',     'value',          ['--platform-catalog']],
     ['catalog_forget',       'value',          ['--catalog-forget']],
     ['used_by',              'value',          ['--used-by']],
     ['call_tree',            'value',          ['--call-tree']],
@@ -1809,7 +1814,11 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              / stdlib-or-platform / third-party (manifest-
                              declared) / vendored — each with its stated
                              source; unconfirmable targets report themselves
-                             as external. Ranked external surface, vendored
+                             as external (or, with --platform-catalog
+                             <file>, as platform when a catalogued library
+                             provides them). C/C++ includes differing only
+                             in letter case are one row.
+                             Ranked external surface, vendored
                              subtrees, indexed manifests (package manifests
                              and build files: .vcxproj, CMake, Makefile);
                              lockfiles when
@@ -1950,6 +1959,25 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              uses gains exports.
   --catalog-replace          With --emit-catalog: overwrite an existing catalog
                              file, where the default merges into it.
+  --all-headers              With --exports --emit-catalog, C/C++: catalogue
+                             every header of the index, not only those with
+                             an export marker or a published location. For
+                             an index of a platform's own headers (a Windows
+                             SDK Include folder), where the whole tree is
+                             the published surface. Each such header is
+                             recorded as published on your say-so, and the
+                             entry as a whole tree: only a whole tree
+                             answers for a system name such as windows.h.
+  --platform-catalog <file>  With --bom: ask a catalog about each import
+                             that would be classed external. One that a
+                             catalogued library provides (a C/C++ header it
+                             publishes, a Java/Kotlin package it declares)
+                             is classed "platform", counted apart and
+                             listed with the library and the index it was
+                             catalogued from. By name only: not checked
+                             against the build's include path or the SDK
+                             version. Without it, --bom says how many
+                             external sites a catalog could place.
   --catalog-forget <index>   With --emit-catalog <file>, and no --exports: take
                              one index's who-uses data out of the file (a
                              codebase no longer in the corpus). Name the index

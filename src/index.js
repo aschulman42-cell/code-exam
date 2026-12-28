@@ -429,6 +429,12 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
   if (given('catalog_forget') && !given('emit_catalog')) {
     bad.push(`--catalog-forget <index> goes with --emit-catalog <file>: it takes that index's who-uses data out of the file. Try:  ${exeBase()} --emit-catalog <file> --catalog-forget ${args.catalog_forget}`);
   }
+  if (given('platform_catalog') && !given('bom')) {
+    bad.push(`--platform-catalog <file> goes with --bom: it classes the bill of materials' external imports from the catalog. Try:  ${exeBase()} --index-path <index> --bom --platform-catalog "${args.platform_catalog}"  (for which names are used: --imports "${args.platform_catalog}")`);
+  }
+  if (given('all_headers') && !given('exports')) {
+    bad.push(`--all-headers goes with --exports --emit-catalog <file>: it catalogues every C/C++ header of the index. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog <file> --all-headers`);
+  }
   if (given('catalog_forget') && given('exports')) {
     bad.push('--catalog-forget does not go with --exports: it only removes an index\'s who-uses data from the file. Run the emit as a second command.');
   }

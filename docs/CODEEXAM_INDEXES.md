@@ -198,6 +198,9 @@ table of which language has what is in [`cli.md`](cli.md) under `--exports`. No 
 catalog ships (one covering seven languages would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
+A catalog of a platform's own C/C++ headers is written with `--all-headers` (since 2026-12-27),
+which lists every header of the index and not only the marked or published ones; such a catalog
+is what `--bom --platform-catalog <file>` reads to tell a platform's headers from third-party code.
 Who-uses data grows the same way (since 2026-12-26): an emit records it for the indexes it ran
 and keeps what the file holds from the others, with the date each was taken, and names any
 index that has changed on disk since. An index's data is as of its own last emit, so emit it

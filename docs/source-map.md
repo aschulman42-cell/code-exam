@@ -216,6 +216,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_basic.js` — CodeSearchIndex smoke: build, search, function parsing, extraction, persistence reload
 - `test/test_binary_sniff.js` — TreeSitterParser guards: binary/MPEG-TS sniff keeps grammars off non-source (#299)
 - `test/test_binstrings.js` — binstrings: string extraction, noise filter, mangled names, .op pseudo-source gate
+- `test/test_bom_catalog.js` — --bom --platform-catalog: externals a catalogued library provides are classed "platform"; --all-headers catalogues a whole header tree
 - `test/test_call_inventory.js` — --call-inventory: in-index vs external callee split, provenance labels, --filter
 - `test/test_carve.js` — --carve clusters|calls: the two techniques recover planted groups, the listing's rows and tags, the header's counts, what is said when something is missing, and the command line
 - `test/test_catalog.js` — #162 catalog emit: buildCatalogEntry root aliasing, mergeCatalog de-dupe and refresh
