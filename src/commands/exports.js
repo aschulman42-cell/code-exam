@@ -409,7 +409,7 @@ export function doCatalogForget(args) {
 }
 
 const TIER_GLYPH = { declared: 'A', promoted: 'B', heuristic: 'C' };
-const LEGEND = 'tiers: A declared (__all__ / @*_export)   B promoted (__init__ re-export)   C heuristic floor';
+export const LEGEND = 'tiers: A declared (__all__ / @*_export)   B promoted (__init__ re-export)   C heuristic floor';
 
 /** Segment-aware package match: scope segments must appear as a contiguous
  *  run of the package's segments. 'decomposition' matches 'decomposition'

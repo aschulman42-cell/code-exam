@@ -181,6 +181,16 @@ trust them: they are a suggestion and not a finding).
   has the window's height (in the pane a list is at most 400 pixels tall). The other lists
   stay in the left pane and a line marks where Carve was; close the window or click the line
   to put it back.
+- **Hover text and marks.** Most rows, list names and buttons carry hover text: a row's
+  full name and counts, a list's description, a button's action. The line at the top of
+  the left pane says so (since 2026-12-28). Where a list's rows carry letters or marks,
+  the meaning is not repeated in every hover text. The **Exports** list has lines at its
+  top saying what `A` / `B` / `C` / `R` mean for each language the index holds, in the
+  words `--exports` prints (they differ by language), what `A:3 B:2` on a row counts, and
+  that `⚠` marks a package with a note. Its last line, **What these marks mean**, shows the
+  Exports rows of [`CODEEXAM_NOTATION.md`](CODEEXAM_NOTATION.md) in the upper middle pane.
+  Opening a package repeats the meaning in that pane's heading. The other lists with marks
+  (Imports, Bill of Materials, Copyrights) do not have such lines yet.
 - **Every list in the left pane has that ⛶** on its header (since 2026-12-28; before, only
   Carve and Mechanisms did, as a trial). It is how to read a long list with long rows, such
   as **Bill of Materials (BOM)** or **Exports**: in the window a row is shown whole and

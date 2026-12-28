@@ -102,6 +102,7 @@ export const api = {
   listPipelines:   (p) => api.get('list-pipelines', p),
   listExplainability: (p) => api.get('list-explainability', p),
   listExports:     (p) => api.get('exports', p),
+  docPart:         (p) => api.get('doc-part', p),     // gui-exports-tier-legend: rows of one of CodeExam's own documents
   listImports:     (p) => api.get('imports', p),
   listBom:         (p) => api.get('bom', p),          // gui-bom-imports-section: what --bom prints, as data
   listCopyrights:  (p) => api.get('copyrights', p),   // the in-tree half: holders with the presumption

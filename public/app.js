@@ -240,6 +240,7 @@ async function loadSectionData(sectionId, filter = '') {
           title: p => `${p.package || '(root)'}\n${p.count} name${p.count === 1 ? '' : 's'}  (A:${p.a} B:${p.b} C:${p.c}${p.r ? ` R:${p.r} restricted` : ''})${p.notes && p.notes.length ? '\n' + p.notes.join('\n') : ''}`,
           footer: data.total > data.exports.length ? `${data.exports.length} of ${data.total} packages shown` : '',
         });
+        exportsLegendBlock(content, data);
         badge.textContent = data.total;
         break;
       }
@@ -830,6 +831,47 @@ function onKernelGroupClick(g) {
 // #153: drill into an Exports package — list its exported symbols, each
 // clickable to the resolved definition. Always opens the pane (unlike the
 // AI/ML ×1 fast-path) since a package's value is seeing its whole surface.
+// gui-exports-tier-legend: what the letters and marks on an Exports row mean, at the top
+// of the list, in the words --exports prints (the server sends them, for the languages the
+// index holds). The last line opens the notation document's rows for Exports beside the list.
+function exportsLegendBlock(content, data) {
+  if (!data.legend || !data.legend.length) return;
+  const line = (children) => h('div', { className: 'list-legend' }, children);
+  const box = h('div', { className: 'list-legend-box' });
+  for (const l of data.legend) box.appendChild(line([h('span', { className: 'list-legend-lang', text: l.lang + '  ' }), h('span', { text: l.text })]));
+  box.appendChild(line([h('span', { text: 'A:3 B:2 C:1 R:1 on a row: how many of its names are in each tier.  ' + (data.noteMark || '') + '  ' })]));
+  const link = h('span', { className: 'list-legend-link', text: 'What these marks mean (notation) ›', title: 'Show the rows of docs/CODEEXAM_NOTATION.md about exports in the upper middle pane' });
+  link.addEventListener('click', (ev) => { ev.stopPropagation(); showDocInPane('notation', 'export|restricted|`R`', 'Notation: Exports'); });
+  box.appendChild(line([link]));
+  content.insertBefore(box, content.firstChild);
+}
+
+// A part of one of CodeExam's own documents in the upper middle pane, beside the list it
+// explains. `doc` is a name the server knows (notation, gui, limitations, faq); `part` is
+// words a table row or paragraph must contain, any of them, separated by |. Any list,
+// heading or menu entry can call it.
+export async function showDocInPane(doc, part, title) {
+  showPane('middle-top');
+  navPush('middle-top');
+  $('#middle-top-title').textContent = title || `Document: ${doc}`;
+  const body = $('#middle-top-body');
+  body.innerHTML = '<div class="list-placeholder">Loading…</div>';
+  let d;
+  try { d = await api.docPart({ doc, part }); } catch (e) { body.innerHTML = ''; body.appendChild(h('div', { className: 'list-placeholder', text: `Could not read the document: ${e.message || e}` })); return; }
+  body.innerHTML = '';
+  body.appendChild(h('div', { className: 'doc-part-source', text: `From docs/${d.doc}${part ? `: the entries that mention ${part.split('|').map((w) => `"${w}"`).join(' or ')}` : ''}. ${d.rows.length} table row(s)${d.paragraphs.length ? `, ${d.paragraphs.length} paragraph(s)` : ''}.` }));
+  const plain = (s) => String(s || '').replace(/`/g, '');
+  for (const r of d.rows) {
+    body.appendChild(h('div', { className: 'doc-part-row' }, [
+      h('div', { className: 'doc-part-mark', text: plain(r[0]) }),
+      h('div', { className: 'doc-part-text', text: plain(r[1]) }),
+      ...(r[2] ? [h('div', { className: 'doc-part-example', text: plain(r[2]) })] : []),
+    ]));
+  }
+  for (const p of d.paragraphs) body.appendChild(h('div', { className: 'doc-part-row' }, [h('div', { className: 'doc-part-text', text: plain(p) })]));
+  if (!d.rows.length && !d.paragraphs.length) body.appendChild(h('div', { className: 'list-placeholder', text: 'Nothing in that document mentions it.' }));
+}
+
 function onExportsPackageClick(p) {
   showPane('middle-top');
   navPush('middle-top');
@@ -843,7 +885,7 @@ function onExportsPackageClick(p) {
     ? '  ·  ← used by = de facto API: corpus codebases importing each export (named imports only — qualified attribute access not yet counted, #162b)'
     : '';
   renderDrilldownSites($('#middle-top-body'), {
-    header: `${p.package}  ·  ${p.count} ${p.r ? 'name' : 'export'}${p.count === 1 ? '' : 's'}  (A:${p.a} B:${p.b} C:${p.c}${p.r ? `  R:${p.r} restricted: public, marked as not the stable API; the marker is beside the name` : ''})${usedByNote}${noteLine}`,
+    header: `${p.package}  ·  ${p.count} ${p.r ? 'name' : 'export'}${p.count === 1 ? '' : 's'}  (A:${p.a} B:${p.b} C:${p.c}${p.r ? `  R:${p.r} restricted: public, marked as not the stable API; the marker is beside the name` : ''})${p.legend ? `  ·  ${p.legend}` : ''}${usedByNote}${noteLine}`,
     sites: p.sites,
     columns: hasUsedBy ? EXPORT_SITE_COLS_USEDBY : EXPORT_SITE_COLS,
     // Top-align so a used-by list that wraps to a 2nd line doesn't vertically

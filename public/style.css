@@ -276,6 +276,19 @@ body.hide-inferred-suffix .inferred-suffix { display: none; }
 #generic-fs-body > .accordion-section .list-item { white-space: normal; overflow: visible; align-items: flex-start; }
 #generic-fs-body > .accordion-section .list-item > span { overflow: visible !important; text-overflow: clip !important; max-width: none !important; overflow-wrap: anywhere; }
 #generic-fs-body > .accordion-section .list-item .filepath { direction: ltr; }
+/* gui-exports-tier-legend: explanatory lines at the top of a list (what its marks mean), and a part of a
+   document shown in a pane. The lines wrap; they are not rows and do not answer to a click. */
+.list-legend-box { padding: 4px 10px 6px; border-bottom: 1px solid var(--border, #333); }
+.list-legend { font-size: 10px; line-height: 1.45; color: var(--text-muted); white-space: normal; overflow-wrap: anywhere; }
+.list-legend-lang { color: var(--text-bright); font-weight: 600; }
+.list-legend-link { color: var(--accent-blue, #6cf); cursor: pointer; }
+.list-legend-link:hover { text-decoration: underline; }
+.left-hover-hint { font-size: 10px; color: var(--text-muted); padding: 0 10px 3px; }
+.doc-part-source { font-size: 11px; color: var(--text-muted); padding: 6px 10px; }
+.doc-part-row { padding: 6px 10px; border-top: 1px solid var(--border, #333); font-size: 12px; line-height: 1.45; white-space: normal; }
+.doc-part-mark { font-family: var(--font-mono); color: var(--text-bright); }
+.doc-part-text { color: var(--text); margin-top: 2px; }
+.doc-part-example { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-top: 2px; overflow-wrap: anywhere; }
 /* A list already in its own window does not offer to pop out again: the window's ✕ puts it back. */
 #generic-fs-body [data-popout-section] { display: none; }
 /* A part of a row there is room for only in the list's own window (the Bill of Materials' "why"). */

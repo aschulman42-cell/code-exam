@@ -58,7 +58,7 @@ import { setAirGapped, scrubApiKey, airGappedStartupCheck, isAirGapped, isLocalA
 import { estimateCost } from './core/pricing.js';
 import { openaiSupportsTemperature, openaiCompletionBudget, openaiUsage, openaiFinishReason } from './core/openai-util.js';
 import { skippedExtensionCensus } from './core/extension-census.js';
-import { loadUsedByCatalog, makeUsedByFor, makeJavaUsedByFor, makeJsUsedByFor, makeCUsedByFor, formatJavaUsers } from './commands/exports.js';
+import { loadUsedByCatalog, makeUsedByFor, makeJavaUsedByFor, makeJsUsedByFor, makeCUsedByFor, formatJavaUsers, LEGEND as PY_LEGEND, JS_LEGEND, JAVA_LEGEND, C_LEGEND } from './commands/exports.js';
 import { extractCExports } from './core/exports-c.js';
 import { NAMED, namedById, namedRecords } from './core/exports-named.js';
 import { makeNamedUsedByFor } from './commands/exports-named.js';
@@ -3479,6 +3479,45 @@ routes['/api/list-explainability'] = drilldownRoute('listExplainability', EXPLAI
 // defSite so a click jumps to the definition (#153 decision 5). Merge mirrors
 // the CLI doExports: declared+promoted of the same (package,name) collapse to
 // one row showing both tiers, keeping the best defSite/dottedPath.
+// gui-exports-tier-legend: what the letters beside an Exports row mean, in the words
+// --exports prints under its heading, for the languages this index holds. The letters
+// do not mean the same thing in each language, so there is a line per language.
+const EXPORTS_NOTE_MARK = '⚠ beside a row: the package has a note (hover over the row to read it).';
+function exportsLegend({ py, java, js, c, named }) {
+  const lines = [];
+  if (py) lines.push({ lang: 'Python', text: PY_LEGEND });
+  if (java) lines.push({ lang: 'Java/Kotlin', text: JAVA_LEGEND });
+  if (js) lines.push({ lang: 'JavaScript/TypeScript', text: JS_LEGEND });
+  if (c) lines.push({ lang: 'C/C++', text: C_LEGEND });
+  for (const d of NAMED) if (named.has(d.id)) lines.push({ lang: d.title, text: d.legend });
+  return lines;
+}
+
+// A part of one of CodeExam's own documents, for a pane to show beside the list it
+// explains (the first use: the Exports rows of the notation table). Built to be reused:
+// a document by name from this fixed list, never a path from the request, and `part`,
+// words that a table row or paragraph must contain (any of them, separated by |).
+const PANE_DOCS = { notation: 'CODEEXAM_NOTATION.md', gui: 'CODEEXAM_GUI.md', limitations: 'CODEEXAM_KNOWN_LIMITATIONS.md', faq: 'CODEEXAM_FAQ.md' };
+routes['/api/doc-part'] = (req, res) => {
+  const q = parseQuery(req.url);
+  const name = PANE_DOCS[String(q.doc || '')];
+  if (!name) return errorResponse(res, `Unknown document. One of: ${Object.keys(PANE_DOCS).join(', ')}`, 404);
+  let text;
+  try { text = fs.readFileSync(path.join(__dirname, '..', 'docs', name), 'utf8').replace(/\r\n/g, '\n'); }
+  catch { return errorResponse(res, `${name} is not in this installation`, 404); }
+  const words = String(q.part || '').split('|').map((w) => w.trim().toLowerCase()).filter(Boolean);
+  const hit = (s) => !words.length || words.some((w) => s.toLowerCase().includes(w));
+  const cells = (l) => l.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+  const rows = [], paragraphs = [];
+  for (const block of text.split(/\n{2,}/)) {
+    const lines = block.split('\n');
+    if (lines.every((l) => /^\s*\|/.test(l))) {
+      for (const l of lines) { if (/^\s*\|[\s:|-]+\|\s*$/.test(l)) continue; if (hit(l)) rows.push(cells(l)); }
+    } else if (words.length && hit(block) && !/^#/.test(block)) paragraphs.push(block);
+  }
+  jsonResponse(res, { doc: name, part: q.part || '', rows, paragraphs: paragraphs.slice(0, 40) });
+};
+
 routes['/api/exports'] = (req, res) => {
   const q = parseQuery(req.url);
   const index = mgr.get(q.index);
@@ -3499,7 +3538,7 @@ routes['/api/exports'] = (req, res) => {
   // namespace, a row per name the language says is exported. One under an internal/
   // directory, or otherwise marked as not for outside use, is tier 'R' with its marker.
   const nm = namedRecords(index);
-  if (pyFiles === 0 && java.javaFiles === 0 && js.packages.length === 0 && cx.records.length === 0 && nm.length === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], pyFiles: 0, javaFiles: 0, jsPackages: 0, cHeaders: 0 });
+  if (pyFiles === 0 && java.javaFiles === 0 && js.packages.length === 0 && cx.records.length === 0 && nm.length === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], legend: [], pyFiles: 0, javaFiles: 0, jsPackages: 0, cHeaders: 0 });
   const records = [...pyRecords, ...java.records.map((r) => ({ ...r, java: true })), ...js.records.map((r) => ({ ...r, js: true })), ...cx.records.map((r) => ({ ...r, c: true })), ...nm];
 
   const match = q.filter ? makeFilterMatcher(q.filter) : null;
@@ -3571,6 +3610,8 @@ routes['/api/exports'] = (req, res) => {
     }
     return {
       package: label,
+      // What A / B / C / R mean for this row's language (the upper pane's heading says it).
+      legend: nmRow ? '' : rows.some(r => r.c) ? '' : rows.some(r => r.java) ? JAVA_LEGEND : rows.some(r => r.js) ? JS_LEGEND : PY_LEGEND,
       a, b, c, r: restricted,
       count: rows.length,
       notes,
@@ -3620,6 +3661,9 @@ routes['/api/exports'] = (req, res) => {
     total: pkgLabels.length,
     instances,
     exports: exportsOut.slice(0, max),
+    // For the languages the index holds, whatever the filter leaves in the list.
+    legend: exportsLegend({ py: pyRecords.length > 0, java: java.records.length > 0, js: js.records.length > 0, c: cx.records.length > 0, named: new Set(nm.map((r) => r.named)) }),
+    noteMark: EXPORTS_NOTE_MARK,
   });
 };
 
