@@ -900,6 +900,20 @@ const WINDOWS_HEADERS = new Set(('windows.h io.h direct.h conio.h tchar.h winsoc
 // Pre-standard C++ iostream-era headers, still met in older corpora.
 const LEGACY_CXX_HEADERS = new Set('fstream.h iostream.h iomanip.h strstream.h'.split(' '));
 
+/**
+ * True for a header name on the standard, POSIX, Windows or legacy C++ lists
+ * (`string.h`, `sys/types.h`, `vector`). The C export join uses it: an
+ * angle-bracket include of such a name is the system's, even when a tree
+ * carries a compatibility header of the same name (exports-catalog-c-cpp).
+ */
+export function isSystemHeaderName(module) {
+  const n = String(module || '').replace(/\\/g, '/').toLowerCase();
+  const b = n.split('/').pop();
+  if (!/\.[a-z+]+$/.test(b)) return !n.includes('/');   // <vector>, <cstdio>: extensionless standard C++
+  return C_STD_HEADERS.has(n) || C_STD_HEADERS.has(b) || POSIX_HEADERS.has(n) || POSIX_HEADERS.has(b)
+    || WINDOWS_HEADERS.has(b) || LEGACY_CXX_HEADERS.has(b) || /^(afx|atl)[a-z0-9_]*\.h$/.test(b);
+}
+
 // Windows SDK import libraries met in #pragma comment(lib, ...) — the OS
 // surface, as distinct from a third-party .lib shipped beside the code.
 const WINDOWS_SYSTEM_LIBS = new Set(('kernel32 user32 gdi32 advapi32 shell32 ole32 oleaut32 comctl32 comdlg32'
@@ -1383,6 +1397,15 @@ export function corpusFacts(index) {
     }
     const baseName = segs[segs.length - 1];
     const dir = segs.slice(0, -1).join('/');
+    if (/\.def$/i.test(baseName)) {
+      // A module-definition file names the DLL it is the export list of:
+      // `LIBRARY "name"`. The corpus builds that DLL, so a LoadLibrary of it is
+      // internal, as for a CMake target below (exports-catalog-c-cpp).
+      for (const raw of lines || []) {
+        const m = /^\s*LIBRARY\s+"?([A-Za-z0-9_.+-]+)"?/i.exec(String(raw || '').replace(/;.*$/, ''));
+        if (m) { facts.builtLibs.set(_pkgKey(m[1].replace(/\.(?:dll|ocx|ax|cpl|drv)$/i, '').replace(/^lib(?=[a-z])/, '')), p); break; }
+      }
+    }
     if (MANIFEST_BASENAME_RE.test(baseName)) {
       const lowerBase = baseName.toLowerCase();
       if (lowerBase === 'go.mod') {

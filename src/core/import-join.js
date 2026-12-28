@@ -27,6 +27,7 @@ import { extractImports, extractPythonImports } from './imports.js';
 import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from './exports.js';
 import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
 import { extractJsExports, jsCatalogEntries, annotateUsedByJs, isJsEntry, jsExportKeys } from './exports-js.js';
+import { cCatalogEntries, annotateUsedByC, isCEntry, cExportKeys } from './exports-c.js';
 
 export const norm = (fp) => fp.replace(/\\/g, '/');
 
@@ -338,6 +339,8 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
   Object.assign(libs, javaCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   // JavaScript/TypeScript packages, keyed `js:<name>` (exports-js.js).
   Object.assign(libs, jsCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
+  // C/C++ header libraries, one per directory, keyed `c:<index>/<dir>` (exports-c.js).
+  Object.assign(libs, cCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   return libs;
 }
 
@@ -422,7 +425,7 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
     if (row.lang === 'js') continue;                 // credited below, by package; never to a Python library of the same name
     const lib = row.module.split('.')[0];
     const entry = libs[lib];
-    if (!entry || isJavaEntry(entry) || isJsEntry(entry)) continue;      // uncatalogued
+    if (!entry || isJavaEntry(entry) || isJsEntry(entry) || isCEntry(entry)) continue;      // uncatalogued
     // Self-use exclusion: the providing index AND every alsoProvidedBy index
     // are COPIES of this library, so their imports of it are internal, not
     // external use. (De-dupe can make a non-winning copy — e.g. .scikit-learn
@@ -447,6 +450,9 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
     const fileLibrary = opts.jsFileLibrary || (opts.index ? extractJsExports(opts.index).fileLibrary : null);
     annotateUsedByJs(catalog, indexName, importRows, fileLibrary);
   }
+  // C/C++ includes, against the catalog's header libraries. They are read from
+  // the index (quoted includes too), or from `opts.cUses` when it has been let go.
+  if (opts.cUses || opts.index) annotateUsedByC(catalog, indexName, opts.cUses || opts.index);
   return catalog;
 }
 
@@ -489,6 +495,7 @@ export function whoUsesSnapshot(catalog) {
 /** The export names of a library entry (all its packages): bare for Python, qualified for Java, as `usedBy` keys them. */
 export function exportNames(entry) {
   if (isJsEntry(entry)) return jsExportKeys(entry);
+  if (isCEntry(entry)) return cExportKeys(entry);
   const names = new Set();
   const java = isJavaEntry(entry);
   for (const [label, pkg] of Object.entries((entry && entry.packages) || {})) {

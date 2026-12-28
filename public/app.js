@@ -226,6 +226,9 @@ async function loadSectionData(sectionId, filter = '') {
             { get: p => p.package || '(root)', className: 'name clickable', style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' },
             // Tier mix per package: A declared / B promoted / C heuristic floor /
             // R restricted (Java/Kotlin: public, marked as not the stable API).
+            // A C/C++ row is a directory of headers; its tiers are evidence (a
+            // marker on a name / published by a build file or include/ / included
+            // from outside its directory), which the row's note says.
             { get: p => [p.a && `A:${p.a}`, p.b && `B:${p.b}`, p.c && `C:${p.c}`, p.r && `R:${p.r}`].filter(Boolean).join(' '),
               style: 'flex-shrink:0;max-width:150px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)' },
             // A small marker when the package carries a caveat note (lazy

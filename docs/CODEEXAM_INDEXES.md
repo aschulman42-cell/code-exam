@@ -163,9 +163,18 @@ whole-module imports at package level, and member access such as `z.object` is n
 An index leaves out `dist/`, `build/`, `vendor/` and `node_modules/` directories, so a
 JavaScript package whose code is published in `dist/` is listed as declared with its entry not
 in the index; to read a project's dependencies, build an index from inside its `node_modules`.
-C/C++, C#, Go and Rust have no export reader; the
+**C/C++, since 2026-12-27**, is read by evidence, because C declares neither a library nor an
+export: a library is a directory of headers (keyed `c:<index>/<directory>`, labelled where a
+CMake target or a `.def` `LIBRARY` line names it), a header is the export, and its tier says
+why it looks public (a name in it carries an export marker; it is published under `include/`
+or in a build file's header list; or it is included from outside its own directory). An
+`#include` is joined to a header and no further: which functions of it are called is not
+followed, and several headers of one name are reported as ambiguous instead of one being
+chosen. An index built before 2026-12-27 holds no `.def` files, and one built before
+extensionless build files were kept holds no `Makefile`: rebuild to have their evidence read.
+C#, Go and Rust have no export reader; the
 table of which language has what is in [`cli.md`](cli.md) under `--exports`. No default
-catalog ships (one covering three languages would be too partial); you build your own from the libraries you
+catalog ships (one covering four languages would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
 Who-uses data grows the same way (since 2026-12-26): an emit records it for the indexes it ran

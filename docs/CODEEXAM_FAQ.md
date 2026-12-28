@@ -438,12 +438,16 @@ No workaround beyond what's noted:
 
 - **Left-truncated paths hide the directory** — the distinguishing part is the
   part cut off. (#242, #150)
-- **The Exports accordion is empty on an index with no Python, Java, Kotlin or
-  JavaScript package** — harmless; exports are read for those languages only
-  (Java/Kotlin since 2026-12-26, JavaScript/TypeScript since 2026-12-27; the
-  accordion used to say "Python only for now"). JavaScript needs a `package.json`
-  with a `name` in the index: loose `.js` files have no library to list. Imports
-  are listed for every language. (#165, #234)
+- **The Exports accordion is empty on an index with no Python, Java, Kotlin,
+  JavaScript package or public-looking C/C++ header** — harmless; exports are read
+  for those languages only (Java/Kotlin since 2026-12-26, JavaScript/TypeScript and
+  C/C++ since 2026-12-27; the accordion used to say "Python only for now").
+  JavaScript needs a `package.json` with a `name` in the index: loose `.js` files
+  have no library to list. C/C++ needs a header with some sign of being public (an
+  export marker on a name, an `include/` directory, a build file's header list, or an
+  include from another directory): a directory of `.c` files that include only their
+  own headers lists nothing. C#, Go and Rust are not read. Imports are listed for
+  every language. (#165, #234)
 - **A JavaScript package shows "entry not in this index"** — the package is
   declared, and the file its `package.json` names was not indexed. The usual
   cause: every index leaves out `dist/`, `build/`, `vendor/` and `node_modules/`

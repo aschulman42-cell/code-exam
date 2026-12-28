@@ -1850,7 +1850,7 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              Honors --filter (holder or path), --max-results;
                              -v shows sites and spellings.
   --exports [pkg]            Declared-exports catalog (Python, Java/Kotlin,
-                             JavaScript/TypeScript):
+                             JavaScript/TypeScript, C/C++):
                              what each package SAYS its public API is,
                              tier-marked and resolved to definition sites.
                              Python: A __all__/@*_export, B __init__
@@ -1878,9 +1878,25 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              the properties of a single exported value
                              (module.exports = fn), types (.d.ts), and an
                              entry under dist/ or build/, which the indexer
-                             leaves out. Not read at all: C/C++, C#, Go,
-                             Rust (their imports are: --census-imports,
-                             --bom).
+                             leaves out.
+                             C/C++: nothing is declared, so a library is a
+                             directory of headers ([name] where a CMake
+                             target or a .def LIBRARY line names it) and a
+                             header is the export, by evidence: A a name in
+                             it carries an export marker
+                             (__declspec(dllexport), a visibility attribute,
+                             or a macro that expands to one, such as
+                             LLAMA_API), B it is published (under include/,
+                             or in a Makefile HEADERS list or a CMake install
+                             rule), C it is included from outside its own
+                             directory. A header with none of these is not
+                             listed. --exports <directory> lists the headers
+                             and the marked names, and a .def file's EXPORTS.
+                             A prototype with no marker is not listed;
+                             include paths (-I) and linker version scripts
+                             are not read.
+                             Not read at all: C#, Go, Rust (their imports
+                             are: --census-imports, --bom).
   --emit-catalog <file>      With --exports (esp. --multi-index): write the
                              export catalog to a reusable JSON file instead of
                              the console — library-keyed and de-duped (one
@@ -1942,6 +1958,19 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              exposed (U: a subpath the exports map does not
                              publish), entry not in the index (N: declared,
                              its entry file not indexed).
+                             C/C++: an #include is joined to a header (the
+                             file whose path ends with the included name),
+                             with the header's tier; which of its functions
+                             are called is not followed. One verdict of its
+                             own: ambiguous (M: several headers carry that
+                             name; include paths are not read, so none is
+                             chosen; -v lists them). <name.h> with no
+                             directory is joined only to a marked or
+                             published header, and a system header name is
+                             left to the system. Run-time loading
+                             (LoadLibrary, GetProcAddress, dlopen, dlsym) is
+                             not part of the join; it says how many such
+                             sites there are, and --bom lists them.
                              Honors --filter; -v adds use sites + the
                              unused-exports reverse view.
   --imports <catalog.json>   Discovery join (#162): resolve THIS index's
@@ -1968,6 +1997,12 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              and a file path into a package with no exports
                              map are package level here, since a catalog
                              holds no file to read.
+                             C/C++ includes are joined to a catalogued
+                             header (c:<index>/<directory>). An include that
+                             names no directory is matched only to a header
+                             of tier A or B; one that this index satisfies
+                             from its own files is left out; one that several
+                             catalogued libraries could satisfy is ambiguous.
                              Honors --filter; -v adds use sites.
   --infrastructure, --infra  Non-AI/ML operational stack (#168): Containers,
                              Kubernetes, IaC (Terraform/CloudFormation/Pulumi/

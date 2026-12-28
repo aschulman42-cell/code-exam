@@ -10,6 +10,24 @@ in the AI/ML cells — see [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md) — and th
 mechanism pages use (drafter, locator, anchor, sidecar, HOF) are on
 [`CODEEXAM_JARGON.md`](CODEEXAM_JARGON.md).
 
+## Contents
+
+<!-- contents:start -->
+- [At a glance](#at-a-glance)
+- [`~` — a heuristic finding](#--a-heuristic-finding)
+- [`[lib?]` — library, not consumer](#lib--library-not-consumer)
+- [`×N` (and `N×`) — a count](#n-and-n--a-count)
+- [The instance count vs. the row count](#the-instance-count-vs-the-row-count)
+- [`?` — an unknown label](#--an-unknown-label)
+- [`own code` — implemented here, not a framework's](#own-code--implemented-here-not-a-frameworks)
+- [Test / example / demo code](#test--example--demo-code)
+- [Unresolved identifiers](#unresolved-identifiers)
+- [Call-graph markers](#call-graph-markers)
+- [`ⓘ` — CodeExam's own notes under an AI answer](#--codeexams-own-notes-under-an-ai-answer)
+- [`// … [cut at …]` — evidence-pack cut markers](#--cut-at---evidence-pack-cut-markers)
+- [Related](#related)
+<!-- contents:end -->
+
 ## At a glance
 
 | Notation | Means | Example |
@@ -59,6 +77,10 @@ mechanism pages use (drafter, locator, anchor, sidecar, HOF) are on
 | `N` / `entry not in the index` | JavaScript/TypeScript (since 2026-12-27): the package is declared in the index (its `package.json` is there) and the file it names as its entry is not, usually because the indexer leaves out `dist/`, `build/`, `vendor/` and `node_modules/`. Not "not found" | `N  hono  (entry not in this index: ./dist/index.js, +1)` |
 | `A` / `B` / `C` on a JavaScript export | `A`: the package's entry file exports the name. `B`: the name reaches the entry through a re-export from another file. `C` (`--imports-from` only): a file reached by path in a package with no `exports` map | `A  circle -> esm/index.js:2` |
 | `<name> [JS]`, `js:<name>` | a JavaScript package as a library heading in `--imports`, and its key in an export catalog file | `chalk [JS] 5.6.2`; `js:chalk` |
+| `A` / `B` / `C` on a C/C++ header | C/C++, in `--exports`, `--imports`, `--imports-from` and the GUI's Exports rows (since 2026-12-27). Evidence that a header is public, never a declaration. `A`: a name in it carries an export marker (`__declspec(dllexport)`, a visibility attribute, or a macro that expands to one). `B`: it is published, under an `include/` directory or in a build file's header list or install rule. `C`: it is included from outside its own directory. The reason follows in parentheses. A header with none of the three is not listed | `A  zlib.h -> zlib-1.3.2/zlib.h (101 names carry an export marker (ZEXTERN))` |
+| `M` / `ambiguous` | C/C++, in `--imports` and `--imports-from` (since 2026-12-27): several headers carry the included name, and none is chosen, because the include paths a build would use are not read. The count and the nearest candidates follow; `-v` lists the rest | `M  resource.h  (2 headers of that name: tools/resource.h, win/resource.h)` |
+| `<directory>  [name]`, `<directory> [C]`, `c:<index>/<directory>` | a C/C++ library: a directory of headers, shown without the part of the path every such directory shares. `[name]` after it is what a build file calls it (a CMake target, a `.def` `LIBRARY` line), when exactly one does. `[C]` marks it as a library heading in `--imports`. The third form is its key in an export catalog file; the index is part of the key because a directory name alone (`include`, `src`) says nothing | `zlib-1.3.2  [zlib]`; `core [C] mylibcore`; `c:.zlib/zlib-1.3.2` |
+| `N run-time loading sites ... are not part of this join` | under a C/C++ join (since 2026-12-27): the count of `LoadLibrary`, `GetProcAddress`, `dlopen`, `dlsym` and similar calls in the importing index's C/C++ code. What is loaded by name at run time is not an `#include`, so the join cannot see it; `--bom` lists the sites. When a literal target is a library the join lists, it is named | `75 run-time loading sites (...) in A's C/C++ code are not part of this join` |
 | `<subpath>:<name>`, `*` | keys of a JavaScript package's who-uses data in a catalog: a name of a subpath other than `.`, and an import that binds the module whole | `./v4:z`; `*`; `./v4:*` |
 | `imported whole` | in `--exports --used-by` on a JavaScript package: indexes that import the subpath without naming an export | `← imported whole (member access not followed) by .app(3)` |
 | `<index> :: <library>` | in `--used-by` and a catalog's who-uses data: a use by another library of the same index. Printed once per index, its libraries after it | `← used by .media3 :: androidx.media3.ui(6), androidx.media3.session(2)` |

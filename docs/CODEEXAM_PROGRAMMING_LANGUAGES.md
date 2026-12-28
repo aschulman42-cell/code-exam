@@ -267,7 +267,14 @@ on [`CODEEXAM_KNOWN_LIMITATIONS.md`](CODEEXAM_KNOWN_LIMITATIONS.md)). Names behi
 whole function is not. `.h` is always parsed as C++. Includes, CMake, Make, `*.vcxproj` and
 `*.cmake` reach the bill of materials; `struct`, `enum`, `union` and `typedef` reach the
 data-structure detector; the kernel detector reads CUDA and Triton launches in C and C++ files
-only. Examined on x264, zlib, x265, ffmpeg, llama.cpp (566 `.cpp` files), Notepad++ (415
+only. Since 2026-12-27 the exports catalog reads C and C++ by evidence, per header
+(`--exports`, and the import joins): a library is a directory of headers, a header's tier
+says why it looks public (an export marker or macro on a name, an `include/` directory or a
+build file's header list, an include from another directory), and an `#include` is joined to
+a header and no further. On the 25 indexes here with C or C++: 25,547 headers, 83% with a
+tier, but 15% tier A and 57% with none in the eight codebases indexed with their
+implementation; the limits are on
+[`CODEEXAM_KNOWN_LIMITATIONS.md`](CODEEXAM_KNOWN_LIMITATIONS.md). Examined on x264, zlib, x265, ffmpeg, llama.cpp (566 `.cpp` files), Notepad++ (415
 `.cxx`) and Chromium (195K files, the scale test). Open: #287 (tracking), #65 (class
 declarations inferred from `::`), #60, #68 (the digest's `#include` and linkage view), #88 (the
 per-file size cap and parse timeout, which send a file to the regex tier).
@@ -280,7 +287,7 @@ Grammar tier, and the deepest feature coverage of any language: the exports cata
 detectors' idiom tier was written on Python first (models, layers, training loops, inference,
 pipelines, LLM calls, agents); imports, `requirements*.txt`, `pyproject.toml`, `poetry.lock` and
 `Pipfile.lock` are read, and the cross-index resolution (`--imports-from`) that attributes an
-import to the library that provides it covers Python, Java/Kotlin and (per package and subpath) JavaScript/TypeScript. The data-structure detector has no Python
+import to the library that provides it covers Python, Java/Kotlin, (per package and subpath) JavaScript/TypeScript and (per header, by evidence) C/C++. The data-structure detector has no Python
 patterns. Examined on Spark's Python half (1,453 `.py` files: 23,277 functions) and on the
 framework and model trees listed on [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md). Open: #234 (the
 digest shows no Python imports).
@@ -479,7 +486,7 @@ What stands behind the table, in two kinds.
 - A pattern-less fallback: a file with no table of its own should get no definitions rather than
   the generic C and Python patterns (Spark's `.out` SQL test outputs carry 19,625 invented
   functions, its R and XML files a few dozen).
-- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin and (per package and subpath, since 2026-12-27) JavaScript/TypeScript;
+- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin, (per package and subpath, since 2026-12-27) JavaScript/TypeScript and (per header, by evidence, since 2026-12-27) C/C++;
   the AI/ML idiom tier for Rust and Go (#108).
 - The constructs the four grammars added on 2026-11-13 recover from (a Kotlin class header whose
   explicit constructor carries a modifier, a Scala brace lambda with a typed parameter, Swift

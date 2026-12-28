@@ -22,6 +22,7 @@ import { extractExports } from '../core/exports.js';
 import { extractImports, isJsFile, isCFile, isCSharpFile, isGoFile, isRustFile } from '../core/imports.js';
 import { extractJavaExports, conventionNote, JAVA_KEY } from '../core/exports-java.js';
 import { extractJsExports, JS_KEY, jsUsedKey } from '../core/exports-js.js';
+import { extractCExports, cUses, C_KEY, isCEntry } from '../core/exports-c.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote } from '../core/import-join.js';
@@ -214,7 +215,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
       // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
       const javaFileLibrary = extractJavaExports(idx).fileLibrary;
       const jsFileLibrary = extractJsExports(idx).fileLibrary;   // likewise, its own packages
-      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary });
+      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary, cUses: cUses(idx) });
     } catch (err) {
       failures++;
       process.stderr.write(`[multi-index] '${p}' failed: ${err.message}\n`);
@@ -226,7 +227,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
   // indexes in THIS run are replaced; every other index's are left as they are.
   catalog.libraries ||= {};
   for (const { indexName } of perIndex) forgetUser(catalog, indexName);
-  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary }); recordUser(catalog, indexName, stamp); }
+  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary, cUses: cu } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary, cUses: cu }); recordUser(catalog, indexName, stamp); }
 
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
@@ -310,6 +311,7 @@ export const EXPORTS_LANGUAGES = [
   ['Python', '__all__, export decorators, __init__ re-exports'],
   ['Java/Kotlin', 'public types, by the API markers the code carries (@UnstableApi, @RestrictTo, javadoc @hide, @Stable ...)'],
   ['JS/TS', 'packages (a package.json with a name): the exports map, ESM export and CommonJS exports of each entry file'],
+  ['C/C++', 'headers, by directory: export markers and macros on declarations, include/ directories, build-file header lists, .def EXPORTS'],
 ];
 
 /** The lines an index with no readable language gets: what is read, and what this index holds instead. */
@@ -320,17 +322,23 @@ export function noExportsLanguageLines(index) {
     if (lang) held[lang] = (held[lang] || 0) + 1;
   }
   const js = held['JS/TS'] || 0; delete held['JS/TS'];
-  const lines = [js
-    ? 'Nothing to list: no Python, Java or Kotlin files, and no package.json with a name. The exports catalog reads:'
-    : 'No Python, Java, Kotlin, JavaScript or TypeScript files in this index. The exports catalog reads:'];
+  const c = held['C/C++'] || 0; delete held['C/C++'];
+  const why = [js ? 'no package.json with a name' : '', c ? 'no C/C++ header with a sign of being public' : ''].filter(Boolean);
+  const lines = [why.length
+    ? `Nothing to list: no Python, Java or Kotlin files, and ${why.join(', and ')}. The exports catalog reads:`
+    : 'No Python, Java, Kotlin, JavaScript, TypeScript, C or C++ files in this index. The exports catalog reads:'];
   for (const [lang, what] of EXPORTS_LANGUAGES) lines.push(`  ${lang.padEnd(12)} ${what}`);
   if (js) {
     lines.push(`This index holds ${js} JS/TS file${js === 1 ? '' : 's'} and no package.json with a "name", which is what makes JavaScript a library that can be imported by name.`);
     lines.push('Its imports can still be joined to an index that has one: --imports-from <index>, or --imports <catalog>.');
   }
+  if (c) {
+    lines.push(`This index holds ${c} C/C++ file${c === 1 ? '' : 's'}, and none of its headers carries an export marker, sits under an include/ directory, is named in a build file's header list, or is included from outside its own directory.`);
+    lines.push('Its includes can still be joined to an index that has such headers: --imports-from <index>, or --imports <catalog>.');
+  }
   const list = Object.entries(held).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l} ${n} file${n === 1 ? '' : 's'}`).join(', ');
-  if (list) lines.push(`This index ${js ? 'also ' : ''}holds: ${list}. Exports are not read in those languages; their imports are (--census-imports, --bom).`);
-  else if (!js) lines.push('Exports are not read in C/C++, C#, Go or Rust; their imports are (--census-imports, --bom).');
+  if (list) lines.push(`This index ${js || c ? 'also ' : ''}holds: ${list}. Exports are not read in those languages; their imports are (--census-imports, --bom).`);
+  else if (!js && !c) lines.push('Exports are not read in C#, Go or Rust; their imports are (--census-imports, --bom).');
   return lines;
 }
 
@@ -346,7 +354,9 @@ export function doExports(index, args) {
   const java = extractJavaExports(index);
   const js = extractJsExports(index);
   const hasJs = js.packages.length > 0;
-  if (py.pyFiles === 0 && java.javaFiles === 0 && !hasJs) {
+  const c = extractCExports(index);
+  const hasC = [...c.libraries.values()].some((L) => L.headers.length || L.defExports.length);
+  if (py.pyFiles === 0 && java.javaFiles === 0 && !hasJs && !hasC) {
     for (const l of noExportsLanguageLines(index)) console.log(l);
     return;
   }
@@ -356,7 +366,9 @@ export function doExports(index, args) {
   const pyN = py.pyFiles ? scopedCount(py.records, args, scope, (r) => [r.name, r.dottedPath || '', r.package]) : 0;
   const javaN = java.javaFiles ? scopedCount(java.records, args, scope, (r) => [r.name, r.dottedPath || '', r.package, r.library || '']) : 0;
   const jsN = hasJs ? jsScoped(js, args, scope).pkgs.length : 0;
-  const any = pyN + javaN + jsN > 0;
+  const cN = hasC ? cScoped(c, args, scope).length : 0;
+  const any = pyN + javaN + jsN + cN > 0;
+  const showC = hasC && !(narrowed && cN === 0 && any);
   const showPy = py.pyFiles > 0 && !(narrowed && pyN === 0 && any);
   const showJava = java.javaFiles > 0 && !(narrowed && javaN === 0 && any);
   const showJs = hasJs && !(narrowed && jsN === 0 && any);
@@ -365,6 +377,7 @@ export function doExports(index, args) {
   if (showPy) { gap(); doPythonExports(index, args, py, scope); }
   if (showJava) { gap(); doJavaExports(index, args, java, scope); }
   if (showJs) { gap(); doJsExports(index, args, js, scope); }
+  if (showC) { gap(); doCExports(index, args, c, scope); }
 }
 
 // ---------------------------------------------------------------------------
@@ -811,4 +824,148 @@ function doJavaExports(index, args, java, scope) {
   if (!listNames) {
     console.log(`\n  Tip: --exports <package> (or a library name) lists the names with their definition sites; -v adds what each tier was read from.`);
   }
+}
+
+// ---------------------------------------------------------------------------
+// C/C++ (exports-catalog-c-cpp). A library is a directory of headers; a header
+// is the export, with the evidence that it is one; names are listed only where
+// the declaration carries an export marker.
+const C_GLYPH = { declared: 'A', promoted: 'B', heuristic: 'C' };
+export const C_LEGEND = 'tiers: A declared (a name in the header carries an export marker)   B published (an include/ directory, or a build file\'s header list)   C heuristic (included from outside its own directory)';
+export const C_EXPORTS_NOTE = 'C has no declared library and no export keyword: a library here is a directory of headers, labelled [name] where a build file names it, and each tier is evidence, not a declaration.';
+
+/** Which C libraries and headers a scope and filter leave. */
+function cScoped(c, args, scope) {
+  const match = makeFilterMatcher(args.filter);
+  const out = [];
+  for (const L of [...c.libraries.values()].sort((a, b) => a.dir.localeCompare(b.dir))) {
+    if (!L.headers.length && !L.defExports.length) continue;
+    const name = L.name;
+    const under = scope ? scope.replace(/\/$/, '') : null;
+    const libScope = !scope || name === under || L.dir === under || L.label === scope || name.startsWith(under + '/') || L.dir.startsWith(under + '/');
+    // A scope that is a header's name (`--exports zlib.h`) lists that header where it is.
+    const headScope = scope && !libScope ? scope.toLowerCase() : null;
+    if (scope && !libScope && !L.headers.some((p) => c.headers.get(p).base.toLowerCase() === headScope)) continue;
+    const libHit = !args.filter || match(name, L.label || '');
+    const heads = L.headers.map((p) => c.headers.get(p))
+      .filter((h) => !headScope || h.base.toLowerCase() === headScope)
+      .filter((h) => libHit || match(h.base, h.path) || h.names.some((n) => match(n.name)));
+    const defs = headScope ? [] : L.defExports.filter((e) => libHit || match(e.name));
+    if (!heads.length && !defs.length) continue;
+    // Under a filter that matched a name and not its header, only the matching names are shown and counted.
+    const shown = new Map();
+    for (const h of heads) shown.set(h.path, args.filter && !libHit && !match(h.base, h.path) ? h.names.filter((n) => match(n.name)) : h.names);
+    out.push({ L, name, heads, defs, shown });
+  }
+  return out;
+}
+
+/** A who-uses lookup for headers: (directory, header) -> [{index, count}], most first. */
+export function makeCUsedByFor(catalog, indexName) {
+  const libs = catalog.libraries || {};
+  return (dir, base) => {
+    let e = libs[`${C_KEY}${indexName}/${dir}`];
+    if (!e) {
+      // The catalog may name this index differently (./.x for .x): take the one C library of that directory that has the header.
+      const same = Object.values(libs).filter((x) => isCEntry(x) && x.name === dir && x.headers && x.headers[base]);
+      if (same.length === 1) e = same[0];
+    }
+    const m = e && e.usedBy && e.usedBy[base];
+    if (!m) return null;
+    return Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([idx, n]) => ({ index: idx, count: n }));
+  };
+}
+
+function doCExports(index, args, c, scope) {
+  let lookup = null; let usedByNotes = []; let when = () => '';
+  if (args.used_by) {
+    let cat;
+    try { cat = loadUsedByCatalog(args.used_by); }
+    catch (e) { console.log(`Error: ${e.message}`); return; }
+    lookup = makeCUsedByFor(cat, index.indexPath);
+    usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));
+    const oldNote = oldReaderNote(cat, { file: args.used_by });
+    if (oldNote) usedByNotes.push(oldNote);
+    when = (ix) => { const u = cat.users && cat.users[ix]; return args.verbose && u && u.recordedAt ? `, recorded ${String(u.recordedAt).slice(0, 10)}` : ''; };
+  }
+  const users = (dir, base) => { const u = lookup && lookup(dir, base); return u && u.length ? formatJavaUsers(u, { max: args.verbose ? Infinity : 6, when }) : null; };
+
+  const libs = cScoped(c, args, scope);
+  const cap = effectiveMaxResults(args, CAP);
+  const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
+  const scopeNote = scope ? ` — library: '${scope}'` : '';
+  const nHeads = libs.reduce((a, l) => a + l.heads.length, 0);
+  const nNames = libs.reduce((a, l) => a + l.heads.reduce((b, h) => b + l.shown.get(h.path).length, 0) + l.defs.length, 0);
+  console.log(`Exports catalog — ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'} (director${libs.length === 1 ? 'y' : 'ies'}), ` +
+    `${nHeads} exported header(s), ${nNames} marked name(s) (C/C++)${scopeNote}${filterNote}\n`);
+  if (!libs.length) {
+    if (scope) {
+      const names = [...c.libraries.values()].filter((L) => L.headers.length || L.defExports.length).map((L) => L.name).sort();
+      console.log(`  No directory, library or exported header is named '${scope}'.`);
+      if (names.length) console.log(`  Directories that do: ${names.slice(0, 12).join(', ')}${names.length > 12 ? `, ... (${names.length} total)` : ''}`);
+    } else if (args.filter) console.log(`  No library, header or marked name matches --filter '${args.filter}'.`);
+    return;
+  }
+  console.log(C_LEGEND);
+  console.log(C_EXPORTS_NOTE);
+  console.log(c.root ? `Directories are named below ${c.root}/\n` : '');
+
+  const listNames = Boolean(scope || args.verbose || args.filter || lookup);
+  const titled = (l) => `${l.name}${l.L.label ? `  [${l.L.label}]` : ''}`;
+  const width = Math.min(48, Math.max(...libs.map((l) => titled(l).length)));
+  let printed = 0; let truncated = false; let usedCount = 0; let unusedCount = 0;
+  // The bare listing leads with the directories that have the most evidence.
+  const order = listNames ? libs : [...libs].sort((a, b) => b.heads.length + b.defs.length - (a.heads.length + a.defs.length) || a.name.localeCompare(b.name));
+  for (const l of order) {
+    if (printed >= cap) { truncated = true; break; }
+    const n = (t) => l.heads.filter((h) => h.tier === t).length;
+    const names = l.heads.reduce((a, h) => a + l.shown.get(h.path).length, 0);
+    const parts = [];
+    if (n('declared')) parts.push(`A:${n('declared')}`);
+    if (n('promoted')) parts.push(`B:${n('promoted')}`);
+    if (n('heuristic')) parts.push(`C:${n('heuristic')}`);
+    const tail = [names ? `${names} marked name${names === 1 ? '' : 's'}` : '', l.defs.length ? `${l.defs.length} in a .def` : '', l.L.internal ? `${l.L.internal} internal header${l.L.internal === 1 ? '' : 's'} not listed` : ''].filter(Boolean).join('; ');
+    if (!listNames) {
+      console.log(`  ${titled(l).padEnd(width)}  ${parts.join('  ').padEnd(16)}${tail ? ` ${tail}` : ''}`);
+      printed++;
+      continue;
+    }
+    console.log(`library ${titled(l)}${l.L.labelFrom ? `  (named in ${l.L.labelFrom})` : ''}${tail ? `   ${tail}` : ''}`);
+    for (const h of l.heads) {
+      if (printed >= cap) { truncated = true; break; }
+      console.log(`  ${C_GLYPH[h.tier].padEnd(3)} ${h.base.padEnd(32)} ->  ${h.path}   (${h.why}${h.published ? `; ${h.published}` : ''})`);
+      printed++;
+      if (lookup) {
+        const u = users(l.name, h.base);
+        if (u) { usedCount++; console.log(`          ← used by ${u}`); } else { unusedCount++; console.log('          ← used by (none in corpus)'); }
+      }
+      for (const nm of l.shown.get(h.path)) {
+        if (printed >= cap) { truncated = true; break; }
+        console.log(`        ${nm.name.padEnd(30)} ->  ${h.path}:${nm.line}${args.verbose ? `   (${nm.via})` : ''}`);
+        printed++;
+      }
+    }
+    if (l.defs.length && printed < cap) {
+      console.log(`  A   names in ${l.defs[0].file} (EXPORTS)`);
+      for (const e of l.defs) {
+        if (printed >= cap) { truncated = true; break; }
+        console.log(`        ${e.name.padEnd(30)} ->  ${e.file}:${e.line}${e.private ? '   (PRIVATE: exported, kept out of the import library)' : ''}`);
+        printed++;
+      }
+    }
+    console.log('');
+  }
+  if (truncated) {
+    const total = listNames ? libs.reduce((a, l) => a + l.heads.length + l.defs.length + l.heads.reduce((b, h) => b + l.shown.get(h.path).length, 0), 0) : libs.length;
+    const note = capNotice(total, printed, listNames ? 'rows' : 'libraries');
+    if (note) console.log('  ' + note + '  (or narrow with --exports <directory> / --filter)');
+  }
+  if (lookup) {
+    console.log(`\n  De facto API: ${usedCount} header(s) included from elsewhere in the corpus; ${unusedCount} by nothing in it. ` +
+      'Use is counted per header: which of its functions an including file calls is not followed. "<index> :: <directory>" is another directory of the same index.');
+    for (const ln of usedByNotes) console.log(`  ${ln[0].toUpperCase()}${ln.slice(1)}`);
+  }
+  console.log('  Read from headers and build files. Listed names are the ones whose declaration carries an export marker or that a .def exports; a prototype with no marker is not listed, ' +
+    'though its header is. Include paths (-I), linker version scripts and the export table of a built binary are not read.');
+  if (!listNames) console.log('\n  Tip: --exports <directory> lists the headers with their evidence and marked names.');
 }

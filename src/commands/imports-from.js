@@ -24,7 +24,8 @@
 
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
-import { extractImports } from '../core/imports.js';
+import { extractImports, isCFile } from '../core/imports.js';
+import { buildCJoinContext, classifyCInclude, cIncludeRows, cDynamicLoads, cDynamicNote, cLibraryLabels, cWeakAngleNote, describeCVerdict, C_VERDICTS, C_JOIN_NOTE } from '../core/exports-c.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
@@ -173,9 +174,13 @@ export function doImportsFrom(index, args) {
   // B's JavaScript/TypeScript packages, if it has any: joined by package name (exports-js.js).
   const jsctx = buildJsJoinContext(B);
   const jsJoin = jsctx.x.packages.length ? joinJs(index, B, jsctx, aRows) : null;
+  // B's C/C++ headers, if any is an export: joined by included name (exports-c.js).
+  const cctx = buildCJoinContext(B);
+  const cJoin = cctx.x.records.length ? joinC(index, B, cctx) : null;
   const others = [
     javaJoin && { sites: javaJoin.totalSites, render: () => renderJavaJoin(index, bPath, jctx, javaJoin, args) },
     jsJoin && { sites: jsJoin.totalSites, render: () => renderJsJoin(index, bPath, jsctx, jsJoin, args) },
+    cJoin && { sites: cJoin.totalSites, render: () => renderCJoin(index, bPath, cctx, cJoin, args) },
   ].filter(Boolean);
   if (roots.aliases.size === 0) {
     // No Python library in B: the joins B does support, those with something to show first.
@@ -266,6 +271,100 @@ function renderJsJoin(index, bPath, jsctx, jsj, args) {
   console.log('  "not exposed" (U): a subpath the package\'s exports map does not publish.');
   console.log(`  ${JS_NOENTRY_NOTE}`);
   if (!args.verbose) console.log('\n  Tip: -v adds the import statement and use sites of each row.');
+}
+
+// ---------------------------------------------------------------------------
+// C/C++ (exports-catalog-c-cpp). An #include is joined to a header of B: the
+// file whose path ends with the included name. The verdict carries the header's
+// tier, which is evidence that it is public, not a declaration. An include that
+// several of B's headers match is "ambiguous". Which functions of a header A
+// calls is not followed, and neither is run-time loading; the note says so.
+// ---------------------------------------------------------------------------
+
+function joinC(index, B, cctx) {
+  const same = path.resolve(String(index.indexPath)) === path.resolve(String(B.indexPath));
+  const actx = same ? cctx : buildCJoinContext(index);
+  const jj = new Map();
+  let totalSites = 0; let ownSites = 0; let cFiles = 0;
+  const stats = {};
+  for (const fp of index.fileLines.keys()) if (isCFile(norm(fp))) cFiles++;
+  for (const row of cIncludeRows(index)) {
+    const own = classifyCInclude(actx, row, same ? { stats } : {});
+    let v;
+    if (same) {
+      if (!own) continue;
+      if (own.sameLibrary) { ownSites++; continue; }     // a directory including its own header
+      v = own;
+    } else {
+      if (own) { ownSites++; continue; }                 // A has a header of that name itself
+      v = classifyCInclude(cctx, row, { foreign: true, stats });
+      if (!v) continue;
+    }
+    totalSites++;
+    const key = `${v.verdict}\u0000${v.header || v.module}`;
+    let j = jj.get(key);
+    // Shown without the leading ../ of one including file; -v lists every spelling.
+    if (!j) { j = { ...v, display: v.module.replace(/^(?:\.\.?\/)+/, ''), sites: [], siteCount: 0, testSites: 0, spellings: new Set() }; jj.set(key, j); }
+    j.spellings.add(row.module);
+    if (j.sites.length < 3) j.sites.push(`${row.file}:${row.line}`);
+    j.siteCount++;
+    if (reTestExamplePath.test(norm(row.file))) j.testSites++;
+  }
+  return { rows: [...jj.values()], totalSites, ownSites, same, cFiles, weakAngle: stats.weakAngle || 0, dyn: cFiles ? cDynamicLoads(index) : null };
+}
+
+function renderCJoin(index, bPath, cctx, cj, args) {
+  const match = makeFilterMatcher(args.filter);
+  const rows = cj.rows.filter((j) => match(j.display, j.header || '', j.library || '', j.label || ''));
+  const cap = effectiveMaxResults(args, CAP);
+  const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
+  const nLib = [...cctx.x.libraries.values()].filter((L) => L.headers.length).length;
+  console.log(`Imports-from join — A: ${index.indexPath}  ->  B: ${bPath}  (C/C++; B has ${cctx.x.records.length} exported header${cctx.x.records.length === 1 ? '' : 's'} in ${nLib} director${nLib === 1 ? 'y' : 'ies'})${filterNote}\n`);
+  const left = cj.ownSites ? (cj.same ? `${cj.ownSites} includes of a header in the including file's own directory left out` : `${cj.ownSites} includes that A satisfies from its own files left out`) : '';
+  console.log(`  A include sites landing on B's headers: ${cj.totalSites} (${rows.length} distinct${left ? `; ${left}` : ''})`);
+  const by = (v) => rows.filter((j) => j.verdict === v);
+  const tiers = { declared: 0, promoted: 0, heuristic: 0 };
+  for (const j of by('resolved')) tiers[j.tier] = (tiers[j.tier] || 0) + 1;
+  console.log(`  verdicts: ${C_VERDICTS.map(([v, , label]) => `${by(v).length} ${label}`).join(', ')}   (resolved by tier: A ${tiers.declared}, B ${tiers.promoted}, C ${tiers.heuristic})`);
+  const libs = new Map();
+  for (const j of rows) if (j.library) libs.set(j.library, (libs.get(j.library) || 0) + j.siteCount);
+  const top = [...libs].sort((a, b) => b[1] - a[1]);
+  if (top.length) console.log(`  directories included from (${top.length}): ${top.slice(0, 8).map(([p, n]) => `${p} ${n}`).join(', ')}${top.length > 8 ? ', ...' : ''}`);
+  console.log('');
+  const dynNote = cDynamicNote(cj.dyn, cLibraryLabels(cctx.x));
+  if (!rows.length) {
+    console.log(args.filter ? `  No joined includes match --filter '${args.filter}'.` : '  No #include in A lands on a header of B.');
+    if (cj.weakAngle && !args.filter) console.log(`  ${cWeakAngleNote(cj.weakAngle)}`);
+    if (dynNote) console.log(`  ${dynNote}`);
+    return;
+  }
+  const tag = (j) => (j.testSites && j.testSites === j.siteCount ? '  [test-only]' : '');
+  let printed = 0; let truncated = false;
+  for (const [verdict, glyph, label] of C_VERDICTS) {
+    const items = by(verdict).sort((a, b) => b.siteCount - a.siteCount || a.display.localeCompare(b.display));
+    if (!items.length) continue;
+    if (printed >= cap) { truncated = true; console.log(`${label} (${items.length}): not shown`); continue; }
+    console.log(`${label} (${items.length}):`);
+    for (const j of items) {
+      if (printed >= cap) { truncated = true; break; }
+      console.log(`  ${glyph}  ${j.display.padEnd(34)} ${describeCVerdict(j)}  | ${j.siteCount} site(s)${tag(j)}`);
+      if (args.verbose) {
+        if (j.spellings.size > 1) console.log(`        written as ${[...j.spellings].join(', ')}`);
+        console.log(`        included @ ${j.sites.join(', ')}`);
+        if (j.verdict === 'ambiguous' && j.candidates.length > 3) for (const c of j.candidates.slice(3, 23)) console.log(`        also ${c}`);
+      }
+      printed++;
+    }
+    console.log('');
+  }
+  if (truncated) {
+    const note = capNotice(rows.length, printed, 'rows');
+    if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
+  }
+  console.log(`  ${C_JOIN_NOTE}`);
+  if (cj.weakAngle) console.log(`  ${cWeakAngleNote(cj.weakAngle)}`);
+  if (dynNote) console.log(`  ${dynNote}`);
+  if (!args.verbose) console.log('\n  Tip: -v adds the include sites of each row, and every candidate of an ambiguous one.');
 }
 
 function doPythonImportsFrom(index, bPath, ctx, aRows, args) {
