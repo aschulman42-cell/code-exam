@@ -3922,6 +3922,9 @@ export function renderBomList(container, data, { onRowClick } = {}) {
     const item = h('div', { className: 'list-item', title: `${e.label}\n${e.cls}: ${e.why}\n${e.count} site(s)${tags ? `\n${tags}` : ''}` }, [
       classTag(e.cls),
       h('span', { className: 'name clickable', text: e.label, style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' }),
+      // The reason a row is classed as it is: the column --bom prints as "why". There is no room for it in the pane, where
+      // it stays in the hover text; in the list's own window (gui-left-pane-popout-every-list) it is shown on the row.
+      h('span', { className: 'row-detail', text: e.why || '', style: 'flex:2;color:var(--text-muted);font-size:10px;min-width:0' }),
       ...(tags ? [h('span', { className: 'metric', text: tags, style: 'flex-shrink:0;color:var(--text-muted);font-size:10px;margin-right:6px' })] : []),
       h('span', { className: 'metric', text: '×' + e.count, style: 'flex-shrink:0;color:var(--text-muted);font-size:10px' }),
     ]);

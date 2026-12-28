@@ -168,6 +168,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `public/middle-pane.js` — middle-pane chrome (loading, nav history) and its result renderers, incl. multisect
 - `public/overlays.js` — non-modal floating panels: side-by-side compare and the extraction-prompt viewer
 - `public/prompts-and-catalog.js` — lists+details for Prompts, Breadcrumbs, Bundle Seams, Catalog, Struct Diffs
+- `public/section-popout.js` — gives every left-pane list a pop-out button of its own
 - `public/source-viewer.js` — renders function/file source in the middle-bottom pane and linkifies call sites
 - `public/state.js` — the single shared mutable state object passed by reference across every GUI module
 - `public/style.css` — the GUI's dark IDE theme: CSS variables, three-pane layout, accordions, dialogs, tour
@@ -273,6 +274,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_function_text.js` — the mechanical function text and the reach script's scoring with no index and no model: source split into code, comments and literals, the ranked vocabulary, the four arms, class and file chunks, the roll-up, the set reading, the pool, the tallies and the control
 - `test/test_gui_imports_route.js` — /api/imports answers for a corpus with no Python (the Imports accordion is not Python-only)
 - `test/test_gui_carve_route.js` — /api/carve answers the listing of `ce --carve calls|clusters` as data: the same sections, numbers, headings and rows as the command, and says what to run when something is missing; /api/list-mechanisms takes the similarity order
+- `test/test_gui_section_popout.js` — every left-pane list gets a pop-out button of its own, added by script; the Bill of Materials list also says BOM
 - `test/test_gui_index_switch.js` — /api/activate-index makes another loaded index the active one: routes asked without ?index= then answer for it, every index stays loaded, and a name that is not loaded is refused
 - `test/test_gui_concepts_route.js` — /api/concepts answers the rows of --concepts (the same concepts, order and counts as the command), with what a row opens to, before and after a mechanisms index is built; test mechanisms, the filter and the cap
 - `test/test_gui_csp.js` — the GUI page is served with a Content-Security-Policy that keeps the browser on this server, a remote image in rendered Markdown is a link and never an <img>, and --air_gapped on a direct server launch is obeyed

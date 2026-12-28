@@ -180,9 +180,16 @@ trust them: they are a suggestion and not a finding).
 - **The ⛶ on the Carve header** pops this list out alone into a floating window, where it
   has the window's height (in the pane a list is at most 400 pixels tall). The other lists
   stay in the left pane and a line marks where Carve was; close the window or click the line
-  to put it back. **Mechanisms** has the same button. These two are the lists with a pop-out
-  of their own, as a trial; the ⛶ at the top of the left pane still pops out all the lists
-  together. One window is open at a time: popping out a second list returns the first.
+  to put it back.
+- **Every list in the left pane has that ⛶** on its header (since 2026-12-28; before, only
+  Carve and Mechanisms did, as a trial). It is how to read a long list with long rows, such
+  as **Bill of Materials (BOM)** or **Exports**: in the window a row is shown whole and
+  wraps, where in the pane it is one line cut at the pane's width, and the window's own
+  buttons do Find, Copy, Save and close. A Bill of Materials row also shows there the
+  reason it is classed as it is (the "why" column of `--bom`), which in the pane is only in
+  the row's hover text; Copy and Save include it. Popping out a list opens it if it was
+  folded. The ⛶ at the top of the left pane still pops out all the lists together. One
+  window is open at a time: popping out a second list returns the first.
 
 Nothing is saved by the GUI. The carve is worked out when the list is first opened (about
 as long as the command takes; a second opening is immediate) and kept until the index is

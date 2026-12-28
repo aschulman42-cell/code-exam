@@ -148,7 +148,7 @@ verdicts:
 
 ## Related
 
-- [`CODEEXAM_GUI.md`](CODEEXAM_GUI.md) — the left pane, where these catalogs are browsed visually.
+- [`CODEEXAM_GUI.md`](CODEEXAM_GUI.md) — the left pane, where these catalogs are browsed visually; each list there has a ⛶ that opens it alone in a window, with Find, Copy and Save.
 - [`CODEEXAM_SEARCHING.md`](CODEEXAM_SEARCHING.md) — finding code by its text (the complement to
   browsing).
 - [`STRUCTURAL_SEARCH.md`](STRUCTURAL_SEARCH.md) — duplicate and structural detection.

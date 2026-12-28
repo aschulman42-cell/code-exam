@@ -39,7 +39,7 @@ the code asks for. They do not say what it gets back in return.
 
 **The bill of materials** (BoM) is the categorized inventory of what the code depends on: one
 row per dependency, each with its evidence. (A "row" throughout this page is a line of the
-`--bom` report or of the GUI's Bill of Materials accordion: one name, its class, and the reason
+`--bom` report or of the GUI's Bill of Materials (BOM) accordion: one name, its class, and the reason
 it got that class.) Every import is resolved against what the index holds and placed in
 one of four classes — *internal* (this corpus's own code), *stdlib* (a language standard
 library or platform SDK), *third-party* (declared by an indexed package manifest or build
@@ -60,7 +60,7 @@ other evidence the index holds: the manifests and build files, the lockfiles wit
 direct/transitive split and where each package comes from, the joins those make decidable
 (declared but imported nowhere, imported but not declared, declared but not locked), the
 run-time dynamic loads, and a capped copy of the copyright holders. `--bom` prints it, the
-GUI's Bill of Materials accordion renders the same sections, and `--copyrights` (the
+GUI's Bill of Materials (BOM) accordion renders the same sections (its ⛶ opens it in a window of its own, where rows are shown whole with their reason), and `--copyrights` (the
 Copyrights accordion) carries the notices in full: whose names are on the files, with the
 first-party/third-party presumption from counts.
 

@@ -270,6 +270,19 @@ body.hide-inferred-suffix .inferred-suffix { display: none; }
 /* carve-in-gui: a left-pane section popped out alone has the window's height, not the
    400px a section gets in the pane. */
 #generic-fs-body > .accordion-section > .accordion-content { max-height: none; }
+/* gui-left-pane-popout-every-list: in its own window a list shows its rows whole. In the
+   pane a row is one line, cut at the pane's width with an ellipsis; here it wraps, and
+   the parts of a row that were cut (a name, a path) are shown in full. */
+#generic-fs-body > .accordion-section .list-item { white-space: normal; overflow: visible; align-items: flex-start; }
+#generic-fs-body > .accordion-section .list-item > span { overflow: visible !important; text-overflow: clip !important; max-width: none !important; overflow-wrap: anywhere; }
+#generic-fs-body > .accordion-section .list-item .filepath { direction: ltr; }
+/* A list already in its own window does not offer to pop out again: the window's ✕ puts it back. */
+#generic-fs-body [data-popout-section] { display: none; }
+/* A part of a row there is room for only in the list's own window (the Bill of Materials' "why"). */
+.row-detail { display: none; }
+#generic-fs-body > .accordion-section .row-detail { display: inline; }
+/* Copy and Save take their text from an off-screen copy of the list (dom-utils.js): the same parts show there. */
+.pane-text-clone .row-detail { display: inline; }
 /* #177: find-in-pane bar (floating, anchored to the active pane on open) and
    match highlights. z-index above raised pop-out windows so it stays reachable. */
 .find-bar { position: fixed; z-index: 1000; display: flex; align-items: center; gap: 4px;

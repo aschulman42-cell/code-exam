@@ -166,6 +166,8 @@ function _prepPaneClone(bodyEl, lineNumbers) {
 
 function _mount(clone, width) {
   clone.style.cssText = `position:fixed;left:-99999px;top:0;width:${width}px`;
+  // The copy whose text is taken shows a row's window-only parts (.row-detail), wherever the list is.
+  clone.classList.add('pane-text-clone');
   document.body.appendChild(clone);
   return clone;
 }
@@ -243,7 +245,8 @@ function accordionText(bodyEl) {
   const clone = _mount(_prepPaneClone(bodyEl, false), bodyEl.clientWidth || 800);
   // textContent (not innerText) for headers — the flex header blockifies its
   // badge span, which innerText would push onto its own line ("Infrastructure\n2").
-  const hdr = (el) => (el?.textContent || '').replace(/[▸▾]/g, '').replace(/\s+/g, ' ').trim();
+  // (⛶ is the header's pop-out button, on every list since gui-left-pane-popout-every-list: not part of its name.)
+  const hdr = (el) => (el?.textContent || '').replace(/[▸▾⛶]/g, '').replace(/\s+/g, ' ').trim();
   let out;
   const open = [...clone.querySelectorAll('.accordion-section.open')];
   if (open.length) {

@@ -23,6 +23,7 @@
 
 import { $, $$, makeDraggable, bringToFront, downloadText, extractPaneText, paneSaveName, copyToClipboard } from './dom-utils.js';
 import { state } from './state.js';
+import { addSectionPopoutButtons } from './section-popout.js';
 import { api } from './api.js';
 
 // ============================================================================
@@ -276,7 +277,10 @@ export function initWindowManagement() {
   $('#left-pane-popout')?.addEventListener('click', () => openGenericFullscreen('left-pane'));
 
   // carve-in-gui: one left-pane section popped out alone (the button sits in the section's
-  // header, so its click must not also fold the section)
+  // header, so its click must not also fold the section).
+  // gui-left-pane-popout-every-list: every list has the button; those not written in the
+  // page are added first, so the loop below wires them all.
+  addSectionPopoutButtons(document);
   for (const btn of $$('[data-popout-section]')) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
