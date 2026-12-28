@@ -240,7 +240,7 @@ once: the **AI/ML** inventory (models, kernels, training, inference, pipelines, 
 model IDs), the **command catalog** (the target's own user-facing commands; a GUI control's row
 shows the route its handler sends and what that route calls, and its detail pane links each step), telemetry
 **breadcrumbs**, **imports**, the **bill of materials** (the sections `--bom` prints: the class
-rollup, the ranked external surface with each row's reason, a Platform list, a Catalogued list, or both when the GUI was started with `--exports-catalog` (one catalog file, or several as `a.json+b.json` or `@list.txt`; what the catalogued libraries provide of the imports that would be external, Platform for libraries catalogued as a platform and Catalogued for the rest), vendored subtrees, run-time dynamic
+rollup, the ranked external surface with each row's reason (and, since 2026-12-28, a note on the row when its sites divide into `use` lines and paths written out in full, or are all under test paths), a Platform list, a Catalogued list, or both when the GUI was started with `--exports-catalog` (one catalog file, or several as `a.json+b.json` or `@list.txt`; what the catalogued libraries provide of the imports that would be external, Platform for libraries catalogued as a platform and Catalogued for the rest), vendored subtrees, run-time dynamic
 loads, manifests and lockfiles, the declared/imported/locked joins, coverage), **copyright holders** (the in-tree half,
 with the first-versus-third presumption marked on every row and the license documents apart; the
 two together, with every related surface, on [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md)), and

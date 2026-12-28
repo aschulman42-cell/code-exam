@@ -1829,7 +1829,12 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              library provides them; --imports <file> on the
                              same line is a separate report and does not do
                              this). C/C++ includes differing only
-                             in letter case are one row.
+                             in letter case are one row. Rust paths written
+                             out in full (tauri::Builder::default()) count
+                             as sites where the crate's Cargo.toml is
+                             indexed, shown as [N use, M written out]. A
+                             row whose sites are all under test paths is
+                             marked [test-only].
                              Ranked external surface, vendored
                              subtrees, indexed manifests (package manifests
                              and build files: .vcxproj, CMake, Makefile);

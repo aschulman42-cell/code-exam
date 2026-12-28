@@ -22,7 +22,7 @@
 import fs from 'fs';
 import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
-import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable } from '../core/imports.js';
+import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable, noManifestNotes } from '../core/imports.js';
 import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry } from '../core/exports-java.js';
 import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE } from '../core/exports-js.js';
 import { joinNamedToCatalog, describeNamedVerdict, isNamedEntry, namedById, NAMED_VERDICTS } from '../core/exports-named.js';
@@ -94,6 +94,7 @@ export function doBom(index, args) {
   console.log(`  external     ${String(summary.external).padStart(6)} site(s) — outside this index and the stated lists${pc ? ' and the catalog' : ''}`);
   const htmlSites = rows.filter((r) => r.lang === 'html').length;
   if (htmlSites) console.log(`  of which ${String(htmlSites).padStart(6)} site(s) are script/stylesheet/importmap tags in indexed HTML or page templates (classified above)`);
+  if (summary.writtenOut) console.log(`  of which ${String(summary.writtenOut).padStart(6)} site(s) are Rust paths written out in full (tauri::Builder::default()), not \`use\` lines (classified above)`);
   console.log('');
 
   // The BOM proper: the non-internal, non-stdlib surface, ranked by use.
@@ -120,7 +121,7 @@ export function doBom(index, args) {
   const printRows = (list, what) => {
     console.log('  sites  class        target                          why');
     for (const e of list.slice(0, cap)) {
-      console.log(`  ${String(e.occ).padStart(5)}  ${e.cls.padEnd(11)}  ${(e.ver ? `${e.pkg}@${e.ver}` : e.pkg).padEnd(30)}  ${e.source}${e.spellings ? `  [${e.spellings} spellings]` : ''}`);
+      console.log(`  ${String(e.occ).padStart(5)}  ${e.cls.padEnd(11)}  ${(e.ver ? `${e.pkg}@${e.ver}` : e.pkg).padEnd(30)}  ${e.source}${e.spellings ? `  [${e.spellings} spellings]` : ''}${e.written ? `  [${e.occ - e.written} use, ${e.written} written out]` : ''}${e.testOnly ? '  [test-only]' : ''}`);
       if (args.verbose && e.sites.length) console.log(`${' '.repeat(9)}e.g. ${e.sites.join(', ')}`);
     }
     const note = capNotice(list.length, Math.min(cap, list.length), what);
@@ -287,8 +288,13 @@ export function doBom(index, args) {
   console.log('Manifests, lockfiles and build files are indexed by name in every default build; of the');
   console.log('lockfiles, package-lock.json, Pipfile.lock, composer.lock, go.sum, Cargo.lock and poetry.lock');
   console.log('are read, yarn.lock and pnpm-lock.yaml not yet.');
+  console.log('Rust: a path written out in full (tauri::Builder::default()) is counted as a site of the crate it');
+  console.log('names where that crate is listed in the file\'s own indexed Cargo.toml, one site per line; without');
+  console.log('the Cargo.toml only `use` lines are counted. A row marked [test-only] has all its sites under test paths.');
   const htmlNote = htmlCoverageNote(index, filesByLang);
   if (htmlNote) console.log(htmlNote);
+  // A language whose imports had no manifest of its kind to be checked against: said once, like the HTML note.
+  for (const n of noManifestNotes(rows, facts)) console.log(n.note);
   // HTML that code emits (a report generator writing a <script> tag) is not a
   // dependency of the program; the line says those strings exist and where
   // their URLs are catalogued, so their absence above is not misread.

@@ -32,6 +32,8 @@
  */
 
 import { makeFilterMatcher } from './filter-match.js';
+import { extractRustExports, rustImportRows } from './exports-rust.js';
+import { isTestPath } from './test-paths.js';
 
 export function isPythonFile(filepath) {
   return /\.(?:pyi?|ipynb)$/i.test(filepath);   // .ipynb: converted to its code at build (notebook.js)
@@ -270,6 +272,8 @@ export function extractRustImports(lines, filepath, opts = {}) {
     if (relative && !opts.includeRelative) return;
     rows.push({ target: name ? `${module}::${name}` : module, file: filepath, line, module, name: name || null, alias: alias || null, relative, star: !!star, lang: 'rust' });
   };
+  const ownMods = new Set();
+  for (const l of lines) { const m = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*[;{]/.exec(String(l)); if (m) ownMods.add(m[1]); }
   for (let i = 0; i < lines.length; i++) {
     let s = stripSlashComment(lines[i]);
     const startLine = i + 1;
@@ -286,7 +290,11 @@ export function extractRustImports(lines, filepath, opts = {}) {
     _expandRustUse(body, '', (path, alias, star) => {
       const segs = path.split('::').filter(Boolean);
       if (!segs.length) return;
-      const relative = segs[0] === 'crate' || segs[0] === 'self' || segs[0] === 'super';
+      // The crate's own, as much as `crate::` is: a capitalised first segment (crate names are lower case;
+      // `use OwnedKind::{Dir, File};` names an enum's variants) or a module this file declares with `mod x`.
+      // A module declared in another file of the crate is recognised by the bill of materials, which knows the
+      // crate; here it is still listed (bom-external-rows-that-are-not-external, Part B).
+      const relative = segs[0] === 'crate' || segs[0] === 'self' || segs[0] === 'super' || /^[A-Z]/.test(segs[0]) || ownMods.has(segs[0]);
       if (star) { push(segs.join('::'), null, null, true, startLine, relative); return; }
       const module = segs.length > 1 ? segs.slice(0, -1).join('::') : segs[0];
       const name = segs.length > 1 ? segs[segs.length - 1] : null;
@@ -874,21 +882,55 @@ const NODE_BUILTINS = new Set(('assert async_hooks buffer child_process cluster 
   + ' punycode querystring readline repl stream string_decoder timers tls trace_events tty url util v8 vm wasi'
   + ' worker_threads zlib').split(' '));
 
-const PY_STDLIB = new Set(('abc argparse array ast asyncio base64 bisect builtins calendar cmath codecs collections'
-  + ' concurrent configparser contextlib copy csv ctypes dataclasses datetime decimal difflib dis email enum errno'
-  + ' fnmatch functools gc getopt getpass glob gzip hashlib heapq hmac html http importlib inspect io itertools json'
-  + ' keyword logging marshal math mimetypes multiprocessing operator os pathlib pickle pkgutil platform pprint'
-  + ' pstats queue random re secrets select shlex shutil signal site socket sqlite3 ssl stat statistics string struct'
-  + ' subprocess sys sysconfig tarfile tempfile textwrap threading time timeit token tokenize traceback types typing'
-  + ' unicodedata unittest urllib uuid venv warnings weakref xml zipfile zlib __future__').split(' '));
+// The public standard modules of Python 3.14 (`sys.stdlib_module_names`, taken
+// from a 3.14 interpreter on 2026-12-28), plus the modules removed in 3.9
+// through 3.13, so code written for an older Python still reads as using the
+// standard library. Until that date this was 98 names, and an import of any
+// other (fcntl, pty, termios, atexit, tomllib) read as external
+// (bom-external-rows-that-are-not-external, Part A).
+const PY_STDLIB = new Set(('__future__ _thread abc annotationlib antigravity argparse array ast asyncio atexit base64 bdb'
+  + ' binascii bisect builtins bz2 cProfile calendar cmath cmd code codecs codeop collections colorsys compileall'
+  + ' compression concurrent configparser contextlib contextvars copy copyreg csv ctypes curses dataclasses datetime'
+  + ' dbm decimal difflib dis doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput'
+  + ' fnmatch fractions ftplib functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq'
+  + ' hmac html http idlelib imaplib importlib inspect io ipaddress itertools json keyword linecache locale logging'
+  + ' lzma mailbox marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc nt ntpath nturl2path numbers'
+  + ' opcode operator optparse os pathlib pdb pickle pickletools pkgutil platform plistlib poplib posix posixpath'
+  + ' pprint profile pstats pty pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib'
+  + ' resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket'
+  + ' socketserver sqlite3 sre_compile sre_constants sre_parse ssl stat statistics string stringprep struct'
+  + ' subprocess symtable sys sysconfig syslog tabnanny tarfile tempfile termios textwrap this threading time timeit'
+  + ' tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata'
+  + ' unittest urllib uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xml xmlrpc zipapp zipfile'
+  + ' zipimport zlib zoneinfo'
+  // removed in 3.9–3.13
+  + ' aifc asynchat asyncore audioop binhex cgi cgitb chunk crypt distutils dummy_threading formatter imghdr imp'
+  + ' lib2to3 mailcap msilib nis nntplib ossaudiodev parser pipes smtpd sndhdr spwd sunau symbol telnetlib uu'
+  + ' xdrlib').split(' '));
 
+// ISO C through C23 (both `x.h` and the C++ `cx` form) and the C++ standard
+// library headers through C++23. Until 2026-12-28 the `cx` forms and the
+// newer C++ headers were partly missing (`cerrno`, `climits`; Part F).
 const C_STD_HEADERS = new Set(('assert.h complex.h ctype.h errno.h fenv.h float.h inttypes.h iso646.h limits.h'
-  + ' locale.h math.h setjmp.h signal.h stdalign.h stdarg.h stdatomic.h stdbool.h stddef.h stdint.h stdio.h stdlib.h'
-  + ' stdnoreturn.h string.h tgmath.h threads.h time.h uchar.h wchar.h wctype.h'
-  + ' algorithm array atomic bitset cassert cctype chrono cmath cstdarg cstddef cstdint cstdio cstdlib cstring ctime'
-  + ' deque exception filesystem fstream functional initializer_list iomanip iostream istream iterator limits list'
-  + ' map memory mutex new numeric optional ostream queue random regex set sstream stack stdexcept string'
-  + ' string_view thread tuple type_traits typeinfo unordered_map unordered_set utility variant vector').split(' '));
+  + ' locale.h math.h setjmp.h signal.h stdalign.h stdarg.h stdatomic.h stdbit.h stdbool.h stdckdint.h stddef.h'
+  + ' stdint.h stdio.h stdlib.h stdnoreturn.h string.h tgmath.h threads.h time.h uchar.h wchar.h wctype.h'
+  + ' cassert ccomplex cctype cerrno cfenv cfloat cinttypes ciso646 climits clocale cmath csetjmp csignal cstdalign'
+  + ' cstdarg cstdbool cstddef cstdint cstdio cstdlib cstring ctgmath ctime cuchar cwchar cwctype'
+  + ' algorithm any array atomic barrier bit bitset charconv chrono codecvt compare complex concepts'
+  + ' condition_variable coroutine deque exception execution expected filesystem flat_map flat_set format'
+  + ' forward_list fstream functional future generator initializer_list iomanip ios iosfwd iostream istream'
+  + ' iterator latch limits list locale map mdspan memory memory_resource mutex new numbers numeric optional'
+  + ' ostream print queue random ranges ratio regex scoped_allocator semaphore set shared_mutex source_location'
+  + ' span spanstream sstream stack stacktrace stdexcept stdfloat stop_token streambuf string string_view strstream'
+  + ' syncstream system_error thread tuple type_traits typeindex typeinfo unordered_map unordered_set utility'
+  + ' valarray variant vector version').split(' '));
+
+// Headers a compiler ships for its own intrinsics. They are not the standard
+// library and not anyone's third-party code (Part F: `arm_neon.h`).
+const COMPILER_HEADERS = new Set(('arm_neon.h arm_acle.h arm_sve.h arm_fp16.h arm_bf16.h arm_cmse.h immintrin.h'
+  + ' xmmintrin.h emmintrin.h pmmintrin.h tmmintrin.h smmintrin.h nmmintrin.h wmmintrin.h ammintrin.h avxintrin.h'
+  + ' avx2intrin.h x86intrin.h x86gprintrin.h mmintrin.h mm3dnow.h intrin.h cpuid.h altivec.h wasm_simd128.h'
+  + ' unwind.h').split(' '));
 
 const POSIX_HEADERS = new Set(('unistd.h fcntl.h pthread.h dirent.h dlfcn.h poll.h semaphore.h termios.h getopt.h'
   + ' sys/types.h sys/stat.h sys/time.h sys/socket.h sys/mman.h sys/wait.h sys/ioctl.h netinet/in.h netinet/tcp.h'
@@ -1374,6 +1416,7 @@ export function corpusFacts(index) {
     depPrefixes: [],                 // dotted dep prefixes (java groupIds, go modules)
   };
   const pkgSet = new Set();
+  const pyInitDirs = new Set();        // folders holding an __init__.py
   for (const [filepath, lines] of index.fileLines) {
     const p = _norm(filepath);
     facts.paths.add(p);
@@ -1383,6 +1426,7 @@ export function corpusFacts(index) {
     // A bare `import config_parser` beside config_parser.py ANYWHERE in the
     // corpus is intra-corpus wiring, whatever directory it sits in.
     if (isPythonFile(p)) facts.pyModules.add(segs[segs.length - 1].replace(/\.(py|pyi)$/i, ''));
+    if (/^__init__\.pyi?$/i.test(segs[segs.length - 1]) && segs.length > 1) pyInitDirs.add(segs.slice(0, -1).join('/'));
     const vm = VENDOR_DIR_RE.exec(p);
     if (vm) {
       const at = p.toLowerCase().indexOf(vm[2].toLowerCase());
@@ -1453,6 +1497,36 @@ export function corpusFacts(index) {
     }
   }
   facts.javaPackages = [...pkgSet].sort((a, b) => b.length - a.length);
+  // Python packages importable by a bare name: a folder with __init__.py whose parent folder has none (Part J).
+  facts.pyPackages = new Map();
+  for (const d of pyInitDirs) {
+    const up = d.split('/').slice(0, -1).join('/');
+    if (pyInitDirs.has(up)) continue;
+    const name = d.split('/').pop();
+    if (/^[A-Za-z_]\w*$/.test(name) && !facts.pyPackages.has(name)) facts.pyPackages.set(name, d);
+  }
+  // Rust (Parts B and C): which crate each file belongs to, what that crate's Cargo.toml declares, and the
+  // modules each crate declares. The export reader already works this out (src/core/exports-rust.js).
+  facts.rustCrateOf = () => null;
+  facts.rustMods = new Map();
+  if ([...facts.paths].some((p) => /\.rs$/i.test(p))) {
+    try {
+      const x = extractRustExports(index);
+      const byNorm = new Map();
+      for (const [fp, c] of x.fileCrate) byNorm.set(_norm(fp), c);
+      facts.rustCrateOf = (file) => byNorm.get(_norm(file)) || null;
+      for (const [fp, lines] of x.rsFiles) {
+        const c = byNorm.get(_norm(fp));
+        const key = c ? c.dir : '';
+        let set = facts.rustMods.get(key);
+        if (!set) facts.rustMods.set(key, (set = new Set()));
+        for (const l of lines || []) {
+          const m = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*[;{]/.exec(String(l));
+          if (m) set.add(m[1]);
+        }
+      }
+    } catch { /* the Rust reader could not read this index: rows fall back to the name-only rules */ }
+  }
   facts.depPrefixes.sort((a, b) => b.length - a.length);
   // A lockfile that cannot name its direct set (every kind but package-lock
   // v2+) takes it from the manifest beside it, and says so.
@@ -1588,6 +1662,7 @@ export function classifyImportRow(row, facts) {
     if (row.relative) return { cls: 'internal', source: 'quoted #include (project-local convention); target file not in this index' };
     const normLc = normMod.toLowerCase();
     if (C_STD_HEADERS.has(baseLc) || C_STD_HEADERS.has(normLc)) return { cls: 'stdlib', source: 'ISO C/C++ standard header list' };
+    if (COMPILER_HEADERS.has(baseLc)) return { cls: 'stdlib', source: 'compiler intrinsics header (shipped with the compiler, not a library)' };
     if (POSIX_HEADERS.has(normLc) || POSIX_HEADERS.has(baseLc)) return { cls: 'stdlib', source: 'POSIX header list' };
     if (WINDOWS_HEADERS.has(baseLc)) return { cls: 'stdlib', source: 'windows platform header list' };
     if (/^(afx|atl)[a-z0-9_]*\.h$/.test(baseLc)) return { cls: 'stdlib', source: 'windows platform header list (MFC/ATL)' };
@@ -1625,10 +1700,20 @@ export function classifyImportRow(row, facts) {
   }
   if (row.lang === 'rust') {
     const root = mod.split('::')[0];
+    // Part B. Crate names are lower case: `use OwnedKind::{Dir, File};` brings an enum's variants into scope.
+    if (/^[A-Z]/.test(root)) return { cls: 'internal', source: `\`${root}\` is a type in scope (crate names are lower case), not a crate` };
+    const crate = facts.rustCrateOf ? facts.rustCrateOf(row.file) : null;
+    const mods = facts.rustMods && facts.rustMods.get(crate ? crate.dir : '');
+    const isOwnWord = root === 'crate' || root === 'self' || root === 'super';
+    if (!isOwnWord && mods && mods.has(root) && !(row.name === null && row.module === root && !row.star)) return { cls: 'internal', source: `module \`${root}\` of this crate (declared with \`mod ${root}\`)` };
     if (row.relative) return { cls: 'internal', source: `\`${root}::\` path (this crate)` };
     if (['std', 'core', 'alloc', 'proc_macro', 'test'].includes(root)) return { cls: 'stdlib', source: 'rust standard library' };
     if (facts.crateNames.has(_pkgKey(root))) return { cls: 'internal', source: `this corpus declares crate \`${root}\`` };
     if (facts.depKeys.has(_pkgKey(root))) return { cls: 'third-party', source: `declared in an indexed Cargo.toml (\`${root}\`)${_lockNote(facts, root)}` };
+    // Not done, on purpose: calling a lower-case name `internal` because the crate's Cargo.toml does not list it.
+    // It was proposed (2026-12-27) and tried; a name the manifest does not declare may be a dependency declared
+    // somewhere this reader does not look, and a bill of materials that hides a dependency is worse than one that
+    // lists a module. Such a row stays external, with its reason.
     const lockedIn = facts.lockedVersions.get(_pkgKey(root));
     if (lockedIn) return { cls: 'external', source: `not declared in any indexed Cargo.toml; present in \`${lockedIn.file}\` as a transitive dependency${lockedIn.version ? ` (${lockedIn.version})` : ''}` };
     return { cls: 'external', source: facts.manifests.some((m) => /cargo\.toml$/i.test(m.file)) ? 'not declared in any indexed Cargo.toml' : 'crate; no Cargo.toml indexed' };
@@ -1714,13 +1799,17 @@ export function classifyImportRow(row, facts) {
     if (facts.topLevel.has(root)) return { cls: 'internal', source: `top-level module \`${root}\` is in this index` };
     if (PY_STDLIB.has(root)) return { cls: 'stdlib', source: 'python standard library list' };
     if (facts.pyModules.has(root)) return { cls: 'internal', source: `module \`${root}.py\` is in this index` };
+    // Part J: a folder with an __init__.py whose parent has none is a package importable by its bare name,
+    // wherever in the index it sits (inside an archive, under train/, the project's own `src`). Until
+    // 2026-12-28 only the first path segment of the index was looked at.
+    if (facts.pyPackages && facts.pyPackages.has(root)) return { cls: 'internal', source: `package \`${root}\` is in this index (\`${facts.pyPackages.get(root)}/\`)` };
     if (facts.depKeys.has(_pkgKey(root))) return { cls: 'third-party', source: `declared in an indexed manifest (\`${root}\`)${_lockNote(facts, root)}` };
     const lockedIn = facts.lockedVersions && facts.lockedVersions.get(_pkgKey(root));
     if (lockedIn) {
       return { cls: 'external', source: `not declared in any indexed manifest; present in \`${lockedIn.file}\` as a transitive dependency${lockedIn.version ? ` (${lockedIn.version})` : ''}` };
     }
-    return { cls: 'external', source: facts.manifests.length
-      ? 'not declared in any indexed manifest' : 'not python stdlib; not an indexed module' };
+    if (_hasManifestFor(facts, 'py')) return { cls: 'external', source: 'not declared in any indexed manifest' };
+    return { cls: 'external', source: 'not python stdlib; not an indexed module' };
   }
   // java / kotlin / c#
   for (const pkg of facts.javaPackages) {
@@ -1728,7 +1817,8 @@ export function classifyImportRow(row, facts) {
   }
   const prefixes = row.lang === 'cs' ? CS_PLATFORM_PREFIXES : JAVA_PLATFORM_PREFIXES;
   for (const [pre, label] of prefixes) {
-    if (pre.endsWith('.') ? mod.startsWith(pre) : (mod === pre || mod.startsWith(pre + '.'))) {
+    // `import android.Manifest;` has the bare package `android` as its module (Part E): the prefix without its dot is the same platform.
+    if (pre.endsWith('.') ? (mod.startsWith(pre) || mod === pre.slice(0, -1)) : (mod === pre || mod.startsWith(pre + '.'))) {
       return { cls: 'stdlib', source: label };
     }
   }
@@ -1738,9 +1828,45 @@ export function classifyImportRow(row, facts) {
   if (row.lang === 'cs' && COM_TLB_RE.test(mod.split('.')[0])) {
     return { cls: 'external', source: 'COM type-library interop namespace (tlbimp convention); component origin not determinable from the name' };
   }
-  return { cls: 'external', source: facts.manifests.length
-    ? 'not declared in any indexed manifest'
-    : `unrecognized package \`${mod.split('.').slice(0, 2).join('.')}\`` };
+  // Part G: "not declared" is said only when a manifest of this language's kind was there to be read.
+  if (_hasManifestFor(facts, row.lang)) return { cls: 'external', source: 'not declared in any indexed manifest' };
+  // No manifest of this language's kind: the row gives its own evidence and the report says once, at the end,
+  // that there was nothing to check against (noManifestNotes), as decided for the no-manifest case on 2026-09-04.
+  return { cls: 'external', source: `unrecognized package \`${mod.split('.').slice(0, 2).join('.')}\`` };
+}
+
+// Which manifest files can declare a dependency of each language (Part G). A
+// package.json in the index says nothing about a Python or Java import, and
+// until 2026-12-28 its presence alone made those rows read "not declared in
+// any indexed manifest".
+const MANIFEST_KINDS = {
+  py: { re: /^(requirements[^/]*\.txt|constraints\.txt|pyproject\.toml)$/i, label: 'Python', none: 'No Python manifest (requirements*.txt, pyproject.toml)' },
+  js: { re: /^package\.json$/i, label: 'JavaScript/TypeScript', none: 'No package.json' },
+  java: { re: /^(pom\.xml|.*\.gradle(\.kts)?)$/i, label: 'Java/Kotlin', none: 'No Gradle or Maven file' },
+  cs: { re: /^(.*\.csproj|packages\.config)$/i, label: 'C#', none: 'No .csproj or packages.config' },
+};
+function _hasManifestFor(facts, lang) {
+  const k = MANIFEST_KINDS[lang];
+  if (!k) return facts.manifests.length > 0;
+  if (!facts._manifestKinds) facts._manifestKinds = new Map();
+  if (!facts._manifestKinds.has(lang)) facts._manifestKinds.set(lang, facts.manifests.some((m) => k.re.test(String(m.file).split('/').pop())));
+  return facts._manifestKinds.get(lang);
+}
+
+/**
+ * Languages whose external imports had no manifest of their kind in the index
+ * to be checked against: `[{ lang, label, sites, note }]`. The bill of
+ * materials prints the note once, as it does for HTML that was not indexed.
+ */
+export function noManifestNotes(rows, facts) {
+  const out = [];
+  for (const [lang, k] of Object.entries(MANIFEST_KINDS)) {
+    if (_hasManifestFor(facts, lang)) continue;
+    const sites = rows.filter((r) => r.lang === lang && r.cls === 'external' && !r.url).length;
+    if (!sites) continue;
+    out.push({ lang, label: k.label, sites, note: `${k.none} in this index: ${sites} external ${k.label} import site(s) were checked against no manifest, so "external" there means only "not this index's own and not on a built-in list". If the source has one, rebuild the index so it is taken in (an index built before 2026-12-26 left most build files out).` });
+  }
+  return out;
 }
 
 /**
@@ -1759,7 +1885,15 @@ const _rowPackage = (r) => {
   if (r.lang === 'js') { const b = String(r.module || '').replace(/^node:/, ''); return b.startsWith('@') ? b.split('/').slice(0, 2).join('/') : b.split('/')[0]; }
   if (r.lang === 'py') return String(r.module || '').split('.')[0];
   if (r.lang === 'c') return r.module;
-  const segs = String(r.module || '').split('.');
+  // Rust: the crate. `tauri::ipc` is a module of `tauri`, not a dependency of its own (until 2026-12-28 it had its own row).
+  if (r.lang === 'rust') return String(r.module || '').split('::')[0];
+  let segs = String(r.module || '').split('.');
+  // Java/Kotlin (Part D): packages are lower case, so a capitalised segment is a class. `import static
+  // org.junit.Assert.assertThrows;` and `import a.b.Outer.Inner;` are filed under the package, not the class.
+  if (r.lang === 'java') {
+    const cap = segs.findIndex((s) => /^[A-Z]/.test(s));
+    if (cap > 0) segs = segs.slice(0, cap);
+  }
   return segs.slice(0, Math.min(3, segs.length)).join('.');
 };
 
@@ -1779,11 +1913,18 @@ export function bomSurface(rows, { sitesPerRow = 20 } = {}) {
     let e = surface.get(key);
     if (!e) { e = { cls: r.cls, pkg, ver, lang: r.lang, count: 0, why: r.clsSource, sites: [], _spell: new Map(), ...(r.cls === 'platform' || r.cls === 'catalogued' ? { library: r.platformLibrary || null, from: r.platformIndex || null } : {}) }; surface.set(key, e); }
     e.count++;
+    if (r.written) e.written = (e.written || 0) + 1;          // Part C: a Rust path written out in full, not a `use` line
+    if (isTestPath(_norm(r.file))) e._test = (e._test || 0) + 1;
     e._spell.set(pkg, (e._spell.get(pkg) || 0) + 1);
     if (e.sites.length < sitesPerRow) e.sites.push({ filepath: r.file, line: r.line, name: r.target });
   }
   const out = [];
   for (const e of surface.values()) {
+    // Part H: every site is under a test path. Test paths only (test/, tests/, *Test.java, ...): an example or
+    // demo folder is not counted, since code there is often the product.
+    e.testOnly = (e._test || 0) === e.count;
+    delete e._test;
+    if (e.lang === 'rust') e.written = e.written || 0;
     const sp = [...e._spell.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     e.pkg = sp[0][0]; e.label = e.ver ? `${e.pkg}@${e.ver}` : e.pkg;
     if (sp.length > 1) e.spellings = sp.length;
@@ -1821,6 +1962,7 @@ export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, p
     joins: bomJoins(rows, facts),
     htmlSites: rows.filter((r) => r.lang === 'html').length,
     htmlNote: htmlCoverageNote(index, filesByLang),
+    noManifestFor: noManifestNotes(rows, facts),
     codeTagNote: codeStringTagNote(tagsInCodeStrings(index)),
     dynamic: (() => {
       const d = dynamicLoads(index, facts);
@@ -1843,6 +1985,26 @@ export function classifyImports(index, opts = {}) {
   // sites that moved out of external.
   const platform = opts.platform || null;
   if (platform) { summary.platform = 0; summary.catalogued = 0; }
+  // Part C: Rust paths written out in full (`tauri::Builder::default()`, `#[tauri::command]`) name a crate as
+  // surely as a `use` does. Read only where the file's own Cargo.toml is indexed and lists the crate, which is
+  // what the export reader's scan requires; one site per line per crate. Added here and not in extractImports,
+  // so the import census and the catalog's who-uses data, which read `use` statements, are unchanged.
+  summary.writtenOut = 0;
+  if (opts.writtenOut !== false && (filesByLang || {}).rust) {
+    try {
+      const seen = new Set();
+      for (const w of rustImportRows(index)) {
+        if (!w.inline) continue;
+        const head = w.module.split('::')[0];
+        const crate = facts.rustCrateOf(w.file);
+        if (crate && head === crate.ident) continue;                       // the crate's own name, written out
+        const k = `${w.file}\u0000${w.line}\u0000${head}`;
+        if (seen.has(k)) continue; seen.add(k);
+        rows.push({ target: w.module, file: w.file, line: w.line, module: w.module, name: null, alias: null, relative: false, star: false, lang: 'rust', written: true });
+        summary.writtenOut++;
+      }
+    } catch { /* the Rust reader could not read this index: `use` statements only, as before */ }
+  }
   for (const r of rows) {
     let { cls, source } = classifyImportRow(r, facts);
     if (cls === 'external' && platform) {

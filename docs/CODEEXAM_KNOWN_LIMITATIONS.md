@@ -215,6 +215,41 @@ plainly:
   from its index. Tried on six real catalogs (550 libraries in all, one library held by
   two of them); a pair of files holding different emits of the same index has been
   exercised in the tests only.
+- **What `--bom` calls the language's own or the codebase's own rests on lists and on
+  names** (corrected 2026-12-28, where several kinds of row read `external` wrongly; what
+  remains approximate is below).
+  - **Measured on three indexes.** A Python research codebase: `external` 5,413 → 1,859
+    sites and `internal` 682 → 4,220, nearly all from recognising the project's own
+    packages (they sit inside archives, not at the top of the index). Bram (Rust): 48 → 16,
+    the 16 being script and stylesheet tags. ExoPlayer (Java): 9,066 → 9,053 sites, 68 → 54
+    external targets, 20 rows marked `[test-only]`.
+  - **A Python package is recognised by `__init__.py`.** A namespace package (a folder with
+    no `__init__.py`) is not recognised, and its imports stay `external`. A folder in the
+    index that shares a library's name (a copied-in `yaml/` with an `__init__.py`) makes
+    every import of that name `internal`, whichever one the code gets at run time.
+  - **The Python standard list is that of 3.14 plus removals back to 3.9.** A module
+    removed before 3.9 is not on it.
+  - **Rust: a lower-case name that no indexed `Cargo.toml` declares stays `external`.** It
+    was proposed to call it `internal` when the crate's manifest is indexed, tried, and
+    not done: a real dependency declared somewhere this reader does not look would have
+    been hidden. Such rows are usually a module reached by a route this reader does not
+    follow.
+  - **Rust paths written out in full are counted by line.** A line naming a crate twice is
+    one site; a path inside a string or a macro's text is counted like any other; a crate
+    renamed in `Cargo.toml` (`package = "..."`) was not checked. The counts changed a great deal where
+    code uses a crate mostly this way: Bram's `third-party` went from 113 sites to 3,641,
+    of which 3,528 are such lines (`serde_json` 2,478, `tauri` 734). The list of
+    dependencies did not change.
+  - **Subpackages of one library are still separate rows.** JUnit is `org.junit`,
+    `org.junit.runner` and `org.junit.rules`; a Go module's packages are a row each.
+    Static imports and nested classes no longer add rows of their own.
+  - **`[test-only]` is by path.** A test dependency used from a path that does not look
+    like a test path is not marked, and JUnit in ExoPlayer is not, because some of its
+    sites are in shared test-utility modules outside `test/` folders.
+  - **`libavcodec/avcodec.h` and four more FFmpeg headers in ExoPlayer are still
+    `external`** although a CMake file there declares dependencies. Not looked into.
+  - **Copyright holders that are not holders** (`?xml version="1.0" ...`, a line of Java)
+    still appear in ExoPlayer's block. That is the copyright reader, not this change.
 - **`platform` and `catalogued` in the bill of materials are a match by name against a
   catalog** (since 2026-12-27; `catalogued`, and languages other than C/C++ and Java/Kotlin,
   since 2026-12-28) — `--bom --catalog <file>` (`--platform-catalog`) moves an import out of

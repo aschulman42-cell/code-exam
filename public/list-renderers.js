@@ -3917,9 +3917,12 @@ export function renderBomList(container, data, { onRowClick } = {}) {
   const surf = bomSubsection(container, 'External surface', d.surfaceTotal, { open: true, hint: 'third-party, vendored and external targets ranked by use' });
   if (!(d.surface || []).length) noteLine(surf, 'None — every import classified internal or stdlib/platform.');
   for (const e of d.surface || []) {
-    const item = h('div', { className: 'list-item', title: `${e.label}\n${e.cls}: ${e.why}\n${e.count} site(s)` }, [
+    // A Rust row says how its sites divide (use lines, paths written out in full); a row whose sites are all under test paths says so.
+    const tags = [e.written ? `${e.count - e.written} use, ${e.written} written out` : '', e.testOnly ? 'test-only' : ''].filter(Boolean).join(' · ');
+    const item = h('div', { className: 'list-item', title: `${e.label}\n${e.cls}: ${e.why}\n${e.count} site(s)${tags ? `\n${tags}` : ''}` }, [
       classTag(e.cls),
       h('span', { className: 'name clickable', text: e.label, style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' }),
+      ...(tags ? [h('span', { className: 'metric', text: tags, style: 'flex-shrink:0;color:var(--text-muted);font-size:10px;margin-right:6px' })] : []),
       h('span', { className: 'metric', text: '×' + e.count, style: 'flex-shrink:0;color:var(--text-muted);font-size:10px' }),
     ]);
     if (onRowClick) item.addEventListener('click', (ev) => { ev.stopPropagation(); onRowClick(e); });
@@ -4032,6 +4035,8 @@ export function renderBomList(container, data, { onRowClick } = {}) {
   const cov = bomSubsection(container, 'Coverage', null, { hint: 'what this report reads, and what it does not' });
   noteLine(cov, 'Import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go and Rust, plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML and most template types need --add-extensions at build), and run-time dynamic loads with a literal target. A file under a vendored directory is skipped at build, so a library loaded from one is reported from the tag alone. Manifests (package manifests and build files: .vcxproj, CMake, Makefile), lockfiles and license documents are indexed by name; of the lockfiles, package-lock.json, Pipfile.lock, composer.lock, go.sum, Cargo.lock and poetry.lock are read. Copyright holders — the in-tree half — are the Copyrights accordion below.');
   if (d.htmlNote) noteLine(cov, d.htmlNote);
+  // A language whose imports had no manifest of its kind to be checked against (said once, not on each row).
+  for (const n of d.noManifestFor || []) noteLine(cov, n.note);
   if (d.codeTagNote) noteLine(cov, d.codeTagNote);
 }
 
