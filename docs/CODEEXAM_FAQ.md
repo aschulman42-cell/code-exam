@@ -438,15 +438,21 @@ No workaround beyond what's noted:
 
 - **Left-truncated paths hide the directory** — the distinguishing part is the
   part cut off. (#242, #150)
-- **The Exports accordion is empty on an index with no Python, Java, Kotlin,
+- **The Exports accordion is empty on an index with no Python, Java, Kotlin, Go, Rust, C#,
   JavaScript package or public-looking C/C++ header** — harmless; exports are read
-  for those languages only (Java/Kotlin since 2026-12-26, JavaScript/TypeScript and
-  C/C++ since 2026-12-27; the accordion used to say "Python only for now").
+  for those languages only (Java/Kotlin since 2026-12-26, JavaScript/TypeScript,
+  C/C++, Go, Rust and C# since 2026-12-27; the accordion used to say "Python only for now").
   JavaScript needs a `package.json` with a `name` in the index: loose `.js` files
   have no library to list. C/C++ needs a header with some sign of being public (an
   export marker on a name, an `include/` directory, a build file's header list, or an
   include from another directory): a directory of `.c` files that include only their
-  own headers lists nothing. C#, Go and Rust are not read. Imports are listed for
+  own headers lists nothing. Go lists every package by its capitalised names; without
+  a `go.mod` in the index each package directory is listed as a library of its own.
+  Rust lists each crate's public modules with their `pub` items and `pub use`
+  re-exports; a crate with only a `main.rs` is listed as a program with no names.
+  C# lists each project's namespaces with their `public` top-level types; a project
+  made only of top-level statements, or of `internal` types, lists nothing. Swift,
+  Scala, PHP and Ruby are not read. Imports are listed for
   every language. (#165, #234)
 - **A JavaScript package shows "entry not in this index"** — the package is
   declared, and the file its `package.json` names was not indexed. The usual

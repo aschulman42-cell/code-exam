@@ -287,7 +287,7 @@ Grammar tier, and the deepest feature coverage of any language: the exports cata
 detectors' idiom tier was written on Python first (models, layers, training loops, inference,
 pipelines, LLM calls, agents); imports, `requirements*.txt`, `pyproject.toml`, `poetry.lock` and
 `Pipfile.lock` are read, and the cross-index resolution (`--imports-from`) that attributes an
-import to the library that provides it covers Python, Java/Kotlin, (per package and subpath) JavaScript/TypeScript and (per header, by evidence) C/C++. The data-structure detector has no Python
+import to the library that provides it covers Python, Java/Kotlin, (per package and subpath) JavaScript/TypeScript, (per header, by evidence) C/C++, (per module, package and capitalised name) Go, (per crate, public module and `pub` item) Rust and (per project, namespace and public type) C#. The data-structure detector has no Python
 patterns. Examined on Spark's Python half (1,453 `.py` files: 23,277 functions) and on the
 framework and model trees listed on [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md). Open: #234 (the
 digest shows no Python imports).
@@ -486,7 +486,7 @@ What stands behind the table, in two kinds.
 - A pattern-less fallback: a file with no table of its own should get no definitions rather than
   the generic C and Python patterns (Spark's `.out` SQL test outputs carry 19,625 invented
   functions, its R and XML files a few dozen).
-- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin, (per package and subpath, since 2026-12-27) JavaScript/TypeScript and (per header, by evidence, since 2026-12-27) C/C++;
+- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin, (per package and subpath, since 2026-12-27) JavaScript/TypeScript, (per header, by evidence, since 2026-12-27) C/C++ and (since 2026-12-27) Go, Rust and C#;
   the AI/ML idiom tier for Rust and Go (#108).
 - The constructs the four grammars added on 2026-11-13 recover from (a Kotlin class header whose
   explicit constructor carries a modifier, a Scala brace lambda with a typed parameter, Swift

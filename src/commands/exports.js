@@ -23,6 +23,8 @@ import { extractImports, isJsFile, isCFile, isCSharpFile, isGoFile, isRustFile }
 import { extractJavaExports, conventionNote, JAVA_KEY } from '../core/exports-java.js';
 import { extractJsExports, JS_KEY, jsUsedKey } from '../core/exports-js.js';
 import { extractCExports, cUses, C_KEY, isCEntry } from '../core/exports-c.js';
+import { NAMED, namedModels, namedUses } from '../core/exports-named.js';
+import { doNamedExports, namedScoped } from './exports-named.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote } from '../core/import-join.js';
@@ -215,7 +217,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
       // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
       const javaFileLibrary = extractJavaExports(idx).fileLibrary;
       const jsFileLibrary = extractJsExports(idx).fileLibrary;   // likewise, its own packages
-      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary, cUses: cUses(idx) });
+      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary, cUses: cUses(idx), namedUses: namedUses(idx) });
     } catch (err) {
       failures++;
       process.stderr.write(`[multi-index] '${p}' failed: ${err.message}\n`);
@@ -227,7 +229,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
   // indexes in THIS run are replaced; every other index's are left as they are.
   catalog.libraries ||= {};
   for (const { indexName } of perIndex) forgetUser(catalog, indexName);
-  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary, cUses: cu } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary, cUses: cu }); recordUser(catalog, indexName, stamp); }
+  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu }); recordUser(catalog, indexName, stamp); }
 
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
@@ -312,13 +314,19 @@ export const EXPORTS_LANGUAGES = [
   ['Java/Kotlin', 'public types, by the API markers the code carries (@UnstableApi, @RestrictTo, javadoc @hide, @Stable ...)'],
   ['JS/TS', 'packages (a package.json with a name): the exports map, ESM export and CommonJS exports of each entry file'],
   ['C/C++', 'headers, by directory: export markers and macros on declarations, include/ directories, build-file header lists, .def EXPORTS'],
+  ['Go', 'modules (go.mod), by package: names that start with a capital letter; packages under internal/ marked'],
+  ['Rust', 'crates (Cargo.toml), by module: pub items in public modules, and what pub use re-exports; #[doc(hidden)] marked'],
+  ['C#', 'projects (.csproj), by namespace: public top-level types; internal types kept apart and not listed'],
 ];
+
+/** Languages whose imports are read and whose exports are not (yet), with the test for a file of each. */
+const IMPORTS_ONLY = [['C#', isCSharpFile, 'cs'], ['Go', isGoFile, 'go'], ['Rust', isRustFile, 'rust']].filter(([, , id]) => !NAMED.some((d) => d.id === id));
 
 /** The lines an index with no readable language gets: what is read, and what this index holds instead. */
 export function noExportsLanguageLines(index) {
   const held = {};
   for (const fp of index.fileLines.keys()) {
-    const lang = isJsFile(fp) ? 'JS/TS' : isCFile(fp) ? 'C/C++' : isCSharpFile(fp) ? 'C#' : isGoFile(fp) ? 'Go' : isRustFile(fp) ? 'Rust' : null;
+    const lang = isJsFile(fp) ? 'JS/TS' : isCFile(fp) ? 'C/C++' : (IMPORTS_ONLY.find(([, is]) => is(fp)) || [null])[0];
     if (lang) held[lang] = (held[lang] || 0) + 1;
   }
   const js = held['JS/TS'] || 0; delete held['JS/TS'];
@@ -326,7 +334,7 @@ export function noExportsLanguageLines(index) {
   const why = [js ? 'no package.json with a name' : '', c ? 'no C/C++ header with a sign of being public' : ''].filter(Boolean);
   const lines = [why.length
     ? `Nothing to list: no Python, Java or Kotlin files, and ${why.join(', and ')}. The exports catalog reads:`
-    : 'No Python, Java, Kotlin, JavaScript, TypeScript, C or C++ files in this index. The exports catalog reads:'];
+    : `No Python, Java, Kotlin, JavaScript, TypeScript, C, C++${NAMED.map((d) => `, ${d.title}`).join('').replace(/, ([^,]*)$/, ' or $1')} files in this index. The exports catalog reads:`];
   for (const [lang, what] of EXPORTS_LANGUAGES) lines.push(`  ${lang.padEnd(12)} ${what}`);
   if (js) {
     lines.push(`This index holds ${js} JS/TS file${js === 1 ? '' : 's'} and no package.json with a "name", which is what makes JavaScript a library that can be imported by name.`);
@@ -338,7 +346,7 @@ export function noExportsLanguageLines(index) {
   }
   const list = Object.entries(held).sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l} ${n} file${n === 1 ? '' : 's'}`).join(', ');
   if (list) lines.push(`This index ${js || c ? 'also ' : ''}holds: ${list}. Exports are not read in those languages; their imports are (--census-imports, --bom).`);
-  else if (!js && !c) lines.push('Exports are not read in C#, Go or Rust; their imports are (--census-imports, --bom).');
+  else if (!js && !c && IMPORTS_ONLY.length) lines.push(`Exports are not read in ${IMPORTS_ONLY.map(([l]) => l).join(', ').replace(/, ([^,]*)$/, ' or $1')}; their imports are (--census-imports, --bom).`);
   return lines;
 }
 
@@ -356,7 +364,8 @@ export function doExports(index, args) {
   const hasJs = js.packages.length > 0;
   const c = extractCExports(index);
   const hasC = [...c.libraries.values()].some((L) => L.headers.length || L.defExports.length);
-  if (py.pyFiles === 0 && java.javaFiles === 0 && !hasJs && !hasC) {
+  const named = namedModels(index);
+  if (py.pyFiles === 0 && java.javaFiles === 0 && !hasJs && !hasC && !named.length) {
     for (const l of noExportsLanguageLines(index)) console.log(l);
     return;
   }
@@ -367,7 +376,8 @@ export function doExports(index, args) {
   const javaN = java.javaFiles ? scopedCount(java.records, args, scope, (r) => [r.name, r.dottedPath || '', r.package, r.library || '']) : 0;
   const jsN = hasJs ? jsScoped(js, args, scope).pkgs.length : 0;
   const cN = hasC ? cScoped(c, args, scope).length : 0;
-  const any = pyN + javaN + jsN + cN > 0;
+  const namedN = named.map((m) => namedScoped(m.d, m.x, args, scope).length);
+  const any = pyN + javaN + jsN + cN + namedN.reduce((a, b) => a + b, 0) > 0;
   const showC = hasC && !(narrowed && cN === 0 && any);
   const showPy = py.pyFiles > 0 && !(narrowed && pyN === 0 && any);
   const showJava = java.javaFiles > 0 && !(narrowed && javaN === 0 && any);
@@ -378,6 +388,8 @@ export function doExports(index, args) {
   if (showJava) { gap(); doJavaExports(index, args, java, scope); }
   if (showJs) { gap(); doJsExports(index, args, js, scope); }
   if (showC) { gap(); doCExports(index, args, c, scope); }
+  const namedDeps = { loadUsedByCatalog, carriedNotes, oldReaderNote, formatUsers: formatJavaUsers };
+  named.forEach((m, i) => { if (!(narrowed && namedN[i] === 0 && any)) { gap(); doNamedExports(index, args, m, scope, namedDeps); } });
 }
 
 // ---------------------------------------------------------------------------

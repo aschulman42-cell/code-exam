@@ -138,7 +138,7 @@ about runtime reach").
 | `--why-depends <package>` (experimental) | How does a package in the lockfile reach the code, and which operation needs it? | The lockfile's own edges (`package-lock.json` v1–v3, `Cargo.lock`, `poetry.lock`, `composer.lock`); the head dependency's import sites and the functions that use the binding (JavaScript, Python); their callers to `--depth`; the command catalog | `go.sum` and `Pipfile.lock` edges (none exist); bindings in other languages; whether anything executes | CLI ([`cli.md`](cli.md)) |
 | `--copyrights` | Whose (c)-identified code is in the tree? | The first 60 lines of every indexed file, `/*! */` banners anywhere in a file, license documents whole | Files with no notice (counted, not attributed); a notice past line 60 outside a banner; who the parties actually are | CLI ([`cli.md`](cli.md)); GUI **Copyrights** accordion (`/api/copyrights`) |
 | GUI **Imports** accordion | Which libraries, grouped, with every site | The census's rows, every language, grouped by top-level library | Relative imports; dynamic loads | GUI (`/api/imports`) |
-| `--exports [pkg]`, `--emit-catalog`, `--used-by` | What does a library say its public API is, and who imports it? | Python packages: `__all__`, export decorators, `__init__` re-exports, a heuristic floor. Java/Kotlin top-level types: `public`, and the API markers above each (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable` ...), grouped by Gradle module or package root. JavaScript/TypeScript packages (a `package.json` with a name): what each subpath of the `exports` map, or the main file, exports. C/C++ headers, by directory, each with the evidence that it is public (an export marker or macro on a name, an `include/` directory, a build file's header list, an include from another directory), the names so marked, and a `.def` file's `EXPORTS` | C#, Go, Rust; for Java/Kotlin, a nested type's or member's own marker; for JavaScript, member access on a bound module, types (`.d.ts`), the properties of a single exported value, and code under `dist/`; for C/C++, a prototype with no export marker, include paths (`-I`), linker version scripts, and the export table of a built binary (`--inspect-binary` reads the import table of one) | CLI ([`cli.md`](cli.md), `--exports`, has the table of which language has what); GUI **Exports** accordion (Python, Java/Kotlin, JS/TS, C/C++) |
+| `--exports [pkg]`, `--emit-catalog`, `--used-by` | What does a library say its public API is, and who imports it? | Python packages: `__all__`, export decorators, `__init__` re-exports, a heuristic floor. Java/Kotlin top-level types: `public`, and the API markers above each (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable` ...), grouped by Gradle module or package root. JavaScript/TypeScript packages (a `package.json` with a name): what each subpath of the `exports` map, or the main file, exports. C/C++ headers, by directory, each with the evidence that it is public (an export marker or macro on a name, an `include/` directory, a build file's header list, an include from another directory), the names so marked, and a `.def` file's `EXPORTS`. Go packages, by module (`go.mod`): the names that start with a capital letter, with packages under `internal/` marked. Rust crates (`Cargo.toml`), by public module: `pub` items and what `pub use` re-exports, each at its declaration, with `#[doc(hidden)]` marked. C# projects (`.csproj`), by namespace: `public` top-level types | Swift, Scala, PHP, Ruby; for C#, members and nested types, and which project references which; for Go, methods and fields, and build constraints; for Rust, what a macro generates, `#[cfg]`, methods, and another crate's module re-exported whole; for Java/Kotlin, a nested type's or member's own marker; for JavaScript, member access on a bound module, types (`.d.ts`), the properties of a single exported value, and code under `dist/`; for C/C++, a prototype with no export marker, include paths (`-I`), linker version scripts, and the export table of a built binary (`--inspect-binary` reads the import table of one) | CLI ([`cli.md`](cli.md), `--exports`, has the table of which language has what); GUI **Exports** accordion (Python, Java/Kotlin, JS/TS, C/C++) |
 | `--imports <catalog.json>`, `--imports-from <index>` | Which library provides each of this index's imports, and is the name public there? | This index's imports against an export catalog, or one library's index; a Java/Kotlin import of a type marked as not the stable API is `restricted`, with the marker; a JavaScript import is joined by package and subpath, with `package level`, `not exposed` and `entry not in the index`; a C/C++ `#include` is joined to a header, with the header's tier, or reported `ambiguous` when several headers carry the name | Any library without a Python, Java/Kotlin, JavaScript or C/C++ export catalog; for C/C++, which functions of a header are called, and anything loaded at run time (`LoadLibrary`, `dlopen`: the join counts those sites and `--bom` lists them) | CLI ([`CODEEXAM_INDEXES.md`](CODEEXAM_INDEXES.md), "Cross-index catalogs") |
 | `--referenced-resources` | What does the code point to but not contain? | URLs and hosts, environment variables, file paths, embedded SQL, external commands, cloud config, model ids — including the URLs of script tags that code emits as strings | Imports as such | CLI; GUI **Referenced Resources** accordion; MCP `referenced_resources` |
 | `--client-server` | Which HTTP routes does the code declare, which does it call, and which calls have no route in the production? | Route declarations (Express, Flask, FastAPI, Rails, Go) and client calls (`fetch`, `axios`, XHR, `requests`, URL literals), reconciled by path | Anything not HTTP; a route table built at run time | CLI; GUI **Client / Server** accordion; MCP `client_server` |
@@ -568,7 +568,9 @@ and `--referenced-resources` as the external surface. Four gaps it identified, a
   read, with the direct/transitive split and sources.
 - "Export catalogs are Python-only" — true until 2026-12-26, when Java/Kotlin was added;
   JavaScript/TypeScript followed on 2026-12-27 at package and subpath level, and C/C++ the
-  same day at header level, by evidence; still true of C#, Go and Rust.
+  same day at header level, by evidence, Go by module, package and capitalised name, and
+  Rust by crate, public module and `pub` item, and C# by project, namespace and public
+  type. No language whose imports are counted is now without an export reader.
 - "Static versus dynamic gaps" — half moved: run-time loads are now the dynamic-loading
   section (`e156023`); star-exports and lazy registries on the export side are still missed by
   the static catalog, tracked as #165.
@@ -590,9 +592,9 @@ Not done, in rough order of how often it will matter:
 - Libraries injected from code — `document.createElement('script')`, loader calls, CSS
   `@import` — are not `--bom` rows; script tags inside code strings are counted in the footer and
   their URLs land in `--referenced-resources`.
-- Export catalogs beyond Python, Java/Kotlin, JavaScript/TypeScript and C/C++, so cross-index
-  resolution (`--imports`, `--imports-from`) covers those four. The asymmetry with imports is real: imports are counted
-  in seven language families, exports are read in four, because an export catalog needs a
+- Export catalogs beyond Python, Java/Kotlin, JavaScript/TypeScript, C/C++, Go, Rust and C#, so cross-index
+  resolution (`--imports`, `--imports-from`) covers those seven. The asymmetry with imports closed on 2026-12-27 in count and not in depth: imports are counted
+  in seven language families and exports are now read in the same seven, each to a different depth, because an export catalog needs a
   language's convention for "public API" written down — Python's `__all__`, `__init__`
   re-exports and export decorators are done; Java's and Kotlin's `public` types with the API
   markers above them (`@UnstableApi`, `@RestrictTo`, javadoc `@hide`, `@Stable`) were done on
@@ -601,10 +603,20 @@ Not done, in rough order of how often it will matter:
   2026-12-27, per package and subpath. C and C++ have no such convention written down, so
   what was done for them on 2026-12-27 is of a different kind: a header is taken as an export
   on evidence (a marker on a name, a published location, use from another directory), a
-  library is a directory, and the join stops at the header. For C#, Go and Rust the join is
-  still one-sided: their imports can be listed and not resolved to a providing library's
-  declared surface.
-  - C/C++ is the weakest of the four, and says so on every row. Nothing in it is declared:
+  library is a directory, and the join stops at the header. Go was done the same day and is
+  the plainest of the five: the language itself says what is exported (a capitalised name),
+  what a library is (a module) and what is off limits (`internal/`); its gap is that an import
+  names a package, so the names used are read from `pkg.Name` in the importing file, and
+  methods are not followed. Rust, also that day, states its exports too, in two steps:
+  `pub` on the item, and a public path to it, which most crates give through `pub use` in
+  `lib.rs` and not through `pub mod`; so its reader walks the module tree and follows
+  re-exports, and a `use` path, which names the item, is joined to the declaration. Its gap
+  is what macros generate. C#, the same day, is read per type only: `public` on a top-level
+  type is the declaration, a project is the library, and a `using`, which names a namespace
+  like a Go import, is joined to the types of that namespace the file names. Its gaps are
+  members (extension methods above all) and that project references are not read, so a
+  namespace is joined to every library declaring it.
+  - C/C++ is the weakest of the seven, and says so on every row. Nothing in it is declared:
     tier A means some name in the header carries an export marker, not that the header is the
     API; tier C means only that another directory includes it. An `#include` is matched to
     the file whose path ends with the included name, without the include paths a build would

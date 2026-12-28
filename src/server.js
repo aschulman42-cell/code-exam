@@ -59,6 +59,8 @@ import { openaiSupportsTemperature, openaiCompletionBudget, openaiUsage, openaiF
 import { skippedExtensionCensus } from './core/extension-census.js';
 import { loadUsedByCatalog, makeUsedByFor, makeJavaUsedByFor, makeJsUsedByFor, makeCUsedByFor, formatJavaUsers } from './commands/exports.js';
 import { extractCExports } from './core/exports-c.js';
+import { NAMED, namedById, namedRecords } from './core/exports-named.js';
+import { makeNamedUsedByFor } from './commands/exports-named.js';
 import { extractJsExports } from './core/exports-js.js';
 import { extractJavaExports } from './core/exports-java.js';
 import { detectInfrastructure } from './core/stack-detectors.js';
@@ -3492,8 +3494,12 @@ routes['/api/exports'] = (req, res) => {
   // exported header. The row carries the evidence for its tier where a Python row
   // carries a dotted path; names marked for export are in the CLI listing.
   const cx = extractCExports(index);
-  if (pyFiles === 0 && java.javaFiles === 0 && js.packages.length === 0 && cx.records.length === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], pyFiles: 0, javaFiles: 0, jsPackages: 0, cHeaders: 0 });
-  const records = [...pyRecords, ...java.records.map((r) => ({ ...r, java: true })), ...js.records.map((r) => ({ ...r, js: true })), ...cx.records.map((r) => ({ ...r, c: true }))];
+  // Go, Rust, C# (exports-catalog-go-rust-csharp): a "package" per package, module path or
+  // namespace, a row per name the language says is exported. One under an internal/
+  // directory, or otherwise marked as not for outside use, is tier 'R' with its marker.
+  const nm = namedRecords(index);
+  if (pyFiles === 0 && java.javaFiles === 0 && js.packages.length === 0 && cx.records.length === 0 && nm.length === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], pyFiles: 0, javaFiles: 0, jsPackages: 0, cHeaders: 0 });
+  const records = [...pyRecords, ...java.records.map((r) => ({ ...r, java: true })), ...js.records.map((r) => ({ ...r, js: true })), ...cx.records.map((r) => ({ ...r, c: true })), ...nm];
 
   const match = q.filter ? makeFilterMatcher(q.filter) : null;
   const TIER_RANK = { declared: 0, promoted: 1, heuristic: 2, restricted: 3 };
@@ -3507,8 +3513,8 @@ routes['/api/exports'] = (req, res) => {
     const prev = merged.get(key);
     if (!prev) {
       merged.set(key, { name: r.name, package: r.package, tiers: new Set([r.tier]),
-        java: !!r.java, js: !!r.js, c: !!r.c, library: r.library || null, qualified: (r.java || r.js) ? r.dottedPath : null,
-        dottedPath: r.java ? (r.marker ? `[${r.marker}]` : null) : r.js ? null : r.c ? `[${r.idiom}]` : (r.dottedPath || null), defSite: r.defSite });
+        java: !!r.java, js: !!r.js, c: !!r.c, named: r.named || null, manifest: r.manifest, library: r.library || null, qualified: (r.java || r.js) ? r.dottedPath : null,
+        dottedPath: r.named ? (r.marker ? `[${r.marker}]` : (r.kind || null)) : r.java ? (r.marker ? `[${r.marker}]` : null) : r.js ? null : r.c ? `[${r.idiom}]` : (r.dottedPath || null), defSite: r.defSite });
     } else {
       prev.tiers.add(r.tier);
       if (!prev.defSite && r.defSite) prev.defSite = r.defSite;
@@ -3532,6 +3538,8 @@ routes['/api/exports'] = (req, res) => {
   const javaUsedByFor = exportsCatalog && java.javaFiles ? makeJavaUsedByFor(exportsCatalog) : null;
   const jsUsedByFor = exportsCatalog && js.packages.length ? makeJsUsedByFor(exportsCatalog) : null;
   const cUsedByFor = exportsCatalog && cx.records.length ? makeCUsedByFor(exportsCatalog, index.indexPath) : null;
+  const namedUsedByFor = {};
+  if (exportsCatalog && nm.length) for (const d of NAMED) namedUsedByFor[d.id] = makeNamedUsedByFor(exportsCatalog, d, index.indexPath);
 
   const max = safeMax(q.max, 500);
   const pkgLabels = [...byPkg.keys()].sort();
@@ -3544,11 +3552,17 @@ routes['/api/exports'] = (req, res) => {
     const c = rows.filter(r => r.tiers.has('heuristic')).length;
     const restricted = rows.filter(r => r.tiers.has('restricted')).length;
     // A Java package's rows are not a Python package of the same label: no Python notes on it.
-    const meta = rows.some(r => !r.java && !r.js && !r.c) ? pkgMeta.get(label) : null;
+    const meta = rows.some(r => !r.java && !r.js && !r.c && !r.named) ? pkgMeta.get(label) : null;
     const notes = (meta && meta.notes) ? [...meta.notes] : [];
     if (rows.some(r => r.c)) {
       notes.push('C/C++: a directory of headers. A tier is evidence, not a declaration: A a name in the header carries an export marker, ' +
         'B the header is published (an include/ directory, a build file\'s header list), C it is included from outside its own directory.');
+    }
+    const nmRow = rows.find(r => r.named);
+    if (nmRow) {
+      const d = namedById(nmRow.named);
+      notes.push(`${d.title}: a ${d.words.unit[0]} of ${d.words.library[0]} ${nmRow.library}` +
+        (nmRow.manifest ? '.' : ` (named by ${d.words.fallbackUnit}: no ${d.words.manifest} in this index).`) + ` ${d.legend}`);
     }
     if (meta && meta.implicit) {
       notes.unshift('no __init__.py in the index (empty file skipped at build, or a ' +
@@ -3578,6 +3592,11 @@ routes['/api/exports'] = (req, res) => {
         } else if (r.js) {
           if (jsUsedByFor) {
             const users = jsUsedByFor(r.library, r.qualified);
+            site.usedBy = users && users.length ? formatJavaUsers(users, { max: 6 }) : '';
+          }
+        } else if (r.named) {
+          if (namedUsedByFor[r.named]) {
+            const users = namedUsedByFor[r.named]({ name: r.library, manifest: r.manifest }, label, r.name);
             site.usedBy = users && users.length ? formatJavaUsers(users, { max: 6 }) : '';
           }
         } else if (r.c) {

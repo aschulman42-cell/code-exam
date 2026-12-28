@@ -30,6 +30,8 @@ import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
 import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote } from '../core/exports-java.js';
+import { namedModels } from '../core/exports-named.js';
+import { joinNamedIndexes, renderNamedJoin } from './exports-named.js';
 import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE } from '../core/exports-js.js';
 import path from 'path';
 
@@ -181,6 +183,8 @@ export function doImportsFrom(index, args) {
     javaJoin && { sites: javaJoin.totalSites, render: () => renderJavaJoin(index, bPath, jctx, javaJoin, args) },
     jsJoin && { sites: jsJoin.totalSites, render: () => renderJsJoin(index, bPath, jsctx, jsJoin, args) },
     cJoin && { sites: cJoin.totalSites, render: () => renderCJoin(index, bPath, cctx, cJoin, args) },
+    // B's Go, Rust or C#, if any: joined by the name the language says is exported (exports-named.js).
+    ...namedModels(B).map(({ d }) => { const nj = joinNamedIndexes(index, B, d); return { sites: nj.totalSites, render: () => renderNamedJoin(index, bPath, d, nj, args) }; }),
   ].filter(Boolean);
   if (roots.aliases.size === 0) {
     // No Python library in B: the joins B does support, those with something to show first.

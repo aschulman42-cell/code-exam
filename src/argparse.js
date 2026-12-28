@@ -1850,7 +1850,7 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              Honors --filter (holder or path), --max-results;
                              -v shows sites and spellings.
   --exports [pkg]            Declared-exports catalog (Python, Java/Kotlin,
-                             JavaScript/TypeScript, C/C++):
+                             JavaScript/TypeScript, C/C++, Go, Rust, C#):
                              what each package SAYS its public API is,
                              tier-marked and resolved to definition sites.
                              Python: A __all__/@*_export, B __init__
@@ -1895,8 +1895,39 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              A prototype with no marker is not listed;
                              include paths (-I) and linker version scripts
                              are not read.
-                             Not read at all: C#, Go, Rust (their imports
-                             are: --census-imports, --bom).
+                             Go: a library is a module (go.mod), a package a
+                             directory, an exported name one that starts
+                             with a capital letter. --exports lists modules,
+                             --exports <module> its packages, --exports
+                             <package> the names. A package under internal/
+                             is R (restricted). Imports are joined to the
+                             names a file selects (pkg.Name); methods are
+                             not followed. With no go.mod in the index each
+                             package directory is its own library, and the
+                             listing says so.
+                             Rust: a library is a crate (Cargo.toml), a unit
+                             a module reached through pub mod from lib.rs
+                             (crate_name::a::b). Listed: its pub items and
+                             what it re-exports with pub use, each at its
+                             declaration. #[doc(hidden)] is R. --exports
+                             <crate> lists modules, --exports <module> the
+                             names. A use path is joined to the item it
+                             names; pub(crate) and private modules get "!".
+                             Items a macro generates, #[cfg] and methods are
+                             not read. With no Cargo.toml in the index a
+                             directory holding src/lib.rs is its own library.
+                             C#: a library is a project (.csproj), a unit a
+                             namespace, an export a public top-level type
+                             (internal and unmodified types are not listed;
+                             members and nested types are not read).
+                             --exports <project> lists namespaces, --exports
+                             <namespace> the types. A using names a
+                             namespace, so it is joined to the types of that
+                             namespace whose names appear in the file, in
+                             every library that declares it; project and
+                             package references are not read. With no
+                             .csproj in the index each namespace is its own
+                             library.
   --emit-catalog <file>      With --exports (esp. --multi-index): write the
                              export catalog to a reusable JSON file instead of
                              the console — library-keyed and de-duped (one

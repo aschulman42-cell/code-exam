@@ -172,9 +172,30 @@ or in a build file's header list; or it is included from outside its own directo
 followed, and several headers of one name are reported as ambiguous instead of one being
 chosen. An index built before 2026-12-27 holds no `.def` files, and one built before
 extensionless build files were kept holds no `Makefile`: rebuild to have their evidence read.
-C#, Go and Rust have no export reader; the
+**Go, since 2026-12-27**, is read from what the language itself states: a library is a module
+(a `go.mod`, keyed `go:<module path>`), a package is a directory, and an exported name is one
+that starts with a capital letter. An import names a package, so the names joined are the ones
+the importing file selects from it (`pkg.Name`); a package under `internal/` gets the verdict
+`restricted`. An index with no `go.mod` (any built before `go.mod` was a default file) lists
+each package directory as a library of its own, keyed `go:<index>/<directory>`, and says so:
+rebuild to have the modules named as their authors named them.
+**Rust, since 2026-12-27**, is read the same way: a library is a crate (a `Cargo.toml` with a
+`[package]`, keyed `rust:<package name>`), a unit is a module reached through `pub mod` from
+`lib.rs`, and its names are its `pub` items plus what it re-exports with `pub use`, each
+resolved to where it is declared. A `use` path names the item, so the join is by path; an item
+that is `pub(crate)` or in a private module gets `private-or-internal`, and `#[doc(hidden)]`
+gets `restricted`. An index with no `Cargo.toml` lists each directory holding `src/lib.rs` as
+a library of its own (`rust:<index>/<directory>`) and matches a `use` to it only where the
+name is found there.
+**C#, since 2026-12-27**: a library is a project (a `.csproj`, keyed `cs:<project name>`), a
+unit is a namespace as that project declares it, and an export is a `public` top-level type;
+members and nested types are not read. A `using` names a namespace, so it is joined to the
+types of that namespace whose names appear in the file, in every library that declares the
+namespace (project and package references are not read). An index with no `.csproj` lists
+each namespace as a library of its own (`cs:<index>/<namespace>`).
+No other language has an export reader; the
 table of which language has what is in [`cli.md`](cli.md) under `--exports`. No default
-catalog ships (one covering four languages would be too partial); you build your own from the libraries you
+catalog ships (one covering seven languages would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
 Who-uses data grows the same way (since 2026-12-26): an emit records it for the indexes it ran

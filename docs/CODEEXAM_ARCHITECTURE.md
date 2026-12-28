@@ -177,6 +177,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `src/commands/copyrights.js` — `--copyrights`: the copyright-holder table, presumptive first vs third party, licenses and license documents
 - `src/commands/digest.js` — `--digest` / `--comments-only`: renders mechanical function, class, and file digests with no interpretation
 - `src/commands/exports.js` — `--exports`: tier-marked, definition-resolved export catalog per package; `--emit-catalog` writes it as JSON
+- `src/commands/exports-named.js` — what --exports and --imports-from print for Go, Rust and C# (the languages that state their own exports)
 - `src/commands/extract_js_from_binary.js` — dispatches a native binary to its bundler-specific JS extractor (Bun today) and prints the result
 - `src/commands/fingerprint.js` — builds string+call-name fingerprints per function (hash and Jaccard) for bundling-resistant matching
 - `src/commands/graph.js` — `--call-tree`/`--class-tree`/`--file-map`/`--file-tree` renderers, with Mermaid diagram output
@@ -222,6 +223,10 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `src/core/distance-helpers.js` — name-token, Jaccard, directory-prefix and file-extension distance functions for dupe/peer scoring
 - `src/core/exports-java.js` — reads what a Java or Kotlin codebase marks as its API, names its libraries, and joins imports to its types
 - `src/core/exports-c.js` — reads what a C or C++ codebase offers through its headers, names its libraries by directory, and joins #include to them
+- `src/core/exports-csharp.js` — C# for the export catalog: projects from .csproj files, namespaces, public top-level types, and the join by using directive
+- `src/core/exports-go.js` — Go for the export catalog: modules from go.mod, packages by directory, capitalised names, internal/ packages
+- `src/core/exports-named.js` — the export catalog and import join for languages that state their own exports (Go, Rust, C#), in one shared shape
+- `src/core/exports-rust.js` — Rust for the export catalog: crates from Cargo.toml, the module tree from lib.rs, pub items, and re-exports followed inside the crate
 - `src/core/exports-js.js` — reads the packages a JavaScript or TypeScript index declares (package.json, its exports map, and what each entry file exports) and joins imports to them
 - `src/core/exports.js` — reads a Python package's declared API (`__all__`, export decorators, `__init__` re-exports) into A/B/C tiers
 - `src/core/extension-census.js` — unions archive-internal and on-disk skips into the "present but not indexed" extension report
@@ -337,6 +342,10 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_engine_qualify.js` — engine-qualify scorer: negative/positive pass rules, strongest-per-element rows
 - `test/test_explainability.js` — explainability cell: import gating, kinds, variants, data/prose file skip
 - `test/test_exports_c.js` — C/C++ exports: headers by tier, marked names, libraries by directory, and the include join
+- `test/test_exports_csharp.js` — C# exports: projects from .csproj, namespaces, public top-level types, and the join by using directive
+- `test/test_exports_go.js` — Go exports: modules from go.mod, packages by directory, capitalised names, and the import join by selected name
+- `test/test_exports_named.js` — the shared catalog, join and who-uses steps for the languages that state their own exports (Go, Rust, C#)
+- `test/test_exports_rust.js` — Rust exports: crates from Cargo.toml, the module tree, pub items and re-exports, and the join by use path
 - `test/test_exports_java.js` — Java/Kotlin exports: tiers from API markers, libraries from modules, the import join and who-uses credits
 - `test/test_exports_js.js` — JavaScript/TypeScript exports: packages and subpaths from package.json, the import join and its verdicts, catalog entries and who-uses credits
 - `test/test_extract_roundtrip.js` — #241 parse safety: emitted `file@func` copy-targets round-trip through `doExtract`

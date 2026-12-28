@@ -28,6 +28,7 @@ import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from
 import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
 import { extractJsExports, jsCatalogEntries, annotateUsedByJs, isJsEntry, jsExportKeys } from './exports-js.js';
 import { cCatalogEntries, annotateUsedByC, isCEntry, cExportKeys } from './exports-c.js';
+import { namedCatalogEntries, annotateUsedByNamed, isNamedEntry, namedExportKeys } from './exports-named.js';
 
 export const norm = (fp) => fp.replace(/\\/g, '/');
 
@@ -341,6 +342,8 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
   Object.assign(libs, jsCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   // C/C++ header libraries, one per directory, keyed `c:<index>/<dir>` (exports-c.js).
   Object.assign(libs, cCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
+  // Go, Rust, C#: the languages that state their own exports, keyed `<lang>:<library>` (exports-named.js).
+  Object.assign(libs, namedCatalogEntries(index, { indexName: idx, importsReader: IMPORTS_READER }));
   return libs;
 }
 
@@ -425,7 +428,7 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
     if (row.lang === 'js') continue;                 // credited below, by package; never to a Python library of the same name
     const lib = row.module.split('.')[0];
     const entry = libs[lib];
-    if (!entry || isJavaEntry(entry) || isJsEntry(entry) || isCEntry(entry)) continue;      // uncatalogued
+    if (!entry || isJavaEntry(entry) || isJsEntry(entry) || isCEntry(entry) || isNamedEntry(entry)) continue;      // uncatalogued
     // Self-use exclusion: the providing index AND every alsoProvidedBy index
     // are COPIES of this library, so their imports of it are internal, not
     // external use. (De-dupe can make a non-winning copy — e.g. .scikit-learn
@@ -453,6 +456,8 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
   // C/C++ includes, against the catalog's header libraries. They are read from
   // the index (quoted includes too), or from `opts.cUses` when it has been let go.
   if (opts.cUses || opts.index) annotateUsedByC(catalog, indexName, opts.cUses || opts.index);
+  // Go, Rust, C#: likewise from the index, or from `opts.namedUses` when it has been let go.
+  if (opts.namedUses || opts.index) annotateUsedByNamed(catalog, indexName, opts.namedUses || opts.index);
   return catalog;
 }
 
@@ -496,6 +501,7 @@ export function whoUsesSnapshot(catalog) {
 export function exportNames(entry) {
   if (isJsEntry(entry)) return jsExportKeys(entry);
   if (isCEntry(entry)) return cExportKeys(entry);
+  if (isNamedEntry(entry)) return namedExportKeys(entry);
   const names = new Set();
   const java = isJavaEntry(entry);
   for (const [label, pkg] of Object.entries((entry && entry.packages) || {})) {

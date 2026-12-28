@@ -112,8 +112,10 @@ plainly:
 - **Import / BoM coverage** (#165) — import extraction covers Python, JS/TS, C/C++,
   Java/Kotlin, C#, Go and Rust, plus the tags of indexed HTML and page templates; export
   extraction covers Python, (since 2026-12-26) Java/Kotlin, (since 2026-12-27)
-  JavaScript/TypeScript and, by evidence and per header, C/C++ (see the C/C++ item just
-  below), and no other language. JavaScript is read per package and subpath
+  JavaScript/TypeScript, by evidence and per header, C/C++ (see the C/C++ item just
+  below), and Go, Rust and C# (see their items below that), and no other language: not
+  Swift, Scala, PHP or Ruby.
+  JavaScript is read per package and subpath
   only: an import that binds a whole module (`import * as z`, `import x`, `require`: 63% of
   the import sites measured) is reported at package level and `z.object` is not followed;
   types (`.d.ts`) and the properties of a single exported value (`module.exports = fn`: 153
@@ -200,6 +202,105 @@ plainly:
   - **Across codebases it has one real example.** ffmpeg includes `zlib.h` at 41 sites, and
     the join puts them on zlib's tier A header. No other pair of indexes here includes one
     another's headers, so the cross-index join is otherwise shown on fixtures.
+- **Go exports are read by the language's own rule, with these gaps** (since 2026-12-27) —
+  a module is a `go.mod`, a package is a directory, an exported name starts with a capital
+  letter, and an import is joined to the names the importing file selects (`pkg.Name`).
+  - **Methods and struct fields are not listed or joined.** `client.Chat.New(...)` joins
+    nothing beyond the name that produced `client`. What a codebase uses of a Go library
+    is therefore understated wherever the library is used through values.
+  - **The names an import uses are read from text, not from types.** A `pkg.Name` inside a
+    function where `pkg` is also a parameter, a `:=` or `var` local or a range variable is
+    left out; a shadow declared any other way (a struct field of that name, a named
+    result) is not recognised and would be counted. A dot import (`import . "path"`) is
+    joined at package level only.
+  - **An index with no `go.mod` lists each package directory as a library of its own**,
+    and matches an import by the last two directories of its path where exactly one
+    package ends in them (`[matched by directory]`). None of the indexes built before
+    2026-12-27 holds a `go.mod`; rebuild to have modules named and imports matched by
+    their full path.
+  - **Not read**: build constraints (`//go:build`, `_windows.go`), so names of every
+    platform are listed together; `replace` and `require` lines of `go.mod`; a vendored
+    copy under `vendor/`, which the indexer leaves out; cgo's `//export`; code not
+    formatted by gofmt, where a declaration is not at the start of its line.
+  - **What it was measured on**: two codebases with a `go.mod` (the OpenAI Go SDK: 2
+    modules, 40 packages, 4,943 exported names, and 19 import sites from its examples
+    module resolving 53 names with none not found; a command-line tool with one module
+    and nothing imported across libraries) and one index of book examples without one
+    (124 package directories). The only real join across libraries is between two modules
+    of one repository; a join between two separately built Go indexes is shown on tests'
+    hand-written files only.
+- **Rust exports are read from `pub`, the module tree and `pub use`, with these gaps**
+  (since 2026-12-27) — a crate is a `Cargo.toml` package, a unit is a module reached through
+  `pub mod` from `lib.rs`, and a `use` path is joined to the item it names.
+  - **What a macro generates is not read.** An item written directly in the body of a macro
+    call at module level (`some_macro! { pub enum X { ... } }`) is taken as the module's,
+    and a derive macro is listed under the name its `#[proc_macro_derive(...)]` gives. A
+    name that a macro definition emits is not: on the codebase measured, all 8 names "not
+    found" (of 2,789 joined) are enums written inside a `macro_rules!` definition.
+  - **`#[cfg]` is not evaluated**, except that `#[cfg(test)]` modules are left out: items of
+    every platform and feature are listed together.
+  - **Methods, associated items and trait implementations are not listed or joined.** A
+    path that goes on past an item (`Enum::Variant`) is joined to the item.
+  - **Another crate's re-export is followed only when that crate is among the libraries
+    joined.** `pub use other::Thing` is listed as a re-export at the line that makes it;
+    `pub use other::x::*` is noted on the module and its names are not listed under it.
+    At join time both are followed into `other` if it is in the index or catalog.
+  - **A `use` is joined only for a dependency the importing crate's `Cargo.toml` declares**
+    (or the crate itself). Dependencies inherited some other way, and a dependency renamed
+    in `Cargo.toml` (`alias = { package = "real" }`), are not joined. A path written out
+    in full where it is used (`tauri::Builder::default()`, `#[tauri::command]`) is read
+    like a `use`, and only under the same condition: with no `Cargo.toml` for the
+    importing crate in the index, such paths are not read at all, and what the code uses
+    of a library can be badly understated (one application names its framework in a
+    `use` on 5 lines and in full on 743).
+  - **An index with no `Cargo.toml`** lists each directory that holds `src/lib.rs` as a
+    library named by that directory. A `use` is matched to it by the directory's name
+    only, and only where the name is found there (`[matched by directory]`); a miss is
+    not reported, because the path more likely means a published crate of that name. On
+    the one index measured both ways this finds 140 names where the rebuilt index joins
+    2,789, since most of its crates set a library name that differs from their directory.
+  - **What it was measured on**: one workspace of 119 crates (2,013 files; 255 public
+    modules, 3,951 exported names; 17,054 paths from one crate to another, 13,094 of them
+    in `use` statements: 2,735 names resolved, 42 at module level, 4 restricted, 8 not
+    found), all inside one repository; and one pair of separately built indexes, a
+    single-crate application against the framework it is built on (751 paths, 19 names,
+    all resolved, one of them through the framework's re-export of a second crate). Rust
+    here is rustfmt-formatted code, and the reader depends on an item starting its line.
+- **C# exports are types only, and a `using` is joined by the words in the file** (since
+  2026-12-27) — a library is a `.csproj`, a unit a namespace, an export a `public`
+  top-level type.
+  - **Members and nested types are not read.** A public method, property or nested class
+    is not a row, and a `using` whose namespace is used only for extension methods is
+    reported at package level: the join cannot say which members a file uses.
+  - **The types a `using` brings in are found by name, not by binding.** After `using
+    Acme.Shapes;`, a public type of `Acme.Shapes` counts as used when its name appears in
+    the file as a word outside strings and comments. A local type or a type of another
+    imported namespace with the same name is counted too. An internal type whose name
+    merely appears is not reported; one named outright (`using static`, an alias,
+    `Namespace.Type`) is, as private-or-internal, even where `InternalsVisibleTo` would
+    allow it.
+  - **A namespace is joined to every library that declares it.** Project references,
+    package references and assembly identity are not read, so a `using` of a namespace
+    that two projects both declare (25 of 86 namespaces in the codebase measured are
+    declared in more than one directory) is credited by type name to whichever declares
+    the type, and a project that adds a class to a framework namespace
+    (`Microsoft.Extensions.Hosting`) is joined, at package level, to every `using` of that
+    namespace.
+  - **`global using` is read as a `using` of the file that holds it**, not of the whole
+    project; implicit usings a project file switches on are not read.
+  - **`#if` is not evaluated**: every branch is read. Type forwarding, and source
+    generators' output that is not in the index, are not read.
+  - **An index with no `.csproj`** lists each namespace as a library of its own, so "another
+    library" then means another namespace of what may be one program. None of the indexes
+    built before 2026-12-27 holds a `.csproj`.
+  - **What it was measured on**: one repository with its project files (64 `.csproj`, 489
+    files: 58 libraries, 100 namespaces, 557 public and 66 internal top-level types; 495
+    sites from one project to another: 174 types resolved, 22 usings at package level,
+    none private, restricted or not found) and three indexes without project files (157,
+    71 and 26 namespaces). No pair of separately built C# indexes has been joined; that is
+    shown on tests' hand-written files only. Not-found and private verdicts arise only from
+    a type named outright, which is rare in this code (3 of 495 sites), so "0 not found"
+    says little about what the reader misses.
 - **A detector recognizes its own vocabulary** — every pattern-based catalog (the AI/ML and
   infrastructure detectors, breadcrumbs, referenced resources, the bill of materials'
   dynamic-loading scan, the copyright harvest) matches its own pattern strings, help text and
