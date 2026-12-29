@@ -30,7 +30,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/server.js` — GUI HTTP server: /api JSON routes over loaded indexes, index building, LLM chat and Overview by AI
 - `src/mcp-server.js` — MCP stdio server exposing CodeExam's index-query tools (search, callers, digest, overview, claim candidates) to MCP clients
 - `src/archive.js` — expands ZIP/TAR/GZIP/HAR archives in memory (nested, depth-capped) for --build-index; zip-bomb guards
-- `src/binstrings.js` — extracts printable strings from binaries into indexable .op pseudo-source; C++ demangling optional
+- `src/binstrings.js` — extracts printable strings from binaries into indexable .op pseudo-source, with a Windows binary's import and export tables as comments; C++ demangling optional
 - `src/build-worker.js` — worker thread that runs CodeSearchIndex.buildIndex off the main loop, streaming progress to the parent
 - `src/mechanisms-build-worker.js` — worker thread that runs the mechanisms build (the grouper and the purpose harvester, `buildMechanismsFile`) off the main loop for the GUI's Build button, posting the phase and the outcome to the parent
 - `src/glob.js` — zero-dep glob expander over Node fs supporting `*`, `**`, and `?` for file discovery
@@ -57,7 +57,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/commands/dedup.js` — duplicate reporting: file SHA1, function, near, structural, and string-call fingerprint families
 - `src/commands/digest.js` — --digest / --comments-only: renders mechanical function, class, and file digests with no interpretation
 - `src/commands/exports.js` — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON
-- `src/commands/exports-named.js` — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala and Objective-C (the languages that state their own exports)
+- `src/commands/exports-named.js` — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala, Objective-C and Windows binaries (the languages and files that state their own exports)
 - `src/commands/extract_js_from_binary.js` — dispatches a native binary to its bundler-specific JS extractor (Bun today) and prints the result
 - `src/commands/fingerprint.js` — builds string+call-name fingerprints per function (hash and Jaccard) for bundling-resistant matching
 - `src/commands/graph.js` — --call-tree/--class-tree/--file-map/--file-tree renderers, with Mermaid diagram output
@@ -107,10 +107,11 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/dep-claims.js` — resolves a claim set's dependency graph: depth, parent policy, contribution kind, and a residue report
 - `src/core/distance-helpers.js` — name-token, Jaccard, directory-prefix and file-extension distance functions for dupe/peer scoring
 - `src/core/exports-java.js` — reads what a Java or Kotlin codebase marks as its API, names its libraries, and joins imports to its types
+- `src/core/exports-binary.js` — Windows binaries for the export catalog: a DLL as a library of the names its export table states, and the join of another binary's import table to them
 - `src/core/exports-c.js` — reads what a C or C++ codebase offers through its headers, names its libraries by directory, and joins #include to them
 - `src/core/exports-csharp.js` — C# for the export catalog: projects from .csproj files, namespaces, public top-level types, and the join by using directive
 - `src/core/exports-go.js` — Go for the export catalog: modules from go.mod, packages by directory, capitalised names, internal/ packages
-- `src/core/exports-named.js` — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala, Objective-C), in one shared shape
+- `src/core/exports-named.js` — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala, Objective-C) and for Windows binaries, in one shared shape
 - `src/core/exports-objc.js` — Objective-C for the export catalog: frameworks from podspecs, Xcode targets and module maps, what their public headers declare, and the join by #import
 - `src/core/exports-rust.js` — Rust for the export catalog: crates from Cargo.toml, the module tree from lib.rs, pub items, and re-exports followed inside the crate
 - `src/core/exports-scala.js` — Scala for the export catalog: Maven modules, packages, top-level types, and the join by import, Java files' imports of Scala types included
@@ -138,6 +139,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/multisect.js` — two-phase multi-term intersection search, with per-term file counts and comment-vs-code match weighting
 - `src/core/openai-util.js` — OpenAI-shape helpers: reasoning budget floor, temperature gating, usage/text/finish-reason readers
 - `src/core/overview.js` — builds and renders the fast+deep orientation summary: counts, structure, vocabulary, key files, entry points
+- `src/core/pe-tables.js` — a Windows PE file's import, delay-load import and export tables, read from the bytes; and the comment block that carries them in a .op
 - `src/core/pricing.js` — per-1M rate table for Claude/OpenAI/Gemini plus the USD cost estimator every AI surface shares
 - `src/core/provenance.js` — builds the print-out provenance banner (version, index, command, AI engine) and masks secrets in argv
 - `src/core/providers.js` — cloud-LLM registry (Claude/OpenAI/Gemini) with a resolver that defaults deliberately and fails loud
@@ -256,6 +258,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_embed_reach_score.js` — embed-reach scorer: .npy reading, cosine ranks with ties, best rank across elements, hits within k, the shuffled control pairing, rollup, render and splice
 - `test/test_engine_qualify.js` — engine-qualify scorer: negative/positive pass rules, strongest-per-element rows
 - `test/test_explainability.js` — explainability cell: import gating, kinds, variants, data/prose file skip
+- `test/test_exports_binary.js` — Windows binaries in the export catalog: the import, delay-load and export tables read at build time into the .op, a binary as a library, and the join by DLL and function name
 - `test/test_exports_c.js` — C/C++ exports: headers by tier, marked names, libraries by directory, and the include join
 - `test/test_exports_csharp.js` — C# exports: projects from .csproj, namespaces, public top-level types, and the join by using directive
 - `test/test_exports_go.js` — Go exports: modules from go.mod, packages by directory, capitalised names, and the import join by selected name

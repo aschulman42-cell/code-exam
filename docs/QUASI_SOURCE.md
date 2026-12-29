@@ -91,6 +91,45 @@ The prompt-catalog image in the [README](../README.md) comes from exactly this p
 prompts recovered from the minified `cli.js` inside `claude.exe`, then searched like any
 other code.
 
+## How a `.op` is made, and the two formats under that extension
+
+CodeExam's own `.op` is a virtual file: when `--build-index` meets a binary it makes
+`<binary>.op`, which is kept in the index and never written to disk. `src/binstrings.js`
+(ported from an earlier Python script) makes it, with one pseudo-function of the binary's
+printable strings. Since 2026-12-29, for a Windows PE file (PE32 and PE32+: `.exe`, `.dll`,
+`.sys` and other PE files among the binary extensions), the `.op` also carries the binary's
+import table, delay-load import table and export table, read from the bytes, as comment
+lines ahead of the pseudo-function:
+
+```
+// PE tables: x64 (read from the binary's own import and export tables)
+// imports KERNEL32.dll
+//   CreateFileW
+//   #12
+// delay-imports USER32.dll
+//   MessageBoxW
+// exports as shapes.dll
+//   1 DrawShape
+//   2 OldDraw -> CANVAS.PaintShape
+//   3
+// end PE tables
+```
+
+`#12` is an import by ordinal. Under `exports` each line is the ordinal, the name if there
+is one, and `-> DLL.Name` for a forwarder. A table that points outside the file is left out,
+and a line `// incomplete: <reason>` says so. The lines are comments, so they are searchable
+text and add no function. `--exports` and `--imports` read them
+([`cli.md`](cli.md)). An index built before 2026-12-29 has `.op` files with no block;
+rebuild it from the binaries, which must still be available. Not read: ELF and Mach-O, bound
+imports, the delay-load table in its old address form, the API-set schema, .NET metadata,
+and anything loaded at run time (`LoadLibrary`, `GetProcAddress`).
+
+The other format under the same extension is older, per symbol, and made outside CodeExam by
+a tool chain it does not include: a disassembly (`dumppe -disasm`), an awk script
+(`opstring.awk`) and a Python converter. It has one pseudo-function per symbol, with an
+opcode string and its MD5, and calls marked `// xref`. CodeExam can index and search such
+files as text. It does not read imports or exports from them.
+
 ## The tension CodeExam manages
 
 Merging quasi-source into the main index is what makes it powerful — and it is also what
@@ -136,6 +175,7 @@ solved*.
 
 - **Binary granularity is coarse.** One pseudo-function per binary file — enough to
   search and fingerprint at scale, but there is no call graph *inside* a binary's
-  recovered content.
+  recovered content. The import and export tables say which names one binary takes
+  from another, not which function inside it calls them.
 - **Extraction is format-limited.** JS-in-executable recovery is Bun-only today; the
   other packagers named above are tracked, not built.

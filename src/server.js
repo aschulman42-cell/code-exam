@@ -3601,7 +3601,7 @@ routes['/api/exports'] = (req, res) => {
     const nmRow = rows.find(r => r.named);
     if (nmRow) {
       const d = namedById(nmRow.named);
-      notes.push(`${d.title}: a ${d.words.unit[0]} of ${d.words.library[0]} ${nmRow.library}` +
+      notes.push(`${d.title}: ${/^[aeiou]/i.test(d.words.unit[0]) ? 'an' : 'a'} ${d.words.unit[0]} of ${d.words.library[0]} ${nmRow.library}` +
         (nmRow.manifest ? '.' : ` (named by ${d.words.fallbackUnit}: no ${d.words.manifest} in this index).`) + ` ${d.legend}`);
     }
     if (meta && meta.implicit) {

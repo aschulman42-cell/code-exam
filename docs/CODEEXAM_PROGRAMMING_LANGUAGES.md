@@ -53,7 +53,8 @@ dependency features' own page is [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_M
 - **Quasi-source.** Minified bundles, native binaries (PE, ELF, Mach-O, Java `.class`, WASM,
   Android DEX) and `.har` browser captures are the subject of
   [`QUASI_SOURCE.md`](QUASI_SOURCE.md) and the first section of
-  [`CODEEXAM_INDEXES.md`](CODEEXAM_INDEXES.md).
+  [`CODEEXAM_INDEXES.md`](CODEEXAM_INDEXES.md). Since 2026-12-29 the import and export tables
+  of a Windows PE binary are written into its `.op` and read by `--exports` and `--imports`.
 - **Not indexed by default.** An extension outside the default set is left out of a directory
   build: BrightScript (`.brs`), CUDA (`.cu`, `.cuh`), OpenCL, shaders, Svelte, XMLUI.
   `--add-extensions .brs,.cu` admits them; dependency and build files (`package.json`,
@@ -494,7 +495,7 @@ What stands behind the table, in two kinds.
 - A pattern-less fallback: a file with no table of its own should get no definitions rather than
   the generic C and Python patterns (Spark's `.out` SQL test outputs carry 19,625 invented
   functions, its R and XML files a few dozen).
-- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin, (per package and subpath, since 2026-12-27) JavaScript/TypeScript, (per header, by evidence, since 2026-12-27) C/C++ and (since 2026-12-27) Go, Rust and C#, (since 2026-12-28) Swift and Scala, and (since 2026-12-29) Objective-C;
+- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin, (per package and subpath, since 2026-12-27) JavaScript/TypeScript, (per header, by evidence, since 2026-12-27) C/C++ and (since 2026-12-27) Go, Rust and C#, (since 2026-12-28) Swift and Scala, and (since 2026-12-29) Objective-C (Windows binaries, which are not a language, are read from their export tables since the same day);
   the AI/ML idiom tier for Rust and Go (#108).
 - The constructs the four grammars added on 2026-11-13 recover from (a Kotlin class header whose
   explicit constructor carries a modifier, a Scala brace lambda with a typed parameter, Swift

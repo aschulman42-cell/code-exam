@@ -25,6 +25,7 @@ import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable, noManifestNotes } from '../core/imports.js';
 import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry, isJvmImportRow } from '../core/exports-java.js';
 import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
+import { extractBinaryExports, binaryImportRows } from '../core/exports-binary.js';
 import { joinNamedToCatalog, describeNamedVerdict, isNamedEntry, namedById, NAMED_VERDICTS } from '../core/exports-named.js';
 import { buildCJoinContext, classifyCInclude, classifyCAgainstCatalog, cIncludeRows, cDynamicLoads, cDynamicNote, describeCVerdict, isCEntry, C_JOIN_NOTE } from '../core/exports-c.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
@@ -304,6 +305,21 @@ export function doBom(index, args) {
   if (codeTagNote) console.log(codeTagNote);
 }
 
+/**
+ * Why an index joins nothing to a catalog of Windows binaries: such a library is reached through a binary's import
+ * table, and this index has none. Source code reaches a DLL by an #include and a call (GetModuleHandle, which a
+ * header turns into GetModuleHandleA or W), and no import table says which DLL: that is not joined. Null otherwise.
+ */
+export function binariesNeedTablesNote(index, libraries) {
+  const pe = Object.values(libraries || {}).filter((L) => L && L.language === 'pe').length;
+  if (!pe || binaryImportRows(index).length) return null;
+  const old = extractBinaryExports(index).withoutTables;
+  const total = index.fileLines.size;
+  return `${pe} of them ${pe === 1 ? 'is a Windows binary' : 'are Windows binaries'}, joined only from another binary's import table, and A has none.` +
+    (old < total ? ' A call in source code (GetModuleHandle, which a header turns into GetModuleHandleA or GetModuleHandleW) is not joined to the DLL that exports it.' : '') +
+    (old ? ` A holds ${old} .op file${old === 1 ? '' : 's'} with no tables: built before 2026-12-29, or not Windows PE. Rebuilding from the binaries gives them tables.` : '');
+}
+
 export function doImports(index, args) {
   const file = args.imports;
   // One file, or several read as one (a.json+b.json, @list): catalog-merge-files.
@@ -515,6 +531,8 @@ export function doImports(index, args) {
       ? `  No joined names match --filter '${args.filter}'.`
       : nLibs === 1 ? `  The 1 library in ${file} is not imported by A.`
         : `  None of the ${nLibs} libraries in ${file} is imported by A.`);
+    const why = !args.filter ? binariesNeedTablesNote(index, libraries) : null;
+    if (why) console.log(`  ${why}`);
     const dynOnly = anyC && !args.filter ? cDynamicNote(c.dyn, cLabels) : null;
     if (dynOnly) console.log(`  ${dynOnly}`);
     return;

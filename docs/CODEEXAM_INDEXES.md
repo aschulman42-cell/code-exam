@@ -27,6 +27,12 @@ network log (#161); Fiddler `.saz` captures are planned as well.
   code at the notebook file's own line numbers, with outputs and embedded images left out. The
   build prints how many notebooks kept their line numbers and names any that did not. Details:
   [`CODEEXAM_PROGRAMMING_LANGUAGES.md`](CODEEXAM_PROGRAMMING_LANGUAGES.md#jupyter-notebooks).
+- **Binaries.** A binary is indexed as a virtual `<binary>.op`, never written to disk: one
+  pseudo-function holding its printable strings. Since 2026-12-29, for a Windows PE file, the
+  `.op` also carries the binary's import, delay-load import and export tables as comment lines,
+  which `--exports` and `--imports` read. An index built earlier has no tables and must be
+  rebuilt from the binaries. ELF and Mach-O tables are not read. Details:
+  [`QUASI_SOURCE.md`](QUASI_SOURCE.md).
 - **Extensions.** After a build, CodeExam reports any *text* extensions it found but did **not**
   index by default and tips the `--add-extensions <list>` you'd rebuild with to include them
   (#191); `--extensions` and `--exclude-extensions` set the extension set explicitly. Twelve
@@ -209,9 +215,12 @@ module (Scala). **Objective-C, since 2026-12-29**: a library is a framework as a
 Xcode project or a module map describes it (keyed `objc:<name>`), a header is the unit, and an
 export is what a public header declares; without those files each directory of Objective-C
 headers is a library of its own (`objc:<index>/<directory>`).
+**Windows binaries, since 2026-12-29**: a library is a binary with an export table (keyed
+`pe:<name>`, the file name, or the path when two indexed binaries share it), and its names are
+what the table states. An import is joined by DLL file name and by function name or ordinal.
 No other language has an export reader; the
 table of which language has what is in [`cli.md`](cli.md) under `--exports`. No default
-catalog ships (one covering ten languages would be too partial); you build your own from the libraries you
+catalog ships (one covering ten languages and Windows binaries would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
 Catalogs already written can be combined too (since 2026-12-28): `--merge-catalogs a.json+b.json

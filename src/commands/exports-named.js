@@ -1,4 +1,4 @@
-// exports-named.js — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala and Objective-C (the languages that state their own exports)
+// exports-named.js — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala, Objective-C and Windows binaries (the languages and files that state their own exports)
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -169,7 +169,15 @@ export function doNamedExports(index, args, { d, x }, scope, deps) {
     console.log(`\n  who-uses: ${usedCount} name(s) shown with a user in the catalog, ${unusedCount} shown with none (only names with a user get a line).`);
     for (const l of usedByNotes) console.log(`  ${l}`);
   }
-  if (!listUnits) console.log(`\n  Tip: --exports <${d.words.library[0]}> lists its ${d.words.unit[1]}; --exports <${d.words.unit[0]}> lists the names (the last part of a path is enough).`);
+  if (!listUnits) {
+    // The summary names no export, and --emit-catalog writes them all: say both, so the two do not look at odds.
+    const single = libs.length > 0 && libs.every((l) => l.L.units.size === 1);
+    console.log(`\n  This is a summary: one line for each ${d.words.library[0]}, no names.`);
+    console.log(single
+      ? `  Tip: --exports <${d.words.library[0]}> lists its names (the last part of a path is enough).`
+      : `  Tip: --exports <${d.words.library[0]}> lists its ${d.words.unit[1]}; --exports <${d.words.unit[0]}> lists the names (the last part of a path is enough).`);
+    console.log(`  Tip: --exports --emit-catalog <file> writes every name of every ${d.words.library[0]} here to a catalog file, for --imports <file> on another index.`);
+  }
   else if (!listNames) console.log(`  Tip: --exports <${d.words.unit[0]}> lists the names (the last part of a path is enough); --filter narrows by name.`);
 }
 

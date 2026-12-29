@@ -1,4 +1,4 @@
-// exports-named.js — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala, Objective-C), in one shared shape
+// exports-named.js — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala, Objective-C) and for Windows binaries, in one shared shape
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -44,6 +44,7 @@ import { extractCSharpExports, csImportRows, linkCSharp, resolveCSharpImport } f
 import { extractSwiftExports, swiftImportRows, linkSwift, resolveSwiftImport } from './exports-swift.js';
 import { extractScalaExports, scalaImportRows, linkScala, resolveScalaImport } from './exports-scala.js';
 import { extractObjcExports, objcImportRows, linkObjc, resolveObjcImport } from './exports-objc.js';
+import { extractBinaryExports, binaryImportRows, linkBinaries, resolveBinaryImport } from './exports-binary.js';
 
 const norm = (p) => String(p).replace(/\\/g, '/');
 
@@ -167,8 +168,29 @@ const OBJC = {
     'A word in the file that is also a name of the header is counted as a use of it. The imports of files under Pods/ and Carthage/ are a dependency\'s own and are left out. Methods, properties, macros, prefix headers (.pch) and names a header passes on from the headers it imports are not read.',
 };
 
+// Windows binaries (exports-catalog-binaries-op, 2026-12-29): read from the table block a build writes into a .op.
+const PE = {
+  id: 'pe', title: 'Windows binaries',
+  words: { library: ['binary', 'binaries'], unit: ['export table', 'export tables'], manifest: 'export table', fallbackUnit: 'directory' },
+  read: extractBinaryExports,
+  rows: binaryImportRows,
+  link: linkBinaries,
+  resolve: resolveBinaryImport,
+  join: (unit, name) => (name ? `${unit}!${name}` : unit),
+  show: (libName, v) => (v.name ? v.name : v.unit),
+  legend: 'Windows binaries: a DLL or EXE exports what its export table states, read when the index was built and kept in its .op: each name with its ordinal. ' +
+    'A forwarder names the DLL and function it passes to. An export with no name is listed as #<ordinal>. ' +
+    'An index built before 2026-12-29 has no tables in its .op files and lists no binary until it is rebuilt. ELF and Mach-O files are not read.',
+  joinNote: 'Windows binaries: an import table names a DLL and, for each function, a name or an ordinal; delay-load imports are counted with the rest. ' +
+    'A DLL is matched by file name, and only a copy built for the importer\'s machine (x64, x86, arm64); of several such copies, the one in the importer\'s directory, else none. ' +
+    'An import by ordinal takes its name from the exporter\'s table and is marked [imported by ordinal N]. ' +
+    'An api-ms-win-* or ext-ms-* name is an API set, not a DLL: such an import is matched by function name alone, only when exactly one indexed binary exports that name itself, and is marked [matched by name]; otherwise it is left out. ' +
+    '"not found" (?) is a name or ordinal the DLL as indexed does not export: often another version\'s. ' +
+    'What a program loads at run time (LoadLibrary, GetProcAddress) is in no table and is not joined.',
+};
+
 /** The languages read this way, in the order they are listed. */
-export const NAMED = [GO, RUST, CSHARP, SWIFT, SCALA, OBJC];
+export const NAMED = [GO, RUST, CSHARP, SWIFT, SCALA, OBJC, PE];
 
 /** Whether a name is exported: it is listed and counted. One that exists and is not (pub(crate), internal) is kept only to say so of an import. */
 export const isExported = (rec) => !rec.private;
@@ -361,7 +383,8 @@ export function joinNamed(d, libraries, rows, { ownLibrary = () => false } = {})
 
 /** What follows a joined name in a list, in words. */
 export function describeNamedVerdict(j) {
-  const guess = j.guessed ? '  [matched by directory]' : '';
+  // `guessed` is true for a library matched by its directory name, or the words for another kind of indirect match.
+  const guess = j.guessed ? `  [${j.guessed === true ? 'matched by directory' : j.guessed}]` : '';
   if (j.verdict === 'resolved') return `->  ${j.def}${j.kind ? ` (${j.kind})` : ''}${guess}`;
   if (j.verdict === 'restricted') return `${j.def ? `->  ${j.def}  ` : ''}[${j.marker}]${guess}`;
   if (j.verdict === 'private') return `${j.def ? `->  ${j.def}  ` : ''}(${j.why || 'not exported'})${guess}`;

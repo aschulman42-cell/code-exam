@@ -117,7 +117,8 @@ plainly:
   below), and Go, Rust and C# (see their items below that), and (since 2026-12-28) Swift and
   Scala (see the item *Swift and Scala imports and exports*), and (since 2026-12-29)
   Objective-C (see the item *Objective-C imports and exports*), and no other language: not
-  PHP or Ruby.
+  PHP or Ruby. Since 2026-12-29 the import and export tables of Windows binaries are read too
+  (see the item *Windows binaries: imports and exports*), for the export catalog only.
   JavaScript is read per package and subpath. An import that binds a whole module
   (`import * as z`, `import x`, `require`: 63% of the import sites measured 2026-12-27) is
   followed, since 2026-12-28, to the members the same file uses through the bound name, where
@@ -207,7 +208,8 @@ plainly:
     code and names a literal target that is one of the listed libraries; `--bom` lists them.
   - **Not read at all:** linker version scripts, `#pragma GCC visibility`, C++20 module
     `export` (no index here has a module interface, so it is untested, not just unbuilt),
-    the export table of a built binary, and `.def` files in any index built before
+    the export table of a built binary (read since 2026-12-29 as a library of its own, and
+    not joined to headers), and `.def` files in any index built before
     2026-12-27 (none of the 25 holds one; the reader for them is tested on a fixture only).
   - **Across codebases it has one real example.** ffmpeg includes `zlib.h` at 41 sites, and
     the join puts them on zlib's tier A header. No other pair of indexes here includes one
@@ -439,7 +441,7 @@ plainly:
     `Testing` did it to a JavaScript import of a local `testing/` folder; kept out for
     Swift, not changed for the others.
 - **`--help` for `--exports` has no Swift or Scala paragraph.** It has one for Go, Rust,
-  C# and Objective-C; for Swift and Scala see `--exports` in [`cli.md`](cli.md).
+  C#, Objective-C and Windows binaries; for Swift and Scala see `--exports` in [`cli.md`](cli.md).
 - **Objective-C imports and exports** (since 2026-12-29; before, `.m`, `.mm` and `.pch`
   files were not read for imports, and there was no export reader) — the gaps:
   - **Methods and properties are not rows, and macros are not read.** A file that only
@@ -468,6 +470,31 @@ plainly:
   - **Measured on one small app.** Six open-source frameworks (54 libraries, 294 headers,
     544 names) and headers of iOS 8.1 generated from the binaries with RuntimeBrowser, joined from one app of 27 Objective-C
     files (2026-12-29). No larger Objective-C application has been tried.
+- **Windows binaries: imports and exports** (since 2026-12-29; before, a binary was indexed
+  as its strings only) — the gaps:
+  - **Windows PE only.** ELF and Mach-O tables are not read. Nor are bound imports, the
+    delay-load table in its old address form, or .NET metadata.
+  - **What is loaded at run time is in no table.** `LoadLibrary` and `GetProcAddress` are not
+    joined.
+  - **An API set is not a DLL, and the schema that says which DLL stands behind one is not
+    read.** An `api-ms-win-*` or `ext-ms-*` import is matched by function name, only when
+    exactly one indexed binary exports it, and is otherwise left out. It can name the wrong
+    DLL when the real provider is not indexed: with the 32-bit `kernelbase.dll` not indexed,
+    a 32-bit program's API-set imports matched the 32-bit `kernel32.dll`.
+  - **An export with no name stays a number.** Measured 2026-12-29 on every fourth `.dll`,
+    `.exe` and `.sys` of one Windows 11 machine's System32 and SysWOW64 (1,707 of 1,710
+    read): 4.9% of imported functions are by ordinal, and the exporter's own table named 62%
+    of them where the exporter was present; 36% are exported by ordinal only.
+  - **The version indexed is the one judged.** A name or ordinal that the indexed copy of a
+    DLL does not export is `?`, often another version's.
+  - **`--bom` and `--census-imports` do not count a binary's imports.**
+  - **An index built before 2026-12-29 has no tables.** Rebuild it, with the binaries still
+    available. The older per-symbol `.op` format made outside CodeExam
+    ([`QUASI_SOURCE.md`](QUASI_SOURCE.md)) gives no imports or exports.
+  - **The strings do not stand in for the tables.** Guessing a function's DLL from the order
+    of strings in a strings-only `.op` was tried and dropped (2026-12-29, 759 binaries): right
+    for 6.5% of named imports and wrong for 54%, because most DLL names do not survive into
+    the strings.
 - **C# exports are types only, and a `using` is joined by the words in the file** (since
   2026-12-27) — a library is a `.csproj`, a unit a namespace, an export a `public`
   top-level type.

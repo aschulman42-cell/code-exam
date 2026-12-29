@@ -1403,7 +1403,11 @@ INDEX MANAGEMENT:
                              indexed by NAME in every build; only an explicit
                              --extensions list turns that off.
   --exclude-extensions <exts> Comma-separated extensions to exclude from index
-  --demangler <path>         Path to C++ name demangler (e.g., vc++filt.exe, c++filt)
+  --demangler <path>         Path to C++ name demangler (e.g., vc++filt.exe, c++filt),
+                             used when building an index from binaries: for
+                             their strings, and for the C++ names in a Windows
+                             binary's import and export tables (shown beside
+                             the mangled name, which is kept)
 
 SEARCH:
   --search <query>           Search the index (literal, with subtoken and
@@ -1886,7 +1890,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              -v shows sites and spellings.
   --exports [pkg]            Declared-exports catalog (Python, Java/Kotlin,
                              JavaScript/TypeScript, C/C++, Go, Rust, C#,
-                             Swift, Scala, Objective-C): what each package SAYS its public API is,
+                             Swift, Scala, Objective-C, Windows binaries):
+                             what each package SAYS its public API is,
                              tier-marked and resolved to definition sites.
                              Python: A __all__/@*_export, B __init__
                              re-exports, C heuristic floor. Java/Kotlin: read
@@ -1981,6 +1986,22 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              or module map in the index, each directory of
                              Objective-C headers is its own library, matched
                              by its directory name, and the listing says so.
+                             Windows binaries (since 2026-12-29): a DLL or
+                             EXE is a library of what its export table
+                             states: names with ordinals; a forwarder names
+                             its target; an export with no name is #<n>.
+                             The import, delay-load and export tables are
+                             read when the index is built and written into
+                             the binary's .op as comments, so an older
+                             index lists none until rebuilt. An import is
+                             joined by DLL file name (a copy built for the
+                             same machine) and function name; one by ordinal
+                             takes its name from the exporter's table; an
+                             api-ms-win-* name is an API set, not a DLL, and
+                             is matched by function name only when exactly
+                             one indexed binary exports it. --bom and
+                             --census-imports do not count these imports.
+                             ELF and Mach-O are not read.
   --emit-catalog <file>      With --exports (esp. --multi-index): write the
                              export catalog to a reusable JSON file instead of
                              the console — library-keyed and de-duped (one

@@ -1,4 +1,4 @@
-// binstrings.js — extracts printable strings from binaries into indexable .op pseudo-source; C++ demangling optional
+// binstrings.js — extracts printable strings from binaries into indexable .op pseudo-source, with a Windows binary's import and export tables as comments; C++ demangling optional
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -31,6 +31,7 @@
  */
 
 import { execFileSync } from 'child_process';
+import { readPETables, formatPETables, mangledTableNames } from './core/pe-tables.js';
 
 
 // ========================================================================
@@ -363,7 +364,9 @@ export function processBinary(buf, binaryName, opts = {}) {
   const rawStrings = extractStrings(buf, minLength);
   const rawCount = rawStrings.length;
 
-  if (rawCount === 0) return null;
+  // A Windows binary's own import and export tables (exports-catalog-binaries-op, 2026-12-29).
+  const pe = readPETables(buf);
+  if (rawCount === 0 && !formatPETables(pe).length) return null;
 
   // Extract and demangle C++ names
   let demangledMap = new Map();
@@ -373,6 +376,12 @@ export function processBinary(buf, binaryName, opts = {}) {
       demangledMap = demangleBatch(mangled, demanglerPath);
     }
   }
+  // The names of the tables are demangled too, and shown beside their mangled form (which the join matches on).
+  // They are asked for apart from the strings: a table name need not survive as a string.
+  const tableNames = demanglerPath ? mangledTableNames(pe).filter((n) => !demangledMap.has(n)) : [];
+  const tableDemangled = new Map(demangledMap);
+  for (const [k, v] of demangleBatch(tableNames, demanglerPath)) tableDemangled.set(k, v);
+  const peLines = formatPETables(pe, tableDemangled);
 
   // Filter noise and deduplicate
   const seen = new Set();
@@ -396,9 +405,9 @@ export function processBinary(buf, binaryName, opts = {}) {
     }
   }
 
-  if (filtered.length === 0) return null;
+  if (filtered.length === 0 && !peLines.length) return null;
 
-  const filteredPct = ((1.0 - filtered.length / rawCount) * 100).toFixed(1);
+  const filteredPct = rawCount ? ((1.0 - filtered.length / rawCount) * 100).toFixed(1) : '0.0';
 
   // Generate .op content
   const funcName = makeFuncName(binaryName);
@@ -410,6 +419,8 @@ export function processBinary(buf, binaryName, opts = {}) {
   if (demangledMap.size > 0) {
     lines.push(`// Demangled: ${demangledMap.size} C++ names`);
   }
+  // Comment lines, so the tables are searchable and add no pseudo-function of their own.
+  for (const l of peLines) lines.push(l);
   lines.push('//');
   lines.push(`void ${funcName}() {`);
 
@@ -437,6 +448,8 @@ export function processBinary(buf, binaryName, opts = {}) {
       filteredStrings: filtered.length,
       demangled: demangledMap.size,
       fileSize,
+      peImports: pe ? pe.imports.reduce((n, d) => n + d.fns.length, 0) + pe.delay.reduce((n, d) => n + d.fns.length, 0) : 0,
+      peExports: pe && pe.exports ? pe.exports.names.length : 0,
     },
   };
 }

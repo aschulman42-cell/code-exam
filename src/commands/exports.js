@@ -25,6 +25,7 @@ import { extractJsExports, JS_KEY, jsUsedKey, withJsMembers } from '../core/expo
 import { extractCExports, cUses, C_KEY, isCEntry } from '../core/exports-c.js';
 import { NAMED, namedModels, namedUses } from '../core/exports-named.js';
 import { doNamedExports, namedScoped } from './exports-named.js';
+import { extractBinaryExports } from '../core/exports-binary.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote, mergeCatalogFiles, splitJsonDocuments } from '../core/import-join.js';
@@ -461,10 +462,27 @@ export const EXPORTS_LANGUAGES = [
   ['Go', 'modules (go.mod), by package: names that start with a capital letter; packages under internal/ marked'],
   ['Rust', 'crates (Cargo.toml), by module: pub items in public modules, and what pub use re-exports; #[doc(hidden)] marked'],
   ['C#', 'projects (.csproj), by namespace: public top-level types; internal types kept apart and not listed'],
+  ['Swift', 'targets (Package.swift), by module: public and open top-level names; @_spi names marked'],
+  ['Scala', 'Maven modules (pom.xml), by package: top-level types not written private or protected; private[pkg] marked'],
+  ['Objective-C', 'frameworks (podspec, Xcode project, module map), by header: classes, protocols, categories, enums, typedefs, extern names; private headers marked'],
+  ['Windows binaries', 'DLLs and EXEs, from the export table a build writes into each .op: names, ordinals and forwarders'],
 ];
 
 /** Languages whose imports are read and whose exports are not (yet), with the test for a file of each. */
 const IMPORTS_ONLY = [['C#', isCSharpFile, 'cs'], ['Go', isGoFile, 'go'], ['Rust', isRustFile, 'rust']].filter(([, , id]) => !NAMED.some((d) => d.id === id));
+
+/**
+ * The line for binaries indexed before their tables were written into the .op (2026-12-29), or that are not
+ * Windows PE; null when every .op has tables. Said wherever exports are listed, not only when nothing else is:
+ * an index of source plus old .op files would otherwise list its source and say nothing of its binaries.
+ */
+export function binariesWithoutTablesLine(index) {
+  const bins = extractBinaryExports(index);
+  const n = bins.withoutTables; if (!n) return null;
+  return `This index holds ${n} .op file${n === 1 ? '' : 's'} (binaries as text) with no import or export tables in ${n === 1 ? 'it' : 'them'}` +
+    `${bins.files ? `, beside ${bins.files} that ${bins.files === 1 ? 'has' : 'have'} them` : ''}: ` +
+    'the tables are written when an index is built, since 2026-12-29, and for Windows PE files only. Rebuild the index from the binaries to list their exports and join their imports.';
+}
 
 /** The lines an index with no readable language gets: what is read, and what this index holds instead. */
 export function noExportsLanguageLines(index) {
@@ -479,7 +497,10 @@ export function noExportsLanguageLines(index) {
   const lines = [why.length
     ? `Nothing to list: no Python, Java or Kotlin files, and ${why.join(', and ')}. The exports catalog reads:`
     : `No Python, Java, Kotlin, JavaScript, TypeScript, C, C++${NAMED.map((d) => `, ${d.title}`).join('').replace(/, ([^,]*)$/, ' or $1')} files in this index. The exports catalog reads:`];
-  for (const [lang, what] of EXPORTS_LANGUAGES) lines.push(`  ${lang.padEnd(12)} ${what}`);
+  for (const [lang, what] of EXPORTS_LANGUAGES) lines.push(`  ${lang.padEnd(16)} ${what}`);
+  // Binaries indexed before their tables were written into the .op (2026-12-29), or binaries that are not Windows PE.
+  const old = binariesWithoutTablesLine(index);
+  if (old) lines.push(old);
   if (js) {
     lines.push(`This index holds ${js} JS/TS file${js === 1 ? '' : 's'} and no package.json with a "name", which is what makes JavaScript a library that can be imported by name.`);
     lines.push('Its imports can still be joined to an index that has one: --imports-from <index>, or --imports <catalog>.');
@@ -535,6 +556,7 @@ export function doExports(index, args) {
   if (showC) { gap(); doCExports(index, args, c, scope); }
   const namedDeps = { loadUsedByCatalog, carriedNotes, oldReaderNote, formatUsers: formatJavaUsers };
   named.forEach((m, i) => { if (!(narrowed && namedN[i] === 0 && any)) { gap(); doNamedExports(index, args, m, scope, namedDeps); } });
+  if (!narrowed) { const old = binariesWithoutTablesLine(index); if (old) { gap(); console.log(old); } }
 }
 
 // ---------------------------------------------------------------------------
