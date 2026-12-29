@@ -1,4 +1,4 @@
-// exports-named.js — what --exports and --imports-from print for Go, Rust, C#, Swift and Scala (the languages that state their own exports)
+// exports-named.js — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala and Objective-C (the languages that state their own exports)
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -123,7 +123,8 @@ export function doNamedExports(index, args, { d, x }, scope, deps) {
   let printed = 0; let truncated = false; let usedCount = 0; let unusedCount = 0;
 
   if (!listUnits) {
-    const order = [...libs].sort((a, b) => countNames(b.L) - countNames(a.L) || a.L.name.localeCompare(b.L.name));
+    // The libraries their authors named first, then the ones named by directory; within each, the largest first.
+    const order = [...libs].sort((a, b) => Number(!!b.L.manifest) - Number(!!a.L.manifest) || countNames(b.L) - countNames(a.L) || a.L.name.localeCompare(b.L.name));
     const width = Math.min(56, Math.max(...order.map((l) => l.L.name.length)));
     for (const l of order) {
       if (printed >= cap) { truncated = true; break; }

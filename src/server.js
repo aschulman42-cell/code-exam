@@ -3534,7 +3534,7 @@ routes['/api/exports'] = (req, res) => {
   // exported header. The row carries the evidence for its tier where a Python row
   // carries a dotted path; names marked for export are in the CLI listing.
   const cx = extractCExports(index);
-  // Go, Rust, C# (exports-catalog-go-rust-csharp), Swift, Scala (exports-catalog-swift-scala): a "package" per package, module path or
+  // Go, Rust, C# (exports-catalog-go-rust-csharp), Swift, Scala (exports-catalog-swift-scala), Objective-C (exports-catalog-objective-c): a "package" per package, module path or
   // namespace, a row per name the language says is exported. One under an internal/
   // directory, or otherwise marked as not for outside use, is tier 'R' with its marker.
   const nm = namedRecords(index);

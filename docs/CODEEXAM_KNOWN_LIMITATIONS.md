@@ -110,12 +110,14 @@ plainly:
   a registry) still resolves statically or not at all; CommonJS `require` and non-ESM aliases
   give no import evidence; the digest's silent first-match pick for a bare target is unchanged.
 - **Import / BoM coverage** (#165) — import extraction covers Python, JS/TS, C/C++,
-  Java/Kotlin, C#, Go, Rust and (since 2026-12-28) Swift and Scala, plus the tags of indexed HTML and page templates; export
+  Java/Kotlin, C#, Go, Rust, (since 2026-12-28) Swift and Scala, and (since 2026-12-29)
+  Objective-C source files, plus the tags of indexed HTML and page templates; export
   extraction covers Python, (since 2026-12-26) Java/Kotlin, (since 2026-12-27)
   JavaScript/TypeScript, by evidence and per header, C/C++ (see the C/C++ item just
   below), and Go, Rust and C# (see their items below that), and (since 2026-12-28) Swift and
-  Scala (see the item *Swift and Scala imports and exports*), and no other language: not
-  PHP, Ruby or Objective-C.
+  Scala (see the item *Swift and Scala imports and exports*), and (since 2026-12-29)
+  Objective-C (see the item *Objective-C imports and exports*), and no other language: not
+  PHP or Ruby.
   JavaScript is read per package and subpath. An import that binds a whole module
   (`import * as z`, `import x`, `require`: 63% of the import sites measured 2026-12-27) is
   followed, since 2026-12-28, to the members the same file uses through the bound name, where
@@ -263,7 +265,8 @@ plainly:
   since 2026-12-28) — `--bom --catalog <file>` (`--platform-catalog`) moves an import out of
   `external` when a catalogued library provides a C/C++ header of that name, or is or
   declares a Java/Kotlin package, Python top-level package, JavaScript package, Go module,
-  Rust crate or C# namespace of that name.
+  Rust crate or C# namespace of that name, and (since 2026-12-29) when a catalogued
+  Objective-C framework is the one an external `<Lib/Header.h>` or `@import Lib` names.
   - **`platform` is a label someone applied.** A library reads `platform` when its catalog
     entry was written with `--all-headers` or `--as-platform`, and `catalogued` otherwise.
     Nothing checks that such a library is a platform's. A catalog of a platform's Java
@@ -396,11 +399,13 @@ plainly:
     too. Members, nested types and extensions are not read, so a file that uses a module
     only through extension methods is reported at package level.
   - **Swift: a library is a `Package.swift` target.** An Xcode project's targets are not
-    read (project files are not parsed): its code is grouped by topmost directory, named
+    read for Swift (since 2026-12-29 project files are read for Objective-C frameworks
+    only): its code is grouped by topmost directory, named
     by that directory, and an import seldom matches a directory name. Measured on one
     app: 14 targets from three `Package.swift` files, and 6 directories no target covers.
-    `@_exported import`, a product named differently from its target, `Podfile` and
-    `Cartfile` are not read. `#if canImport` is not evaluated.
+    `@_exported import` and a product named differently from its target are not read, and
+    `Podfile` and `Cartfile` name no Swift library here (since 2026-12-29 `--bom` reads
+    them for dependencies). `#if canImport` is not evaluated.
   - **Swift: the platform list is written by hand.** A module is `stdlib` in `--bom`
     when it is on a list of Swift toolchain and Apple SDK module names; an Apple framework
     the list lacks reads as `external`. A catalog cannot correct this without the SDK's
@@ -433,6 +438,36 @@ plainly:
     that import read as `third-party`. Seen while adding Swift, when a Swift package named
     `Testing` did it to a JavaScript import of a local `testing/` folder; kept out for
     Swift, not changed for the others.
+- **`--help` for `--exports` has no Swift or Scala paragraph.** It has one for Go, Rust,
+  C# and Objective-C; for Swift and Scala see `--exports` in [`cli.md`](cli.md).
+- **Objective-C imports and exports** (since 2026-12-29; before, `.m`, `.mm` and `.pch`
+  files were not read for imports, and there was no export reader) — the gaps:
+  - **Methods and properties are not rows, and macros are not read.** A file that only
+    sends messages to a category's methods is reported at package level.
+  - **An import names a header, so names are found by word.** A word in the file that is
+    also a name of the header counts as a use of it. Names a header passes on from the
+    headers it imports are not joined, and nothing reached only through a prefix header
+    (`.pch`) is credited to the files it covers.
+  - **Which headers are public comes from the build files.** With no podspec, Xcode
+    project or module map, each directory of Objective-C headers is a library named by
+    that directory; demo, example and test directories show up as such libraries (45 of
+    the 54 libraries in the test corpus are directory-named).
+  - **Not joined: imports made by files under `Pods/` or `Carthage/`.** A quoted import
+    of a header name that two libraries share is not judged.
+  - **CocoaPods and Carthage in `--bom`.** A pod whose module name differs from its pod
+    name is not matched; a quoted include of a declared pod's header with no installed
+    copy still reads `internal`; transitive pods listed in `Podfile.lock` count as
+    declared. Not read: `.podspec.json`, `Pods/Manifest.lock`, a podspec's
+    `s.frameworks`, Xcode project framework lists, `Package.resolved`. A pod declared and
+    never imported is not listed (that join is npm and Python only), and `--why-depends`
+    knows nothing of pods. `.build/checkouts`, `SourcePackages/checkouts`,
+    `bower_components`, `vcpkg_installed` and CMake `_deps` still read as the project's
+    own code if indexed.
+  - **The Apple framework list is written by hand.** A framework not on it stays
+    `external`.
+  - **Measured on one small app.** Six open-source frameworks (54 libraries, 294 headers,
+    544 names) and headers of iOS 8.1 generated from the binaries with RuntimeBrowser, joined from one app of 27 Objective-C
+    files (2026-12-29). No larger Objective-C application has been tried.
 - **C# exports are types only, and a `using` is joined by the words in the file** (since
   2026-12-27) — a library is a `.csproj`, a unit a namespace, an export a `public`
   top-level type.
@@ -557,7 +592,7 @@ independently-operable panels that redesign is built toward.
   build, is still the precise parser; these shapes matter for `--regex-parser` builds and for the
   languages without a grammar. Rebuild an existing index to get the new entries.
 - **Which languages have a grammar and which rely on the regex parser**, and what each still
-  misses — Objective-C `.m` files absent from the import census, phantom definitions in R and
+  misses — phantom definitions in R and
   other files with no pattern table of their own, and the constructs the Kotlin, Swift, Scala and
   Objective-C grammars (added 2026-11-13) recover from with error recovery (a Kotlin class header
   whose explicit constructor carries a modifier, a Scala brace lambda with a typed parameter, the

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Andrew Schulman. All rights reserved.
-// test_exports_named.js — the shared catalog, join and who-uses steps for the languages that state their own exports (Go, Rust, C#, Swift, Scala)
+// test_exports_named.js — the shared catalog, join and who-uses steps for the languages that state their own exports (Go, Rust, C#, Swift, Scala; Objective-C has test_exports_objc.js)
 //
 // exports-catalog-go-rust-csharp (2026-12-27). Each language has its own
 // reader (test_exports_go.js and its siblings); what is tested here is what

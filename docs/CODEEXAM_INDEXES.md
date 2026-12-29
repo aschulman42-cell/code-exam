@@ -31,7 +31,8 @@ network log (#161); Fiddler `.saz` captures are planned as well.
   index by default and tips the `--add-extensions <list>` you'd rebuild with to include them
   (#191); `--extensions` and `--exclude-extensions` set the extension set explicitly. Twelve
   extensions joined the default set on 2026-12-27 (`.hh .inl .ipp .tcc .ixx .cppm .mts .cts
-  .pyi .pxd .def .idl`); an index built before then does not contain such files, and
+  .pyi .pxd .def .idl`), and `.pch` (C and Objective-C prefix headers) on 2026-12-29; an index
+  built before the date does not contain such files, and
   `--index-extensions` shows what an index holds. HTML is
   not in the default set, by choice (generated HTML such as docs builds and coverage reports
   is common and large, and the indexer has no per-file size cap); `--bom` and
@@ -48,7 +49,15 @@ network log (#161); Fiddler `.saz` captures are planned as well.
   (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`, Gradle and MSBuild
   project files), lockfiles (`package-lock.json`, `yarn.lock`, `Cargo.lock`, `poetry.lock`,
   `go.sum`, `composer.lock`, ...), build files (`Makefile`, `CMakeLists.txt`, `Dockerfile`,
-  Bazel files, ...) and license documents (`LICENSE`, `COPYING`, `NOTICE`,
+  Bazel files, ...), platform project files (since 2026-12-29: Apple `*.modulemap`,
+  `project.pbxproj`, `*.xcconfig`, `Cartfile.resolved`, `Package.resolved`; Windows `*.sln`,
+  `*.slnx`, `*.vcproj`, `*.vbproj`, `*.fsproj`, `*.vcxitems`, `nuget.config`; Android
+  `gradle.properties`, `gradle-wrapper.properties`, `*.versions.toml`, `Android.bp`,
+  `proguard-rules.pro`, `consumer-rules.pro`; an index built before that date does not hold
+  them. `*.modulemap` and `project.pbxproj` are read by the Objective-C export reader, and
+  `Cartfile.resolved` by `--bom`, as are the Apple manifests `*.podspec`, `Podfile`,
+  `Podfile.lock` and `Cartfile`; nothing reads the rest of this list yet: they are indexed
+  so that they can be searched and shown) and license documents (`LICENSE`, `COPYING`, `NOTICE`,
   `THIRD-PARTY-NOTICES`, `PATENTS`). A `Makefile` or a bare `LICENSE` has no extension at all, so
   no extension flag could reach it; the by-name rule is what makes `--bom`, `--copyrights` and
   the build-file work possible. Only an
@@ -154,7 +163,7 @@ data), then:
   (the **"Used by"** column in the GUI Exports pane), surfacing public surface that nobody imports.
 
 Coverage differs by direction: **import** extraction is multi-language (Python, JS/TS, C, Java,
-C#, Go, Rust, and since 2026-12-28 Swift and Scala), while **export** extraction covers **Python and, since 2026-12-26, Java/Kotlin**
+C#, Go, Rust, since 2026-12-28 Swift and Scala, and since 2026-12-29 Objective-C source files), while **export** extraction covers **Python and, since 2026-12-26, Java/Kotlin**
 (per type, from the code's own API markers; a Java library is a catalog entry keyed
 `java:<library>`, and an import of a type its authors marked as not their stable API gets its own
 verdict, `restricted`), **and, since 2026-12-27, JavaScript/TypeScript** (per package and subpath:
@@ -195,9 +204,14 @@ members and nested types are not read. A `using` names a namespace, so it is joi
 types of that namespace whose names appear in the file, in every library that declares the
 namespace (project and package references are not read). An index with no `.csproj` lists
 each namespace as a library of its own (`cs:<index>/<namespace>`).
+**Swift and Scala, since 2026-12-28**: a library is a `Package.swift` target (Swift) or a Maven
+module (Scala). **Objective-C, since 2026-12-29**: a library is a framework as a podspec, an
+Xcode project or a module map describes it (keyed `objc:<name>`), a header is the unit, and an
+export is what a public header declares; without those files each directory of Objective-C
+headers is a library of its own (`objc:<index>/<directory>`).
 No other language has an export reader; the
 table of which language has what is in [`cli.md`](cli.md) under `--exports`. No default
-catalog ships (one covering seven languages would be too partial); you build your own from the libraries you
+catalog ships (one covering ten languages would be too partial); you build your own from the libraries you
 care about and pass the filename explicitly. The build is *appendable* — re-emitting merges by
 library identity (`--catalog-replace` overwrites) — so one catalog can grow across many libraries.
 Catalogs already written can be combined too (since 2026-12-28): `--merge-catalogs a.json+b.json

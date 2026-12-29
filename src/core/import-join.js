@@ -364,13 +364,14 @@ export const isPlatformEntry = (entry) => !!entry && (entry.wholeTree === true |
  * (isPlatformEntry) and 'catalogued' otherwise. The answer is at library level
  * in every language: a C/C++ header, a Java/Kotlin package, a Python top-level
  * package, a JavaScript package, a Go module, a Rust crate, a C# namespace,
- * a Swift module, a Scala package (which Java imports are asked about too).
+ * a Swift module, a Scala package (which Java imports are asked about too),
+ * an Objective-C framework (`<Lib/Header.h>` and `@import Lib`, since 2026-12-29).
  * (bom-catalog-class-more-languages, 2026-12-28; C/C++ and Java/Kotlin since 2026-12-27.)
  */
 export function catalogPlatformClassifier(catalog) {
   const libs = (catalog && catalog.libraries) || {};
   const add = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
-  const javaPkgs = new Map(); const py = new Map(); const js = new Map(); const goMods = []; const rust = new Map(); const csNs = new Map(); const swift = new Map();
+  const javaPkgs = new Map(); const py = new Map(); const js = new Map(); const goMods = []; const rust = new Map(); const csNs = new Map(); const swift = new Map(); const objc = new Map();
   let hasC = false;
   for (const [key, entry] of Object.entries(libs)) {
     if (!entry) continue;
@@ -386,6 +387,8 @@ export function catalogPlatformClassifier(catalog) {
       } else if (entry.language === 'cs') { for (const ns of Object.keys(entry.units || {})) if (!ns.startsWith('(')) add(csNs, ns, { key, entry }); }
       // Swift: a target is imported by its name. Scala: a package, asked the way a Java package is, by Scala and Java imports alike.
       else if (entry.language === 'swift' && entry.manifest) add(swift, entry.name, { key, entry });
+      // Objective-C: a framework is imported by its name; one named by its directory, by the directory's own name.
+      else if (entry.language === 'objc') add(objc, entry.manifest ? entry.name : String(entry.dir || entry.name).split('/').pop(), { key, entry });
       else if (entry.language === 'scala') { for (const p of Object.keys(entry.units || {})) if (!p.startsWith('(')) add(javaPkgs, p, { key, entry }); }
       continue;
     }
@@ -400,10 +403,27 @@ export function catalogPlatformClassifier(catalog) {
       // "package `torch` of `torch`" says the name twice: the library is named only when it differs from what was matched.
       source: (names.length === 1 && what.includes('`' + names[0] + '`') ? what : `${what} of \`${names.join('`, `')}\``) + `, catalogued from ${from.join(', ')}` };
   };
+  // `<Lib/Header.h>` or `@import Lib`. A library its author named answers before a directory of the same name;
+  // of several directories, the only one holding the header, else none.
+  const objcAnswer = (row, mod) => {
+    if (!objc.size || row.relative) return null;
+    const top = row.objcModule ? mod.split('.')[0] : (mod.includes('/') ? mod.split('/')[0] : null);
+    let hits = top && objc.get(top); if (!hits) return null;
+    const header = row.objcModule ? null : mod.split('/').pop();
+    const named = hits.filter((h) => h.entry.manifest);
+    if (named.length) hits = named;
+    else {
+      if (header) hits = hits.filter((h) => Object.keys(h.entry.units || {}).some((u) => u.split('/').pop() === header));
+      if (hits.length !== 1) return null;
+    }
+    return answer(hits, `framework \`${top}\``);
+  };
   return (row) => {
     if (!row) return null;
     const mod = String(row.module || '');
     if (row.lang === 'c') {
+      const o = objcAnswer(row, mod);
+      if (o) return o;
       if (!hasC) return null;
       const v = classifyCAgainstCatalog(catalog, row);
       if (!v) return null;

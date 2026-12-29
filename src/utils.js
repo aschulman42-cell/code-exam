@@ -294,6 +294,8 @@ export const DEFAULT_EXTENSIONS = new Set([
   // C/C++
   '.c', '.h', '.cpp', '.hpp', '.cc', '.cxx', '.hxx', '.c++', '.h++',
   '.hh', '.inl', '.ipp', '.tcc', '.ixx', '.cppm',
+  // Objective-C / C prefix header: it imports frameworks for every file of a target
+  '.pch',
   // Windows module-definition files (a DLL's EXPORTS list) and IDL: indexed as text
   '.def', '.idl',
   // Python (.ipynb: a Jupyter notebook, converted to its code at build, core/notebook.js;
@@ -354,6 +356,17 @@ export const DEPENDENCY_FILE_RE = new RegExp('^(?:' + [
   'build\\.sbt', 'build\\.zig', 'mix\\.exs', 'mix\\.lock', '.*\\.cabal',
   // Containers, Apple, Dart
   'dockerfile', '.*\\.dockerfile', 'podfile', 'podfile\\.lock', '.*\\.podspec', 'cartfile', 'pubspec\\.lock',
+  // Platform project files (exports-catalog-objective-c, 2026-12-29): the files that say what a library
+  // or app is made of on each platform, none of which has an extension in DEFAULT_EXTENSIONS.
+  // Apple: a module map names a framework and its public headers; an Xcode project (the project.pbxproj
+  // inside a .xcodeproj directory) holds the targets and each header's Public / Private / Project setting.
+  '.*\\.modulemap', 'project\\.pbxproj', '.*\\.xcconfig', 'cartfile\\.resolved', 'package\\.resolved',
+  // Windows / .NET: solutions, and the project files beside .csproj and .vcxproj.
+  '.*\\.sln', '.*\\.slnx', '.*\\.vcproj', '.*\\.vbproj', '.*\\.fsproj', '.*\\.vcxitems', 'nuget\\.config',
+  // Android: Gradle properties, the version catalog, Soong blueprints, and the keep rules a library ships.
+  // (build.gradle.kts and AndroidManifest.xml arrive by extension.)
+  'gradle\\.properties', 'gradle-wrapper\\.properties', '.*\\.versions\\.toml', 'android\\.bp',
+  'proguard-rules\\.pro', 'consumer-rules\\.pro',
 ].join('|') + ')$', 'i');
 
 /** True for a path whose basename is a dependency or build file (see DEPENDENCY_FILE_RE). */

@@ -35,6 +35,15 @@ write('notes.lock', 'not a dependency file\n');
 write('data.sum', 'not go.sum either\n');
 write('LICENSE', 'Apache License\nVersion 2.0\n');
 write('THIRD-PARTY-NOTICES.md', '# Notices\n');
+// Platform project files (exports-catalog-objective-c, 2026-12-29): what names a library on Apple platforms,
+// and their Windows and Android counterparts. An Xcode project is a directory whose name ends .xcodeproj.
+write('ios/Kit/module.modulemap', 'framework module Kit {\n  umbrella header "Kit.h"\n  export *\n}\n');
+write('ios/Kit.xcodeproj/project.pbxproj', '// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n}\n');
+write('win/App.sln', 'Microsoft Visual Studio Solution File, Format Version 12.00\n');
+write('android/gradle/libs.versions.toml', '[versions]\nagp = "8.5.0"\n');
+write('android/gradle.properties', 'android.useAndroidX=true\n');
+write('android/other.properties', 'not a Gradle file\n');
+write('ios/project.pbxproj.bak', 'not a project file\n');
 
 const names = (idx) => [...idx.fileLines.keys()].map((p) => p.replace(/\\/g, '/')).sort();
 
@@ -43,10 +52,17 @@ describe('dependency and build files are indexed by name', () => {
     for (const n of ['Makefile', 'GNUmakefile', 'rules.mk', 'CMakeLists.txt', 'Dockerfile', 'go.mod', 'go.sum', 'Cargo.toml', 'Cargo.lock',
       'package.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'Pipfile', 'Pipfile.lock', 'pyproject.toml', 'poetry.lock',
       'composer.lock', 'Gemfile', 'Gemfile.lock', 'pom.xml', 'build.gradle', 'App.csproj', 'Native.vcxproj', 'packages.config',
-      'BUILD', 'WORKSPACE', 'BUILD.bazel', 'defs.bzl', 'Podfile', 'pubspec.lock', 'mix.exs', 'some/dir/Makefile']) {
+      'BUILD', 'WORKSPACE', 'BUILD.bazel', 'defs.bzl', 'Podfile', 'pubspec.lock', 'mix.exs', 'some/dir/Makefile',
+      // Apple
+      'module.modulemap', 'Kit.private.modulemap', 'project.pbxproj', 'Kit.xcodeproj/project.pbxproj', 'Release.xcconfig', 'Cartfile.resolved', 'Package.resolved', 'Kit.podspec',
+      // Windows / .NET
+      'App.sln', 'App.slnx', 'Old.vcproj', 'Lib.vbproj', 'Lib.fsproj', 'Shared.vcxitems', 'NuGet.Config', 'Directory.Build.props',
+      // Android
+      'gradle.properties', 'gradle-wrapper.properties', 'libs.versions.toml', 'Android.bp', 'proguard-rules.pro', 'consumer-rules.pro', 'settings.gradle']) {
       assert.ok(isDependencyFileName(n), `${n} should be a dependency/build file`);
     }
-    for (const n of ['notes.lock', 'data.sum', 'main.py', 'README.md', 'Makefile.bak', 'build.log', 'config.json', 'lockfile.txt']) {
+    for (const n of ['notes.lock', 'data.sum', 'main.py', 'README.md', 'Makefile.bak', 'build.log', 'config.json', 'lockfile.txt',
+      'project.pbxproj.bak', 'notes.sln.txt', 'other.properties', 'settings.toml', 'main.pro', 'modulemap', 'App.xcodeproj']) {
       assert.ok(!isDependencyFileName(n), `${n} should not be`);
     }
     assert.ok(DEPENDENCY_FILE_RE.flags.includes('i'), 'case-insensitive: BUILD, Makefile, makefile');
@@ -60,7 +76,9 @@ describe('dependency and build files are indexed by name', () => {
   it('a default build admits them beside the source files; look-alikes stay out', async () => {
     const idx = new CodeSearchIndex({ indexPath: path.join(root, '.idx-default') });
     await idx.buildIndex(path.join(root, 'src'), { showProgress: false });
-    assert.deepEqual(names(idx), ['BUILD', 'Cargo.lock', 'Dockerfile', 'LICENSE', 'Makefile', 'THIRD-PARTY-NOTICES.md', 'app/main.py', 'go.mod']);
+    assert.deepEqual(names(idx), ['BUILD', 'Cargo.lock', 'Dockerfile', 'LICENSE', 'Makefile', 'THIRD-PARTY-NOTICES.md',
+      'android/gradle.properties', 'android/gradle/libs.versions.toml', 'app/main.py', 'go.mod',
+      'ios/Kit.xcodeproj/project.pbxproj', 'ios/Kit/module.modulemap', 'win/App.sln']);
   });
 
   it('an explicit --extensions list means exactly that list', async () => {

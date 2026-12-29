@@ -258,7 +258,7 @@ describe('import classification (imports-bill-of-materials resolver)', () => {
     // The report says what it reads (import-reports-coverage-truth): the
     // Mermaid case — a library loaded by a <script> tag — is absent by design,
     // and the output, which travels as a file, must say so itself.
-    assert.match(text, /Coverage: import and include statements in Python, JS\/TS, C\/C\+\+, Java\/Kotlin, C#, Go, Rust, Swift and Scala,/);
+    assert.match(text, /Coverage: import and include statements in Python, JS\/TS, C\/C\+\+, Objective-C, Java\/Kotlin, C#, Go, Rust, Swift and Scala,/);
     assert.match(text, /plus script, stylesheet and importmap tags in indexed HTML/);
     // The stub has JS and no HTML, so the conditional note fires.
     assert.match(text, /No HTML in this index: if the source has pages that load libraries/);
@@ -270,7 +270,7 @@ describe('import classification (imports-bill-of-materials resolver)', () => {
     try { doCensusImports(stub(), { _explicit: new Set() }); } finally { console.log = origLog; }
     const text = out.join('\n');
     assert.match(text, /Import census — \d+ import sites/);
-    assert.match(text, /Coverage: import and include statements in Python, JS\/TS, C\/C\+\+, Java\/Kotlin, C#, Go, Rust, Swift and Scala,/);
+    assert.match(text, /Coverage: import and include statements in Python, JS\/TS, C\/C\+\+, Objective-C, Java\/Kotlin, C#, Go, Rust, Swift and Scala,/);
     assert.match(text, /counted from the tag alone \(#27\)/);
     assert.match(text, /No HTML in this index/);
   });

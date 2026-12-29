@@ -1,4 +1,4 @@
-// exports-named.js — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala), in one shared shape
+// exports-named.js — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala, Objective-C), in one shared shape
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -43,6 +43,7 @@ import { extractRustExports, rustImportRows, linkRust, resolveRustImport } from 
 import { extractCSharpExports, csImportRows, linkCSharp, resolveCSharpImport } from './exports-csharp.js';
 import { extractSwiftExports, swiftImportRows, linkSwift, resolveSwiftImport } from './exports-swift.js';
 import { extractScalaExports, scalaImportRows, linkScala, resolveScalaImport } from './exports-scala.js';
+import { extractObjcExports, objcImportRows, linkObjc, resolveObjcImport } from './exports-objc.js';
 
 const norm = (p) => String(p).replace(/\\/g, '/');
 
@@ -143,8 +144,31 @@ const SCALA = {
     'Members, implicits, givens, export clauses and build.sbt are not read.',
 };
 
+// exports-catalog-objective-c (2026-12-29). Objective-C has no word for "exported": a name is public when the
+// header that declares it is, and the build files say which headers are (src/core/exports-objc.js).
+const OBJC = {
+  id: 'objc', title: 'Objective-C',
+  words: { library: ['framework', 'frameworks'], unit: ['header', 'headers'], manifest: 'podspec, Xcode project or module map', fallbackUnit: 'directory' },
+  read: extractObjcExports,
+  rows: objcImportRows,
+  link: linkObjc,
+  resolve: resolveObjcImport,
+  join: (unit, name) => (name ? `${unit}:${name}` : unit),
+  show: (libName, v) => (v.name ? v.name : v.unit),
+  legend: 'Objective-C: a class, protocol, category, enum, typedef, extern constant or extern function is exported when the header that declares it is public, ' +
+    'and the build says which headers are: the Xcode project\'s Public / Private setting, a podspec\'s source and private header globs, a module map. ' +
+    'A name in a private header is listed apart (R). A category is a row of the library that declares it, written Class (Category), whoever\'s class it extends. ' +
+    'Methods, properties and macros are not read.',
+  joinNote: 'Objective-C: #import <Lib/Header.h> names a library and a header, a quoted import a header (matched by file name when exactly one library has it), @import Lib; a library. ' +
+    'None names a declaration, so the names are the ones of that header that the importing file writes as words; an umbrella header (one that declares nothing itself and imports the library\'s other headers) and @import stand for all of the library\'s public headers. ' +
+    'A category has no name a file writes: it is counted where its own header is imported directly. ' +
+    '"package level" (P) is an import from which no class, protocol or other name is written (methods and macros only, or nothing). ' +
+    '"restricted" (R) is a private header. "private-or-internal" (!) is a project header an Xcode target does not ship. "not found" (?) is a header the library as indexed does not have: often another version\'s. ' +
+    'A word in the file that is also a name of the header is counted as a use of it. The imports of files under Pods/ and Carthage/ are a dependency\'s own and are left out. Methods, properties, macros, prefix headers (.pch) and names a header passes on from the headers it imports are not read.',
+};
+
 /** The languages read this way, in the order they are listed. */
-export const NAMED = [GO, RUST, CSHARP, SWIFT, SCALA];
+export const NAMED = [GO, RUST, CSHARP, SWIFT, SCALA, OBJC];
 
 /** Whether a name is exported: it is listed and counted. One that exists and is not (pub(crate), internal) is kept only to say so of an import. */
 export const isExported = (rec) => !rec.private;

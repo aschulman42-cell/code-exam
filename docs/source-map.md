@@ -46,7 +46,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/commands/build_fp_renames.js` — writes _FP_ display renames into rename_map.json for cross-source fingerprint matches above a threshold
 - `src/commands/callers.js` — --callers/--callees/--most-called/--call-inventory over the index's call graph, with depth and filters
 - `src/commands/carve.js` — --carve clusters|calls: an index's mechanisms under numbered sections and sub-sections, by the likeness of their text or by the calls between them
-- `src/commands/census.js` — --census-imports: ranks import targets (Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift, Scala) across one index or a whole multi-index corpus
+- `src/commands/census.js` — --census-imports: ranks import targets (Python, JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust, Swift, Scala) across one index or a whole multi-index corpus
 - `src/commands/claim.js` — --claim-search: LLM extraction of TIGHT/BROAD multisect terms from claim prose, then runs both searches
 - `src/commands/claim-chart.js` — builds one-row-per-element claim charts merged across targets; CE owns structure, model fills cells
 - `src/commands/locate-embed.js` — --claim-locate --embed-candidates: per claim element, the functions --semantic-search lists first, offered to the locator's pick beside the names its own search found
@@ -57,7 +57,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/commands/dedup.js` — duplicate reporting: file SHA1, function, near, structural, and string-call fingerprint families
 - `src/commands/digest.js` — --digest / --comments-only: renders mechanical function, class, and file digests with no interpretation
 - `src/commands/exports.js` — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON
-- `src/commands/exports-named.js` — what --exports and --imports-from print for Go, Rust, C#, Swift and Scala (the languages that state their own exports)
+- `src/commands/exports-named.js` — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala and Objective-C (the languages that state their own exports)
 - `src/commands/extract_js_from_binary.js` — dispatches a native binary to its bundler-specific JS extractor (Bun today) and prints the result
 - `src/commands/fingerprint.js` — builds string+call-name fingerprints per function (hash and Jaccard) for bundling-resistant matching
 - `src/commands/graph.js` — --call-tree/--class-tree/--file-map/--file-tree renderers, with Mermaid diagram output
@@ -110,7 +110,8 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/exports-c.js` — reads what a C or C++ codebase offers through its headers, names its libraries by directory, and joins #include to them
 - `src/core/exports-csharp.js` — C# for the export catalog: projects from .csproj files, namespaces, public top-level types, and the join by using directive
 - `src/core/exports-go.js` — Go for the export catalog: modules from go.mod, packages by directory, capitalised names, internal/ packages
-- `src/core/exports-named.js` — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala), in one shared shape
+- `src/core/exports-named.js` — the export catalog and import join for languages that state their own exports (Go, Rust, C#, Swift, Scala, Objective-C), in one shared shape
+- `src/core/exports-objc.js` — Objective-C for the export catalog: frameworks from podspecs, Xcode targets and module maps, what their public headers declare, and the join by #import
 - `src/core/exports-rust.js` — Rust for the export catalog: crates from Cargo.toml, the module tree from lib.rs, pub items, and re-exports followed inside the crate
 - `src/core/exports-scala.js` — Scala for the export catalog: Maven modules, packages, top-level types, and the join by import, Java files' imports of Scala types included
 - `src/core/exports-swift.js` — Swift for the export catalog: modules from Package.swift targets, public and open top-level names, and the join by import statement
@@ -258,7 +259,9 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_exports_c.js` — C/C++ exports: headers by tier, marked names, libraries by directory, and the include join
 - `test/test_exports_csharp.js` — C# exports: projects from .csproj, namespaces, public top-level types, and the join by using directive
 - `test/test_exports_go.js` — Go exports: modules from go.mod, packages by directory, capitalised names, and the import join by selected name
-- `test/test_exports_named.js` — the shared catalog, join and who-uses steps for the languages that state their own exports (Go, Rust, C#, Swift, Scala)
+- `test/test_exports_named.js` — the shared catalog, join and who-uses steps for the languages that state their own exports (Go, Rust, C#, Swift, Scala; Objective-C has test_exports_objc.js)
+- `test/test_exports_objc.js` — Objective-C in the export catalog: frameworks from podspecs, Xcode targets and module maps, what their public headers declare, and the join by #import
+- `test/test_bom_objc.js` — --bom and the imports join on Objective-C: source files read, Pods/Carthage, Apple frameworks, CocoaPods manifests
 - `test/test_exports_rust.js` — Rust exports: crates from Cargo.toml, the module tree, pub items and re-exports, and the join by use path
 - `test/test_exports_scala.js` — Scala in the export catalog: Maven modules as libraries, top-level types, the join by import, and the crossing with Java
 - `test/test_exports_swift.js` — Swift in the export catalog: targets of a Package.swift as libraries, public top-level names, and the join by import

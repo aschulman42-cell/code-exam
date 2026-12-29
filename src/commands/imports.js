@@ -73,7 +73,7 @@ export function doBom(index, args) {
   console.log(`Bill of materials — ${index.indexPath}`);
   console.log(`  ${rows.length} import site(s) across ${langLine || 'no extractable files'}\n`);
   if (!rows.length) {
-    console.log('  No imports extracted. Languages covered today: Python, JS/TS, C/C++ #include, Java/Kotlin, C#, Go, Rust, Swift, Scala; plus script/link tags in indexed HTML and page templates.');
+    console.log('  No imports extracted. Languages covered today: Python, JS/TS, C/C++ #include, Objective-C #import, Java/Kotlin, C#, Go, Rust, Swift, Scala; plus script/link tags in indexed HTML and page templates.');
     return;
   }
 
@@ -161,7 +161,7 @@ export function doBom(index, args) {
       console.log(`  --imports ${args.imports} on this command line prints its own report after this one; this bill of materials did not read that catalog.`);
       console.log(`  To class the external imports from it${ask ? ` (${ask} site(s) could be asked about)` : ''}:  --bom --catalog ${args.imports}\n`);
     } else if (ask) {
-      console.log(`  ${ask} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#, Swift, Scala).`);
+      console.log(`  ${ask} of the external site(s) are imports that a catalog of libraries could be asked about (C/C++, Java/Kotlin, Python, JavaScript/TypeScript, Go, Rust, C#, Swift, Scala, Objective-C).`);
       console.log('  If you have the sources or headers of what this code depends on (a Windows SDK Include folder, an Android source tree, node_modules,');
       console.log('  site-packages, a crate or module checkout): index them, write a catalog (--exports --emit-catalog <file>; with --all-headers for a C/C++');
       console.log('  SDK, --as-platform for a platform\'s own libraries), then --bom --catalog <file>. Naming the catalog under --imports on the same line');
@@ -230,9 +230,11 @@ export function doBom(index, args) {
     for (const m of facts.manifests) console.log(`  ${m.file} — ${m.deps.size} declared dependenc${m.deps.size === 1 ? 'y' : 'ies'}`);
   } else {
     console.log('No package manifest indexed — external targets are classified from the import');
-    console.log('lines and the stated lists alone. (package.json, requirements.txt and pom.xml are');
-    console.log('indexed by default; pyproject/Cargo .toml, go.mod, Gradle, .csproj and packages.config');
-    console.log('need --add-extensions .toml,.mod,.gradle,.csproj,.config at build.)');
+    console.log('lines and the stated lists alone. (Manifests read here: package.json, requirements*.txt,');
+    console.log('pyproject.toml, Cargo.toml, go.mod, pom.xml, Gradle, .csproj, .vcxproj, packages.config,');
+    console.log('CMake and Make files, Package.swift, .podspec, Podfile, Podfile.lock, Cartfile and');
+    console.log('Cartfile.resolved; a default build indexes them. An index built before 2026-10-18 may lack');
+    console.log('them: rebuild it.)');
   }
 
   // Resolved by lockfiles (bom-lockfiles-resolved-tree): what gets installed —
@@ -280,7 +282,7 @@ export function doBom(index, args) {
   // here" (Mermaid, loaded by a <script> tag, 2026-10-17) is answered by the
   // coverage line, not by a docs page.
   console.log('');
-  console.log('Coverage: import and include statements in Python, JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift and Scala,');
+  console.log('Coverage: import and include statements in Python, JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust, Swift and Scala,');
   console.log('plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML');
   console.log('and most template types need --add-extensions at build). A file under a vendored');
   console.log('directory (vendor/, third_party/, ...) is skipped at build, so a library loaded from');
@@ -475,7 +477,7 @@ export function doImports(index, args) {
     if (actx.x.cFiles) c.dyn = cDynamicLoads(index);
   }
 
-  // --- Go, Rust, C#, Swift, Scala: by the name the language itself says is exported (exports-named.js).
+  // --- Go, Rust, C#, Swift, Scala, Objective-C: by the name the language itself says is exported (exports-named.js).
   const named = joinNamedToCatalog(index, catalog);
   for (const [k] of NAMED_VERDICTS) verdicts[k] ||= [];
   for (const g of named) for (const j of g.items) verdicts[j.verdict].push(j);
@@ -493,12 +495,14 @@ export function doImports(index, args) {
     byLib.get(j.library).push(j);
   }
   const libsUsed = [...byLib.keys()].sort();
+  const nLibs = Object.keys(libraries).length;
 
   console.log(`Imports join — A: ${index.indexPath}  ->  catalog: ${file} ` +
               `(${Object.keys(libraries).length} libraries)${filterNote}\n`);
   console.log(`  ${namedSites} named + ${qualifiedSites} qualified${anyJava ? ` + ${java.sites} Java/Kotlin` : ''}${anyJs ? ` + ${js.sites} JS/TS` : ''}${anyC ? ` + ${c.sites} C/C++ include` : ''}${named.map((g) => ` + ${g.sites} ${g.d.title}`).join('')} import sites; ` +
-              `${all.length} distinct (library, name) across ${libsUsed.length} catalogued librar` +
-              `${libsUsed.length === 1 ? 'y' : 'ies'}`);
+              `${all.length} distinct (library, name) ` +
+              (libsUsed.length ? `across ${libsUsed.length} catalogued librar${libsUsed.length === 1 ? 'y' : 'ies'}`
+                : `from the ${nLibs === 1 ? '1 library' : `${nLibs} libraries`} in the catalog`));
   console.log(`  verdicts: ${verdicts.resolved.length} resolved, ` +
               `${verdicts.private.length} private-or-internal, ${verdicts.notfound.length} not-found` +
               `${anyJava ? `, ${verdicts.restricted.length} restricted` : ''}` +
@@ -509,7 +513,8 @@ export function doImports(index, args) {
   if (all.length === 0) {
     console.log(args.filter
       ? `  No joined names match --filter '${args.filter}'.`
-      : '  A imports nothing from any catalogued library.');
+      : nLibs === 1 ? `  The 1 library in ${file} is not imported by A.`
+        : `  None of the ${nLibs} libraries in ${file} is imported by A.`);
     const dynOnly = anyC && !args.filter ? cDynamicNote(c.dyn, cLabels) : null;
     if (dynOnly) console.log(`  ${dynOnly}`);
     return;

@@ -38,7 +38,8 @@
  * macro marks names in 13 indexes, an include/ directory exists in 12.
  */
 
-import { extractCImports, isCFile, isSystemHeaderName, dynamicLoads, corpusFacts } from './imports.js';
+import { extractCImports, isCFile, isObjcSourceFile, isSystemHeaderName, dynamicLoads, corpusFacts } from './imports.js';
+import { objcHeaderPaths, headerLinkStubs } from './exports-objc.js';
 
 const norm = (p) => String(p).replace(/\\/g, '/');
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
@@ -104,7 +105,9 @@ export function cIncludeRows(index) {
   const rows = [];
   for (const [fpRaw, lines] of index.fileLines) {
     const fp = norm(fpRaw);
-    if (!isCFile(fp)) continue;
+    // An Objective-C implementation file or prefix header includes C libraries too. (An include of an
+    // Objective-C header is no row of this join: those headers are not in `headers`.)
+    if (!isCFile(fp) && !isObjcSourceFile(fp)) continue;
     for (const r of extractCImports(lines || [], fp, { includeRelative: true })) {
       if (r.linkLib || r.objcModule) continue;
       rows.push({ ...r, file: fp, module: norm(r.module) });
@@ -126,10 +129,13 @@ export function extractCExports(index) {
   const files = [...index.fileLines.keys()].map((k) => [norm(k), index.fileLines.get(k) || []]);
   const cFiles = files.filter(([p]) => isCFile(p));
   const headers = new Map(); const byBase = new Map(); const fileLibrary = new Map(); const fileSet = new Set();
+  // A header that is Objective-C (an @interface, a #import) is read by exports-objc.js and is not listed here as well.
+  // Nor is a link to a header (a symbolic link an archive stored as a one-line file) a header.
+  const objcOwn = new Set([...objcHeaderPaths(index), ...headerLinkStubs(index)]);
   for (const [p] of cFiles) {
     fileSet.add(p); fileLibrary.set(p, dirOf(p));
     const b = baseOf(p).toLowerCase(); if (!byBase.has(b)) byBase.set(b, []); byBase.get(b).push(p);
-    if (isCHeader(p)) headers.set(p, { path: p, dir: dirOf(p), base: baseOf(p), tier: null, why: null, names: [] });
+    if (isCHeader(p) && !objcOwn.has(p)) headers.set(p, { path: p, dir: dirOf(p), base: baseOf(p), tier: null, why: null, names: [] });
   }
 
   // --- Export macros: a #define whose body holds a marker, then any #define whose body is such a macro.

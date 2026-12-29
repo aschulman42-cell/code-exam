@@ -78,12 +78,12 @@ as `class` entries). Issue numbers are the open issues that name the language.
 |---|---|---|---|---|---|---|---|---|
 | C | `.c`, `.h` (`.h` goes to the C++ grammar) | grammar | functions, structs, macro-defined and attribute-prefixed names; exact spans | `#include`; `CMakeLists.txt`, `*.cmake`, `Makefile`, `*.mk`, `*.vcxproj` | struct/enum/union/typedef · C family (with `.m`, `.mm`, `.cu`) · no | kernels (CUDA, Triton); endpoint URLs | x264 (85 `.c` + 43 `.h`: 1,813 fn); zlib (43 + 22: 753 fn); llama.cpp | #287, #65, #68, #88 |
 | C++ | `.cpp`, `.hpp`, `.cc`, `.cxx`, `.hxx`, `.c++`, `.h++`, `.h`; since 2026-12-27 also `.hh`, `.inl`, `.ipp`, `.tcc`, and the C++20 module interfaces `.ixx`, `.cppm` | grammar | classes, methods, constructors, templates, Google Test macros | as C | as C · C family · no | as C | llama.cpp (566 `.cpp`, 233 `.h`, 32 `.hpp`: 21,000 fn); Notepad++ (415 `.cxx`, 182 `.hpp`, 127 `.cpp`, 315 `.h`: 23,100 fn); Chromium (195K files) | #287, #65, #60 |
-| Objective-C / C++ | `.m` (sniffed for Objective-C; a MATLAB `.m` stays at the regex tier), `.mm` | grammar (since 2026-11-13) | `@interface` and `@implementation` as the class, `@protocol`, methods by full selector (`Person::sayHelloTo:withPrefix:`), categories under their class, C functions, structs with bodies | **not read**: the census skips `.m` and `.mm`; headers' `#import` and `@import` are read as C | C family (struct/enum) · C family · no | endpoint URLs (the kernel detector gates on C and C++ extensions, not `.m`) | llama.cpp (2 `.m`: 76 fn, 13 types); Scintilla's Cocoa layer (5 `.mm`: 418 fn, 138 selector-named; the grammar recovers from the C++ in all five) | — |
+| Objective-C / C++ | `.m` (sniffed for Objective-C; a MATLAB `.m` stays at the regex tier), `.mm`; since 2026-12-29 also prefix headers `.pch` | grammar (since 2026-11-13) | `@interface` and `@implementation` as the class, `@protocol`, methods by full selector (`Person::sayHelloTo:withPrefix:`), categories under their class, C functions, structs with bodies | `#import`, `#include` and `@import` in `.h`, and since 2026-12-29 in `.m`, `.mm` and `.pch`; `*.podspec`, `Podfile`, `Podfile.lock`, `Cartfile`, `Cartfile.resolved` | C family (struct/enum) · C family · per framework and public header (since 2026-12-29) | endpoint URLs (the kernel detector gates on C and C++ extensions, not `.m`) | llama.cpp (2 `.m`: 76 fn, 13 types); Scintilla's Cocoa layer (5 `.mm`: 418 fn, 138 selector-named; the grammar recovers from the C++ in all five) | — |
 | Java | `.java` | grammar | classes, interfaces, enums, methods, constructors | `import`; `pom.xml`, `*.gradle`, `*.gradle.kts` | enum/interface/record · JVM family · no | endpoint URLs | Media3/ExoPlayer (2,433 files: 57,995 fn, 5,852 types); Android 1.5 platform (10,101 files: 150,976 fn); Spark (1,360 files) | #60, #287 |
 | Kotlin | `.kt`, `.kts` | grammar (since 2026-11-13) | classes (data, sealed, enum), interfaces, objects and companion objects, functions under their class, secondary constructors, extension functions under their receiver (`View::fadeIn`, the receiver kept as a field); the regex table's extras merged in | `import` (via the Java extractor); `*.gradle.kts` | enum/interface/record · JVM family · no | endpoint URLs | Architecture Components samples (263 `.kt`: 963 fn, 331 types, 23 extension functions none misfiled); Media3 (161 `.kt`); OpenAI Java SDK, Kotlin source (2,741 `.kt`: 120,156 fn, 10,076 types; grammar recovery in 1,143 files) | — (grammar gap, below) |
 | Scala | `.scala` (`.sc` parses too but is not default) | grammar (since 2026-11-13) | classes, case classes, objects, case objects and traits as types with their kind; `def`s under their type, nested `def`s included; the regex table's extras merged in | `import` in its Scala 2 and 3 forms (since 2026-12-28); `pom.xml`; `build.sbt` admitted by name but not parsed | none · JVM family · top-level types per Maven module and package (since 2026-12-28) | endpoint URLs | Apache Spark's `sql/catalyst` module (1,164 `.scala`: 18,296 fn, 4,361 types; grammar recovery in 173 files); the whole Spark tree at the regex tier before: 6,374 `.scala`, 67,859 fn | — |
 | Groovy | `.groovy` | generic | the C and Python patterns; little found | not read; `build.gradle` is read as a manifest | none · JVM family · no | endpoint URLs | — | — |
-| Swift | `.swift` | grammar (since 2026-11-13) | struct, class, enum, actor and protocol as types with their kind; `func`, `init`, `deinit`, `subscript`; computed properties as functions (`ContentView::body`); extension members under the extended type; the regex table's extras merged in | `import` (since 2026-12-28); `Package.swift` for targets and dependencies; `Podfile` admitted by name but not parsed; run-time loads read | enum/struct/protocol · own family · public top-level names per `Package.swift` target (since 2026-12-28) | endpoint URLs | SwiftUI Tutorials (86 files: 263 fn of which 164 computed properties, 169 types); OpenClaw's apps (463 files: 4,169 fn of which 656 computed properties, 1,306 types; grammar recovery in 35 files) | — |
+| Swift | `.swift` | grammar (since 2026-11-13) | struct, class, enum, actor and protocol as types with their kind; `func`, `init`, `deinit`, `subscript`; computed properties as functions (`ContentView::body`); extension members under the extended type; the regex table's extras merged in | `import` (since 2026-12-28); `Package.swift` for targets and dependencies; `Podfile` and `Cartfile` dependencies (since 2026-12-29); run-time loads read | enum/struct/protocol · own family · public top-level names per `Package.swift` target (since 2026-12-28) | endpoint URLs | SwiftUI Tutorials (86 files: 263 fn of which 164 computed properties, 169 types); OpenClaw's apps (463 files: 4,169 fn of which 656 computed properties, 1,306 types; grammar recovery in 35 files) | — |
 | JavaScript | `.js`, `.mjs`, `.cjs`, `.jsx` (`.coffee`, `.hbs` go to the regex tier) | grammar | functions, arrows, generators, methods, class fields, classes; member-assignment definitions (#283) from the regex side, merged in | `import`, `require`, dynamic `import()`; `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`; `<script>` tags in HTML | none · JS family · no | idiom tier (SDK clients, LangChain, endpoints) | CodeExam itself (215 `.js` + 24 `.mjs`: 3,314 fn); DevOps samples (1,625 `.js`: 13,448 fn); minified bundles, see [`QUASI_SOURCE.md`](QUASI_SOURCE.md) | #283, #352 |
 | TypeScript | `.ts`, `.tsx` (own grammar); `.mts`, `.cts` since 2026-12-27 | grammar | as JavaScript, plus interfaces and type aliases as types | as JavaScript | interface/enum/type · JS family · no | idiom tier | OpenClaw (3,442 `.ts`: 12,005 fn); llama.cpp's web UI (283 `.ts`) | #352 |
 | Python | `.py`, `.pyw` (`.pyx` generic); since 2026-12-27 type stubs `.pyi` (as Python) and Cython declarations `.pxd` (generic); `.ipynb` notebooks, converted to their code at build (since 2026-12-23, [below](#jupyter-notebooks)) | grammar | `def`, `async def`, `class`, decorated definitions; indentation ends in the regex tier | `import`, `from … import`; `requirements*.txt`, `constraints.txt`, `pyproject.toml`; `poetry.lock`, `Pipfile.lock`; cross-index resolution (`--imports-from`) | none · Python family · **yes**: `__all__`, `@keras_export`, `__init__` re-exports (#153) | idiom tier: models, layers, training, inference, pipelines, LLM calls, agents | Spark (1,453 `.py`: 23,277 fn); the AI/ML framework trees on [`DETECTING_AI_ML.md`](DETECTING_AI_ML.md) (PyTorch, Transformers, Keras, scikit-learn, LangChain, …) | #234 |
@@ -175,7 +175,8 @@ a stored property, and a closure held in a `let`, are not definitions. An **`ext
 is not a second type entry: its members belong to the type it extends (`Store::add`), which is
 what a reader asking for Store's code wants. Imports are read since 2026-12-28 (`import SwiftUI`,
 `@testable import`, `import struct M.Name`), and so is `Package.swift`, for its targets and
-its dependencies; `Podfile` is admitted by name but not parsed. Exports are read too, per
+its dependencies; since 2026-12-29 `Podfile`, `Podfile.lock` and `Cartfile` are read for
+dependencies too. Exports are read too, per
 target: see `--exports` in `docs/cli.md`. Run-time loads such as `dlopen` are read as before. The data-structure detector takes `enum`,
 `struct` and `protocol` on the Java patterns.
 
@@ -207,12 +208,18 @@ sniffed** (a directive such as `#import` or `@interface`, or a Foundation type, 
 lines) and a MATLAB `.m` goes to the regex tier as every `.m` did before; `.mm` always takes the
 grammar. Headers (`.h`) go to the C++ grammar, as in any C project, and a header's `#import` and
 `@import Module;` lines are read as includes, with Apple's framework names classified as platform
-SDK. The gap that remains is the implementation files: **the import census does not read `.m`
-or `.mm`**, because the C-file test that routes a file to the C import extractor lists `.c`,
-`.h`, `.cc`, `.hh`, `.cpp`, `.hpp`, `.cxx`, `.hxx`, `.inl` (and since 2026-12-27 `.ipp`, `.tcc`,
-`.ixx`, `.cppm`) and not the Objective-C extensions.
-llama.cpp's `ggml-metal.m` imports `<Metal/Metal.h>`, the line is in the index, and the census
-has no Metal row. Run-time loads are read from `.m` and `.mm`.
+SDK. **Since 2026-12-29 `.m`, `.mm` and `.pch` files are read for `#import`, `#include` and
+`@import` too**, so the import census and the bill of materials see the implementation files (on
+one small app the site count went from 174 to 393; a `.m` with no import line, such as MATLAB, is
+not counted). Run-time loads are read from `.m` and `.mm`. A `.pch` is a default extension since
+the same day; an older index needs a rebuild.
+
+**Exports are read since 2026-12-29**, per framework and public header: a framework is what a
+`.podspec`, an Xcode project or a module map describes, and without those files each directory
+of Objective-C headers is a library of its own. Classes, protocols, categories, enums, typedefs,
+extern constants and extern functions are listed; methods, properties and macros are not. A `.h`
+holding Objective-C marks (`@interface`, `#import`, `NS_ENUM` and the like) is read by this
+reader and no longer also by the C/C++ export reader. See `--exports` in `docs/cli.md`.
 
 Before and after on the same files, 2026-11-13:
 
@@ -462,7 +469,8 @@ What stands behind the table, in two kinds.
   categories, and the `.m` sniff. `test/test_treesitter_c_names.js` covers C and C++ naming.
   `test/test_imports.js` covers Java and Kotlin imports, C#, Go and Rust with their manifests
   and lockfiles (Swift and Scala imports are in `test/test_imports_swift_scala.js`, their exports in
-  `test/test_exports_swift.js` and `test/test_exports_scala.js`), Objective-C `#import` and `@import` as lines (not the `.m` routing), HTML, and
+  `test/test_exports_swift.js` and `test/test_exports_scala.js`), Objective-C `#import` and `@import` as lines (the `.m` routing is in
+  `test/test_bom_objc.js`, the Objective-C exports in `test/test_exports_objc.js`), HTML, and
   the lockfile readers. `test/test_data_structs.js` covers the data-structure patterns.
   `test/test_lean_patterns.js` covers the Lean table: every declaration kind by keyword, names
   with dots, primes and Unicode, ends by indentation, an attribute on its own line, an indented
@@ -480,15 +488,13 @@ What stands behind the table, in two kinds.
 
 ## What is not done
 
-- Readers for `Podfile` (Swift) and `build.sbt` (Scala), whose imports and exports are otherwise
-  read since 2026-12-28; and Ruby's import extractor (`require`, `Gemfile`).
-- Routing `.m` and `.mm` files to the C import extractor, so Objective-C implementation files'
-  `#import` lines reach the census and the bill of materials.
+- A reader for `build.sbt` (Scala), whose imports and exports are otherwise read since
+  2026-12-28; and Ruby's import extractor (`require`, `Gemfile`).
 - Pattern tables for R and BrightScript; `.brs` in the default extension set.
 - A pattern-less fallback: a file with no table of its own should get no definitions rather than
   the generic C and Python patterns (Spark's `.out` SQL test outputs carry 19,625 invented
   functions, its R and XML files a few dozen).
-- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin, (per package and subpath, since 2026-12-27) JavaScript/TypeScript, (per header, by evidence, since 2026-12-27) C/C++ and (since 2026-12-27) Go, Rust and C#, and (since 2026-12-28) Swift and Scala;
+- Data structures for Python, JavaScript, Scala, PHP and Ruby; exports for anything but Python, Java/Kotlin, (per package and subpath, since 2026-12-27) JavaScript/TypeScript, (per header, by evidence, since 2026-12-27) C/C++ and (since 2026-12-27) Go, Rust and C#, (since 2026-12-28) Swift and Scala, and (since 2026-12-29) Objective-C;
   the AI/ML idiom tier for Rust and Go (#108).
 - The constructs the four grammars added on 2026-11-13 recover from (a Kotlin class header whose
   explicit constructor carries a modifier, a Scala brace lambda with a typed parameter, Swift
@@ -498,8 +504,8 @@ What stands behind the table, in two kinds.
 
 ## Sources
 
-The cells were read from: `src/utils.js` (`EXT_TO_LANG` 119–138, `DEFAULT_EXTENSIONS`
-288–317, `TEXT_EXTENSIONS` 319, `DEPENDENCY_FILE_RE` 331–348);
+The cells were read from: `src/utils.js` (`EXT_TO_LANG` 119–143, `DEFAULT_EXTENSIONS`
+293–328, `TEXT_EXTENSIONS` 330, `DEPENDENCY_FILE_RE` 342–370);
 `src/core/TreeSitterParser.js` (`looksObjectiveC` 73, `GRAMMAR_FILES` 81–109, `EXT_TO_TS_LANG`
 112–132, and the four extractors at the end of the class);
 `src/core/CodeSearchIndex.js` (`_getPatternsForExt` 2723–3002, the pattern tables and the

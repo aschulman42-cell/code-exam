@@ -25,7 +25,7 @@
 import fs from 'fs';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
-import { extractImports, isCFile } from '../core/imports.js';
+import { extractImports, isCFile, isObjcSourceFile } from '../core/imports.js';
 import { buildCJoinContext, classifyCInclude, cIncludeRows, cDynamicLoads, cDynamicNote, cLibraryLabels, cWeakAngleNote, describeCVerdict, C_VERDICTS, C_JOIN_NOTE } from '../core/exports-c.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
@@ -195,7 +195,7 @@ export function doImportsFrom(index, args) {
     javaJoin && { sites: javaJoin.totalSites, render: () => renderJavaJoin(index, bPath, jctx, javaJoin, args) },
     jsJoin && { sites: jsJoin.totalSites, render: () => renderJsJoin(index, bPath, jsctx, jsJoin, args) },
     cJoin && { sites: cJoin.totalSites, render: () => renderCJoin(index, bPath, cctx, cJoin, args) },
-    // B's Go, Rust, C#, Swift or Scala, if any: joined by the name the language says is exported (exports-named.js).
+    // B's Go, Rust, C#, Swift, Scala or Objective-C, if any: joined by the name the language says is exported (exports-named.js).
     ...namedModels(B).map(({ d }) => { const nj = joinNamedIndexes(index, B, d); return { sites: nj.totalSites, render: () => renderNamedJoin(index, bPath, d, nj, args) }; }),
   ].filter(Boolean);
   if (roots.aliases.size === 0) {
@@ -306,7 +306,8 @@ function joinC(index, B, cctx) {
   const jj = new Map();
   let totalSites = 0; let ownSites = 0; let cFiles = 0;
   const stats = {};
-  for (const fp of index.fileLines.keys()) if (isCFile(norm(fp))) cFiles++;
+  // The files the include rows are read from (cIncludeRows): C/C++, and Objective-C implementation files and prefix headers.
+  for (const fp of index.fileLines.keys()) if (isCFile(norm(fp)) || isObjcSourceFile(norm(fp))) cFiles++;
   for (const row of cIncludeRows(index)) {
     const own = classifyCInclude(actx, row, same ? { stats } : {});
     let v;

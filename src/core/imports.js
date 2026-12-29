@@ -186,6 +186,13 @@ export function extractImports(index, opts = {}) {
 // files" while holding a JS-dialect corpus).
 export function isJsFile(filepath) { return /\.(?:jsx?|tsx?|mjs|cjs|mts|cts|xs)$/i.test(filepath); }
 export function isCFile(filepath) { return /\.(?:c|h|cc|hh|cpp|hpp|cxx|hxx|inl|ipp|tcc|ixx|cppm)$/i.test(filepath); }
+/**
+ * Objective-C / C++ implementation files and prefix headers (.pch), read for
+ * their #import / #include / @import lines. Kept apart from isCFile, which the
+ * C export reader also uses. Until 2026-12-29 --bom read an Objective-C
+ * project's headers only.
+ */
+export function isObjcSourceFile(filepath) { return /\.(?:m|mm|pch)$/i.test(filepath); }
 /** COM / MIDL interface definitions: indexed as text, read for their own import statement. */
 export function isIdlFile(filepath) { return /\.idl$/i.test(filepath); }
 export function isJavaFile(filepath) { return /\.(?:java|kt|kts)$/i.test(filepath); }
@@ -719,6 +726,11 @@ export function extractFileImports(lines, filepath, opts = {}) {
   if (isPythonFile(filepath)) return extractPythonImports(lines, filepath, opts).map((r) => ({ lang: 'py', ...r }));
   if (isJsFile(filepath)) return extractJsImports(lines, filepath, opts);
   if (isCFile(filepath)) return extractCImports(lines, filepath, opts);
+  if (isObjcSourceFile(filepath)) {
+    // A .m file may be MATLAB: one with no such line is not counted as a C file.
+    const got = extractCImports(lines, filepath, opts);
+    return got.length ? got : null;
+  }
   if (isJavaFile(filepath)) return extractJavaImports(lines, filepath);
   if (isCSharpFile(filepath)) return extractCSharpImports(lines, filepath);
   if (isHtmlFile(filepath) || isTemplateFile(filepath)) return extractHtmlImports(lines, filepath, opts);
@@ -1130,14 +1142,101 @@ const WINDOWS_SYSTEM_LIBS = new Set(('kernel32 user32 gdi32 advapi32 shell32 ole
   + ' uuid dbghelp netapi32 userenv mpr opengl32 glu32 dsound ddraw dinput8 xinput d3d9 d3d11 dxgi msimg32'
   + ' gdiplus wtsapi32 pdh powrprof cfgmgr32').split(' '));
 
-// ObjC `@import <Module>;` — the common Apple platform modules. A module not
-// on the list stays external and says so; the list is the whole vocabulary.
+// ObjC `@import <Module>;` and `#import <Module/Header.h>` — the common Apple
+// platform frameworks. A name not on the list stays external and says so; the
+// list is the whole vocabulary (`<ATen/...>` looks like a framework and is not).
 const APPLE_FRAMEWORKS = new Set(('Foundation UIKit AppKit CoreFoundation CoreGraphics CoreData CoreMedia'
   + ' CoreVideo CoreAudio CoreLocation CoreText CoreImage AVFoundation AVKit QuartzCore Security'
   + ' SystemConfiguration Metal MetalKit MapKit WebKit StoreKit CloudKit HealthKit HomeKit GameKit SpriteKit'
   + ' SceneKit ARKit Photos PhotosUI Contacts EventKit MessageUI SafariServices UserNotifications Network'
   + ' Combine SwiftUI ObjectiveC Darwin os simd Accelerate AudioToolbox VideoToolbox MediaPlayer CallKit'
-  + ' Intents WidgetKit').split(' '));
+  + ' Intents WidgetKit XCTest AssetsLibrary ImageIO MobileCoreServices CoreServices WatchKit WatchConnectivity'
+  + ' CommonCrypto CFNetwork Cocoa Carbon IOKit ApplicationServices CoreBluetooth CoreMotion CoreML CoreMIDI'
+  + ' CoreTelephony CoreSpotlight Vision PDFKit PassKit PushKit Social Accounts AdSupport AuthenticationServices'
+  + ' LocalAuthentication AddressBook AddressBookUI ContactsUI EventKitUI GLKit OpenGL OpenGLES GameController'
+  + ' GameplayKit iAd Messages NotificationCenter QuickLook UniformTypeIdentifiers JavaScriptCore').split(' '));
+
+// Apple SDK headers that no framework name covers: C system headers, met as
+// angle includes (bom-and-join on Objective-C, 2026-12-29).
+const APPLE_SDK_HEADERS = new Set('TargetConditionals.h Availability.h AvailabilityMacros.h'.split(' '));
+const APPLE_SDK_DIRS = new Set('objc libkern mach dispatch os'.split(' '));
+
+/**
+ * Where a dependency manager put a file, or null: CocoaPods installs under
+ * `Pods/<name>/` (public header links under `Pods/Headers/<kind>/<name>/`),
+ * Carthage under `Carthage/Checkouts/<name>/` and `Carthage/Build/.../<name>.framework/`.
+ * The directory names are matched in this exact case.
+ */
+function _installedAt(p) {
+  const m = /(?:^|[\/!])(Pods|Carthage\/(?:Checkouts|Build))\//.exec(p);
+  if (!m) return null;
+  const start = m.index + m[0].length;
+  const rest = p.slice(start).split('/');
+  let n = 0;                                   // index in `rest` of the library's directory
+  if (m[1] === 'Pods') {
+    if (rest[0] === 'Headers') n = 2;
+    else if (rest[0] === 'Target Support Files') n = 1;
+  } else if (m[1] === 'Carthage/Build') {
+    n = rest.findIndex((s) => /\.(?:xc)?framework$/i.test(s));
+  }
+  if (n < 0 || rest.length < n + 2) return null;   // a file beside the libraries (Pods/Manifest.lock)
+  const lib = rest[n].replace(/\.(?:xc)?framework$/i, '');
+  const dir = p.slice(0, start - 1 - (m[1] === 'Pods' ? 0 : m[1].length - 'Carthage'.length));
+  return { lib, dir, key: _pkgKey(lib), by: m[1] === 'Pods' ? 'CocoaPods' : 'Carthage', root: p.slice(0, start) + rest.slice(0, n + 1).join('/') };
+}
+
+const POD_MANIFEST_RE = /^(?:.*\.podspec|podfile|podfile\.lock|cartfile|cartfile\.resolved)$/i;
+
+/** The name a podspec gives its own pod, or null. */
+function _podspecName(lines) {
+  for (const l of lines || []) {
+    const m = /^\s*[A-Za-z_]\w*\.name\s*=\s*['"]([^'"\/]+)['"]/.exec(String(l));
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Pod and Carthage dependency names declared by one manifest. The pod name is
+ * the part before `/` (a subspec). The project's own pod — a podspec's own
+ * name, or one a Podfile takes from a local path — is not a dependency.
+ */
+function _podDeps(base, lines) {
+  const names = new Set(), own = new Set();
+  const pod = (s) => String(s).split('/')[0].trim();
+  const clean = (lines || []).map((l) => String(l).replace(/\r+$/, ''));
+  if (/\.podspec$/.test(base)) {
+    const self = _podspecName(clean);
+    if (self) own.add(self);
+    for (const l of clean) {
+      const m = /^\s*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.dependency[\s(]+['"]([^'"]+)['"]/.exec(l);
+      if (m) names.add(pod(m[1]));
+    }
+  } else if (base === 'podfile') {
+    for (const l of clean) {
+      const m = /^\s*pod[\s(]+['"]([^'"]+)['"](.*)$/.exec(l);
+      if (m) (/(?::path\s*=>|\bpath:)/.test(m[2]) ? own : names).add(pod(m[1]));
+    }
+  } else if (base === 'podfile.lock') {
+    let listing = false;
+    for (const l of clean) {
+      if (/^\S/.test(l)) { listing = /^(?:PODS|DEPENDENCIES):/.test(l); continue; }
+      const m = listing && /^\s+-\s+"?([^\s\/(":]+)(.*)$/.exec(l);
+      if (!m) continue;
+      names.add(m[1]);
+      const from = /\(from `([^`]+)`/.exec(m[2]);
+      if (from && !/:\/\/|^git@|\.podspec$/.test(from[1])) own.add(m[1]);
+    }
+  } else {   // Cartfile, Cartfile.resolved: github "owner/Name", git "url"; a `binary` line names a JSON file, not a library
+    for (const l of clean) {
+      const m = /^\s*(?:github|git)\s+"([^"]+)"/.exec(l);
+      if (m) names.add(m[1].replace(/\/+$/, '').split(/[\/:]/).pop().replace(/\.git$/i, ''));
+    }
+  }
+  for (const n of own) names.delete(n);
+  names.delete('');
+  return names;
+}
 
 // Ordered: first match wins, so a corpus that IS androidx (ExoPlayer) still
 // classifies androidx.* as internal — declared corpus packages are checked
@@ -1190,7 +1289,9 @@ export function manifestDeps(filepath, lines) {
   const deps = new Set();
   const add = (d) => { const t = String(d || '').trim(); if (t) deps.add(t); };
   try {
-    if (base === 'package.json') {
+    if (POD_MANIFEST_RE.test(base)) {
+      for (const d of _podDeps(base, lines)) add(d);
+    } else if (base === 'package.json') {
       const j = JSON.parse(text);
       for (const k of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
         for (const d of Object.keys(j[k] || {})) add(d);
@@ -1276,7 +1377,7 @@ export function manifestDeps(filepath, lines) {
   return deps;
 }
 
-const MANIFEST_BASENAME_RE = /^(package\.json|package\.swift|requirements[^/]*\.txt|constraints\.txt|pyproject\.toml|cargo\.toml|go\.mod|pom\.xml|.*\.gradle(\.kts)?|.*\.csproj|packages\.config|.*\.vcxproj|cmakelists\.txt|.*\.cmake|makefile|gnumakefile|.*\.mk)$/i;
+const MANIFEST_BASENAME_RE = /^(package\.json|package\.swift|requirements[^/]*\.txt|constraints\.txt|pyproject\.toml|cargo\.toml|go\.mod|pom\.xml|.*\.gradle(\.kts)?|.*\.csproj|packages\.config|.*\.vcxproj|cmakelists\.txt|.*\.cmake|makefile|gnumakefile|.*\.mk|.*\.podspec|podfile|podfile\.lock|cartfile|cartfile\.resolved)$/i;
 
 /**
  * Which kind each declared dependency is — runtime, dev, peer, optional —
@@ -1600,6 +1701,9 @@ export function corpusFacts(index) {
     pyModules: new Set(),            // indexed .py basenames (bare sibling imports)
     javaPackages: [],                // declared `package a.b.c` / `namespace A.B` prefixes, longest first
     vendorSubtrees: new Map(),       // vendor dir path -> file count
+    byBase: new Map(),               // basename -> paths having it, in index order
+    installed: new Map(),            // normalized name -> _installedAt() of a library under Pods/ or Carthage/
+    podKeys: new Map(),              // normalized pod / Carthage name -> { name, file }: asked by C/ObjC and Swift rows only
     manifests: [],                   // { file, dir, deps:Set, kinds:Map }
     depKeys: new Set(),              // normalized dep names across manifests
     lockfiles: [],                   // lockfileDeps() results + { file, dir, read }; unread kinds carry read:false
@@ -1618,12 +1722,22 @@ export function corpusFacts(index) {
     facts.paths.add(p);
     const segs = p.split('/');
     facts.basenames.add(segs[segs.length - 1]);
+    const same = facts.byBase.get(segs[segs.length - 1]);
+    if (same) same.push(p); else facts.byBase.set(segs[segs.length - 1], [p]);
     facts.topLevel.add(segs[0].replace(/\.(py|pyi)$/i, ''));
     // A bare `import config_parser` beside config_parser.py ANYWHERE in the
     // corpus is intra-corpus wiring, whatever directory it sits in.
     if (isPythonFile(p)) facts.pyModules.add(segs[segs.length - 1].replace(/\.(py|pyi)$/i, ''));
     if (/^__init__\.pyi?$/i.test(segs[segs.length - 1]) && segs.length > 1) pyInitDirs.add(segs.slice(0, -1).join('/'));
-    const vm = VENDOR_DIR_RE.exec(p);
+    const inst = _installedAt(p);
+    const vm = inst ? null : VENDOR_DIR_RE.exec(p);
+    if (inst) {
+      // The install directory is the vendored subtree, as vendor/ is; each row names its library.
+      facts.vendorSubtrees.set(inst.dir, (facts.vendorSubtrees.get(inst.dir) || 0) + 1);
+      // Kept per library: its own directory rather than the header links under Pods/Headers.
+      const had = facts.installed.get(inst.key);
+      if (!had || (had.root.includes('Pods/Headers/') && !inst.root.includes('Pods/Headers/'))) facts.installed.set(inst.key, inst);
+    }
     if (vm) {
       const at = p.toLowerCase().indexOf(vm[2].toLowerCase());
       const subtree = p.slice(0, at + vm[2].length);
@@ -1690,10 +1804,17 @@ export function corpusFacts(index) {
       }
       const deps = manifestDeps(filepath, lines);
       if (deps.size) {
-        facts.manifests.push({ file: filepath, dir, deps, kinds: manifestDepKinds(filepath, lines) });
+        const podManifest = POD_MANIFEST_RE.test(baseName);
+        facts.manifests.push({ file: filepath, dir, deps, kinds: manifestDepKinds(filepath, lines), ...(podManifest ? { pod: true } : {}) });
+        if (podManifest) for (const d of deps) {
+          // Where a pod is declared: a podspec, Podfile or Cartfile is named before a lockfile.
+          const had = facts.podKeys.get(_pkgKey(d));
+          if (!had || (/\.(?:lock|resolved)$/i.test(had.file) && !/\.(?:lock|resolved)$/i.test(filepath))) facts.podKeys.set(_pkgKey(d), { name: d, file: filepath });
+        }
         // A Package.swift answers for Swift imports only (classifyImportRow reads it from facts.manifests): put in the
         // shared pool, its `Testing` made a JavaScript import of a local `testing/` folder third-party (measured 2026-12-28).
-        if (lowerBase !== 'package.swift') for (const d of deps) {
+        // Pod and Carthage names are kept out of it for the same reason (`pod 'React'` says nothing of a JS import).
+        if (lowerBase !== 'package.swift' && !podManifest) for (const d of deps) {
           facts.depKeys.add(_pkgKey(d.includes(':') ? d.split(':').pop() : d.split('/').pop()));
           if (d.includes('.') || d.includes('/')) facts.depPrefixes.push(d.replace(/:/g, '.'));
         }
@@ -1714,6 +1835,12 @@ export function corpusFacts(index) {
     }
   }
   facts.javaPackages = [...pkgSet].sort((a, b) => b.length - a.length);
+  // A pod that a podspec of this project names is this project, whatever another manifest says of it.
+  for (const m of facts.manifests) {
+    if (!/\.podspec$/i.test(m.file) || _installedAt(_norm(m.file))) continue;
+    const self = _podspecName(index.fileLines.get(m.file));
+    if (self) facts.podKeys.delete(_pkgKey(self));
+  }
   // Python packages importable by a bare name: a folder with __init__.py whose parent folder has none (Part J).
   facts.pyPackages = new Map();
   for (const d of pyInitDirs) {
@@ -1833,6 +1960,23 @@ export function bomJoins(rows, facts) {
   return { checked: haveNpm || havePy, declaredNotImported, importedNotDeclared: { transitive, absent }, declaredNotLocked };
 }
 
+const _declaredIn = (dep) => `declared in an indexed ${_norm(dep.file).split('/').pop()} (\`${dep.name}\`)`;
+
+/**
+ * The class of a module imported by name (`@import X`, Swift `import X`) when X
+ * is a declared pod or a library installed under Pods/ or Carthage/; else null.
+ * Declared wins over installed, as a package.json entry does over node_modules.
+ */
+function _dependencyClass(facts, name, from) {
+  const key = _pkgKey(name);
+  const inst = facts.installed.get(key);
+  if (from && from.key === key) return { cls: 'internal', source: `\`${name}\` is the library this file belongs to` };
+  const dep = facts.podKeys.get(key);
+  if (dep) return { cls: 'third-party', source: `${_declaredIn(dep)}${inst ? `; installed by ${inst.by} at \`${inst.root}/\`` : ''}` };
+  if (inst) return { cls: 'vendored', source: `${inst.lib}, installed by ${inst.by} at \`${inst.root}/\`` };
+  return null;
+}
+
 const _underPrefix = (mod, prefix) => mod === prefix || mod.startsWith(prefix.endsWith('.') ? prefix : prefix + '.');
 
 /** Classify ONE import row against the corpus facts. Returns { cls, source }. */
@@ -1851,8 +1995,12 @@ export function classifyImportRow(row, facts) {
       if (facts.depKeys.has(_pkgKey(lib))) return { cls: 'third-party', source: `declared in an indexed build file (\`${lib}\`)${row.dynamic ? `; ${row.dynamic}` : ''}` };
       return { cls: 'external', source: row.dynamic ? `${row.dynamic}; no build file names it` : 'linker input (#pragma comment(lib))' };
     }
+    const from = _installedAt(_norm(row.file));
     if (row.objcModule) {
-      if (APPLE_FRAMEWORKS.has(mod)) return { cls: 'stdlib', source: 'apple platform framework (@import)' };
+      const top = mod.split('.')[0];             // `@import UIKit.UIGestureRecognizerSubclass;`
+      const dep = _dependencyClass(facts, top, from);
+      if (dep) return dep;
+      if (APPLE_FRAMEWORKS.has(top)) return { cls: 'stdlib', source: 'apple platform framework (@import)' };
       return { cls: 'external', source: 'ObjC @import module; not on the apple framework list' };
     }
     const base = _norm(mod).split('/').pop();
@@ -1863,19 +2011,43 @@ export function classifyImportRow(row, facts) {
     const baseLc = base.toLowerCase();
     // Resolve against indexed paths first: suffix match on the include text,
     // then bare basename — a vendored header classifies by where it LIVES.
-    let hit = null;
     const normMod = _norm(mod);
-    for (const p of facts.paths) {
-      if (p === normMod || p.endsWith('/' + normMod)) { hit = p; break; }
+    // The first directory of the include: a pod's name, or an Apple framework's.
+    const head = normMod.includes('/') ? normMod.split('/')[0] : null;
+    const headKey = head ? _pkgKey(head) : null;
+    let apple = null;
+    if (!row.relative && /\.h$/.test(base)) {
+      if (APPLE_SDK_HEADERS.has(normMod) || (head && APPLE_SDK_DIRS.has(head))) apple = 'apple SDK system header (angle include)';
+      else if (head && APPLE_FRAMEWORKS.has(head)) apple = 'apple platform framework (angle include)';
     }
-    if (!hit && facts.basenames.has(base)) {
-      for (const p of facts.paths) if (p.endsWith('/' + base) || p === base) { hit = p; break; }
+    const named = facts.byBase.get(base) || [];
+    let found = named.filter((p) => p === normMod || p.endsWith('/' + normMod));
+    // By basename alone: not for an Apple header (an unrelated UIKit.h would take `<UIKit/UIKit.h>`), and for a
+    // declared pod only among that pod's own installed files.
+    if (!found.length && !apple) {
+      found = headKey && facts.podKeys.has(headKey) ? named.filter((p) => _installedAt(p)?.key === headKey) : named;
     }
+    // Several files may answer: the importer's own installed library first, then the project's own code.
+    // A library's own directory before its header links under Pods/Headers.
+    const ofLib = (key) => found.find((p) => _installedAt(p)?.key === key && !p.includes('Pods/Headers/'))
+      || found.find((p) => _installedAt(p)?.key === key);
+    const hit = (from && ofLib(from.key)) || (headKey && ofLib(headKey))
+      || found.find((p) => !_installedAt(p))
+      || found.find((p) => !p.includes('Pods/Headers/')) || found[0] || null;
     if (hit) {
+      const inst = _installedAt(hit);
+      if (inst) {
+        if (from && from.key === inst.key) return { cls: 'internal', source: `resolves to \`${hit}\` in this index` };
+        const dep = facts.podKeys.get(inst.key) || (headKey && facts.podKeys.get(headKey));
+        const at = facts.installed.get(inst.key)?.root || inst.root;
+        if (dep) return { cls: 'third-party', source: `${_declaredIn(dep)}; installed by ${inst.by} at \`${at}/\`` };
+        return { cls: 'vendored', source: `resolves to \`${hit}\`: ${inst.lib}, installed by ${inst.by} at \`${at}/\`` };
+      }
       const v = vendoredAt(hit);
       if (v) return { cls: 'vendored', source: `resolves to \`${hit}\` under vendored subtree \`${v}/\`` };
       return { cls: 'internal', source: `resolves to \`${hit}\` in this index` };
     }
+    if (headKey && facts.podKeys.has(headKey)) return { cls: 'third-party', source: _declaredIn(facts.podKeys.get(headKey)) };
     if (row.relative) return { cls: 'internal', source: 'quoted #include (project-local convention); target file not in this index' };
     const normLc = normMod.toLowerCase();
     if (C_STD_HEADERS.has(baseLc) || C_STD_HEADERS.has(normLc)) return { cls: 'stdlib', source: 'ISO C/C++ standard header list' };
@@ -1893,6 +2065,7 @@ export function classifyImportRow(row, facts) {
         ? 'C++/WinRT projection header (Windows App SDK)'
         : 'C++/WinRT projection header (Windows SDK)' };
     }
+    if (apple) return { cls: 'stdlib', source: apple };
     // A build file naming the library corroborates an angle include:
     // `#include <curl/curl.h>` with `target_link_libraries(app curl)`.
     const libGuess = _pkgKey(normMod.split('/')[0].replace(/\.(?:h|hpp|hh)$/i, ''));
@@ -1987,6 +2160,8 @@ export function classifyImportRow(row, facts) {
     if (hasPkg && facts.manifests.some((m) => /(?:^|\/)package\.swift$/i.test(m.file) && [...m.deps].some((d) => _pkgKey(d) === _pkgKey(mod)))) {
       return { cls: 'third-party', source: `declared in an indexed Package.swift (\`${mod}\`)` };
     }
+    const dep = _dependencyClass(facts, mod, _installedAt(_norm(row.file)));
+    if (dep) return dep;
     if (SWIFT_PLATFORM.has(mod) || APPLE_FRAMEWORKS.has(mod)) return { cls: 'stdlib', source: 'swift toolchain / apple platform module list' };
     return { cls: 'external', source: hasPkg ? 'not declared in any indexed Package.swift; not on the platform module list' : 'not on the platform module list' };
   }
@@ -2018,7 +2193,7 @@ export function classifyImportRow(row, facts) {
     if (lockedIn) {
       return { cls: 'external', source: `not declared in any indexed manifest; present in \`${lockedIn.file}\` as a transitive dependency${lockedIn.version ? ` (${lockedIn.version})` : ''}` };
     }
-    return { cls: 'external', source: facts.manifests.length
+    return { cls: 'external', source: facts.manifests.some((m) => !m.pod)
       ? 'not declared in any indexed manifest' : 'bare npm-style specifier' };
   }
   if (row.lang === 'py') {

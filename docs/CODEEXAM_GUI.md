@@ -189,7 +189,10 @@ trust them: they are a suggestion and not a finding).
   words `--exports` prints (they differ by language), what `A:3 B:2` on a row counts, and
   that `⚠` marks a package with a note. Its last line, **What these marks mean**, shows the
   Exports rows of [`CODEEXAM_NOTATION.md`](CODEEXAM_NOTATION.md) in the upper middle pane.
-  Opening a package repeats the meaning in that pane's heading. The other lists with marks
+  Opening a package repeats the meaning in that pane's heading. The list's header reads
+  **Exports (Python, Java/Kotlin, JS/TS, C/C++, Go, Rust, C#, Swift, Scala, Objective-C)**.
+  For Objective-C (since 2026-12-29) there is a group per header with the framework named in
+  its note, the kind on each row, and a legend line of its own. The other lists with marks
   (Imports, Bill of Materials, Copyrights) do not have such lines yet.
 - **Every list in the left pane has that ⛶** on its header (since 2026-12-28; before, only
   Carve and Mechanisms did, as a trial). It is how to read a long list with long rows, such

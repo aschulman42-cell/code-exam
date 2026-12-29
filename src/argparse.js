@@ -1805,8 +1805,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              (vs need a hand-written loader). Honors --filter.
   --census-imports           Ranked import census: what the code actually
                              imports across the indexed languages (Python,
-                             JS/TS, C/C++, Java/Kotlin, C#, Go, Rust, Swift,
-                             Scala), plus what indexed HTML and page templates load by
+                             JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go,
+                             Rust, Swift, Scala), plus what indexed HTML and page templates load by
                              script/link/importmap tags; --bom classifies
                              them. With
                              --multi-index <list> it reduces ACROSS indexes —
@@ -1815,7 +1815,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              -v drills per-index counts / example sites.
   --bom                      Bill of materials: every import/include across
                              the indexed languages (Python, JS/TS, C/C++,
-                             Java/Kotlin, C#, Go, Rust, Swift, Scala), plus
+                             Objective-C, Java/Kotlin, C#, Go, Rust, Swift,
+                             Scala), plus
                              script/link/importmap tags in indexed HTML and page
                              templates (--add-extensions .html,.htm,... at
                              build), and run-time dynamic loads (dlopen,
@@ -1829,7 +1830,14 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              library provides them; --imports <file> on the
                              same line is a separate report and does not do
                              this). C/C++ includes differing only
-                             in letter case are one row. Rust paths written
+                             in letter case are one row. Objective-C (since
+                             2026-12-29): .m, .mm and .pch files are read;
+                             <UIKit/UIKit.h> and @import UIKit are platform
+                             by a stated list of Apple frameworks; a library
+                             under Pods/ or Carthage/ is not the project's
+                             own code (third-party when a podspec, Podfile,
+                             Podfile.lock or Cartfile declares it, else
+                             vendored). Rust paths written
                              out in full (tauri::Builder::default()) count
                              as sites where the crate's Cargo.toml is
                              indexed, shown as [N use, M written out]. A
@@ -1837,7 +1845,8 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              marked [test-only].
                              Ranked external surface, vendored
                              subtrees, indexed manifests (package manifests
-                             and build files: .vcxproj, CMake, Makefile);
+                             and build files: .vcxproj, CMake, Makefile,
+                             .podspec, Podfile, Cartfile);
                              lockfiles when
                              indexed (package-lock, Pipfile.lock,
                              composer.lock, go.sum, Cargo.lock, poetry.lock):
@@ -1877,7 +1886,7 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              -v shows sites and spellings.
   --exports [pkg]            Declared-exports catalog (Python, Java/Kotlin,
                              JavaScript/TypeScript, C/C++, Go, Rust, C#,
-                             Swift, Scala): what each package SAYS its public API is,
+                             Swift, Scala, Objective-C): what each package SAYS its public API is,
                              tier-marked and resolved to definition sites.
                              Python: A __all__/@*_export, B __init__
                              re-exports, C heuristic floor. Java/Kotlin: read
@@ -1954,6 +1963,24 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              package references are not read. With no
                              .csproj in the index each namespace is its own
                              library.
+                             Objective-C: a library is a framework: a
+                             podspec, an Xcode framework or library target,
+                             or a module map. A unit is a header, an export
+                             a class, protocol, category, enum, typedef,
+                             extern constant or extern function a public
+                             header declares (methods and properties are
+                             not rows). A category is a row of the library
+                             that declares it, written Class (Category). A
+                             header the build marks Private is R; a class
+                             extension is not listed. --exports <framework>
+                             lists headers, --exports <header> the names.
+                             #import <Lib/Header.h> is joined to the names
+                             of that header the importing file writes; an
+                             umbrella header or @import to the names of the
+                             whole library. With no podspec, Xcode project
+                             or module map in the index, each directory of
+                             Objective-C headers is its own library, matched
+                             by its directory name, and the listing says so.
   --emit-catalog <file>      With --exports (esp. --multi-index): write the
                              export catalog to a reusable JSON file instead of
                              the console — library-keyed and de-duped (one

@@ -439,9 +439,9 @@ No workaround beyond what's noted:
 - **Left-truncated paths hide the directory** — the distinguishing part is the
   part cut off. (#242, #150)
 - **The Exports accordion is empty on an index with no Python, Java, Kotlin, Go, Rust, C#, Swift, Scala,
-  JavaScript package or public-looking C/C++ header** — harmless; exports are read
+  Objective-C, JavaScript package or public-looking C/C++ header** — harmless; exports are read
   for those languages only (Java/Kotlin since 2026-12-26, JavaScript/TypeScript,
-  C/C++, Go, Rust and C# since 2026-12-27, Swift and Scala since 2026-12-28; the accordion used to say "Python only for now").
+  C/C++, Go, Rust and C# since 2026-12-27, Swift and Scala since 2026-12-28, Objective-C since 2026-12-29; the accordion used to say "Python only for now").
   JavaScript needs a `package.json` with a `name` in the index: loose `.js` files
   have no library to list. C/C++ needs a header with some sign of being public (an
   export marker on a name, an `include/` directory, a build file's header list, or an
@@ -456,7 +456,10 @@ No workaround beyond what's noted:
   whose declarations carry no access word lists nothing, and neither does an Xcode
   project's code beyond what it marks public. Scala lists each Maven module's packages
   with their top-level types, `private[pkg]` ones apart; with no `pom.xml` in the index
-  each directory above `src/` is a library of its own. PHP, Ruby and Objective-C are not
+  each directory above `src/` is a library of its own. Objective-C lists each framework
+  that a podspec, Xcode project or module map describes, with the names its public
+  headers declare (not methods or properties); without those files each directory of
+  Objective-C headers is a library of its own. PHP and Ruby are not
   read. Imports are listed for every language named here. (#165, #234)
 - **A JavaScript package shows "entry not in this index"** — the package is
   declared, and the file its `package.json` names was not indexed. The usual
