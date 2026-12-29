@@ -492,7 +492,7 @@ export function extractJsImports(lines, filepath, opts = {}) {
   // brace balance, so "export const table = {" is not read as a list.
   const BRACE_LIST = /^\s*(?:import|export)\s+(?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?\{/;
   const openBraces = (t) => (t.match(/\{/g) || []).length - (t.match(/\}/g) || []).length;
-  const push = (module, name, alias, star, line, typeOnly = false) => {
+  const push = (module, name, alias, star, line, typeOnly = false, reexport = false) => {
     const relative = module.startsWith('./') || module.startsWith('../');
     if (relative && !opts.includeRelative) return;
     // A URL specifier (`import x from 'https://esm.sh/preact@10'`) is a
@@ -506,6 +506,8 @@ export function extractJsImports(lines, filepath, opts = {}) {
       file: filepath, line, module, name: name || null, alias: alias || null,
       relative, star: !!star, lang: 'js',
       ...(typeOnly ? { typeOnly: true } : {}),
+      // `export { a } from`, `export * from`: the name is passed on, not bound in this file (exports-catalog-javascript-member-access).
+      ...(reexport ? { reexport: true } : {}),
       ...(isUrl ? { url: true, host: lib ? lib.host : null, libName: lib ? lib.name : null, libVersion: lib ? lib.version : null } : {}),
     });
   };
@@ -543,25 +545,36 @@ export function extractJsImports(lines, filepath, opts = {}) {
       const clause = typeClause ? m[2].replace(/^type\s+/, '') : m[2];
       const mod = m[3];
       let mm;
-      if ((mm = /\*\s+as\s+([A-Za-z_$][\w$]*)/.exec(clause))) push(mod, null, mm[1], true, startLine, typeClause);
+      const reexp = m[1] === 'export';
+      if ((mm = /\*\s+as\s+([A-Za-z_$][\w$]*)/.exec(clause))) push(mod, null, mm[1], true, startLine, typeClause, reexp);
       const braces = /\{([^}]*)\}/.exec(clause);
       if (braces) {
         for (const piece of braces[1].split(',')) {
           const p = piece.trim();
           if (!p) continue;
           const nm = /^(type\s+)?([A-Za-z_$][\w$]*|default)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(p);
-          if (nm) push(mod, nm[2], nm[3] || null, false, startLine, typeClause || !!nm[1]);
+          if (nm) push(mod, nm[2], nm[3] || null, false, startLine, typeClause || !!nm[1], reexp);
         }
       }
       const head = clause.replace(/\{[^}]*\}/, '').replace(/\*\s+as\s+[A-Za-z_$][\w$]*/, '').replace(/[,\s]+/g, ' ').trim();
       if (m[1] === 'import' && /^[A-Za-z_$][\w$]*$/.test(head)) push(mod, 'default', head, false, startLine, typeClause);
       // export * from 'mod' -- the whole-surface re-export; the bare star
       // survives the head-stripping above precisely when there was no `as`.
-      if (head === '*') push(mod, null, null, true, startLine);
+      if (head === '*') push(mod, null, null, true, startLine, false, true);
       continue;
     }
     // export * from 'mod'
-    if ((m = /^\s*export\s*\*\s*from\s*['"]([^'"]+)['"]/.exec(line))) { push(m[1], null, null, true, startLine); continue; }
+    if ((m = /^\s*export\s*\*\s*from\s*['"]([^'"]+)['"]/.exec(line))) { push(m[1], null, null, true, startLine, false, true); continue; }
+    // const { a, b: c } = require('mod')  -- the names it takes, as a named import says them
+    // (exports-catalog-javascript-member-access; before, one row for the module and no names).
+    if ((m = /^\s*(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*;?\s*$/.exec(line))) {
+      let took = 0;
+      for (const piece of m[1].split(',')) {
+        const nm = /^([A-Za-z_$][\w$]*)(?:\s*:\s*([A-Za-z_$][\w$]*))?(?:\s*=.*)?$/.exec(piece.trim());
+        if (nm) { push(m[2], nm[1], nm[2] || null, false, startLine); took++; }
+      }
+      if (took) continue;
+    }
     // require('mod') -- one row per call, alias from a simple const binding.
     let re = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
     let hadReq = false;

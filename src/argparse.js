@@ -2040,8 +2040,10 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              credited too; "<index> :: <library>" is another
                              library of the same index. JavaScript: a named
                              import counts for its name; an import that binds
-                             the whole module (import * as x, import x,
-                             require) counts for the subpath, not for a name.
+                             the whole module (import * as x, const x =
+                             require()) counts for the names the file uses
+                             through it (x.name), and for the subpath where
+                             the bound name is passed or called whole.
   --imports-from <index>     Cross-index join (#154): resolve THIS index's
                              imports of a library against that library
                              index's export catalog. Verdicts: resolved
@@ -2057,11 +2059,18 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              then the subpath through the package's exports
                              map, then the name, with three verdicts of its
                              own: package level (P: the whole module is
-                             bound, or the name is a type or cannot be
-                             checked; member access is not followed), not
+                             bound and used whole, or the name is a type or
+                             cannot be checked), not
                              exposed (U: a subpath the exports map does not
                              publish), entry not in the index (N: declared,
-                             its entry file not indexed).
+                             its entry file not indexed). A name bound to a
+                             whole module (import * as z, const z =
+                             require()) is followed within its file: z.object
+                             is a row for the export "object", one site per
+                             file. A member that is not an export may be a
+                             property of an exported value (chalk.red); those
+                             are not read, and it is listed at package level,
+                             never as not found.
                              C/C++: an #include is joined to a header (the
                              file whose path ends with the included name),
                              with the header's tier; which of its functions

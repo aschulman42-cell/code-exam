@@ -159,7 +159,9 @@ C#, Go, Rust, and since 2026-12-28 Swift and Scala), while **export** extraction
 `java:<library>`, and an import of a type its authors marked as not their stable API gets its own
 verdict, `restricted`), **and, since 2026-12-27, JavaScript/TypeScript** (per package and subpath:
 a library is a `package.json` with a name, keyed `js:<name>`; named imports are judged by name,
-whole-module imports at package level, and member access such as `z.object` is not followed).
+and, since 2026-12-28, what a file uses through a name bound to a whole module, such as
+`z.object` after `import * as z`, is judged as the export it is; the properties of an
+exported value, such as `chalk.red`, are not read).
 An index leaves out `dist/`, `build/`, `vendor/` and `node_modules/` directories, so a
 JavaScript package whose code is published in `dist/` is listed as declared with its entry not
 in the index; to read a project's dependencies, build an index from inside its `node_modules`.

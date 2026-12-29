@@ -351,7 +351,7 @@ Grammar tier, three grammars (JavaScript, TypeScript, TSX). Member-assignment de
 tags count as imports of what they load. TypeScript's `interface`, `enum` and `type` reach the
 data-structure detector; JavaScript has none. Exports are read per package and subpath since
 2026-12-27 (`--exports`, and the import joins): a library is a `package.json` with a name,
-member access on a bound module is not followed, and `.d.ts` is not read. The idiom tier of the AI/ML detectors knows the
+a name bound to a whole module is followed to the exports the file uses through it (since 2026-12-28; not to properties of an exported value), and `.d.ts` is not read. The idiom tier of the AI/ML detectors knows the
 JavaScript SDK clients and LangChain. This is also the quasi-source language: minified bundles
 and bundles recovered from binaries are split at their seams and indexed as JavaScript
 ([`QUASI_SOURCE.md`](QUASI_SOURCE.md)). XMLUI projects need `--add-extensions .xmlui,.xs`; `.xs`

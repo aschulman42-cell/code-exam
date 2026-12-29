@@ -26,7 +26,7 @@
 import { extractImports, extractPythonImports } from './imports.js';
 import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from './exports.js';
 import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
-import { extractJsExports, jsCatalogEntries, annotateUsedByJs, isJsEntry, jsExportKeys } from './exports-js.js';
+import { extractJsExports, jsCatalogEntries, annotateUsedByJs, isJsEntry, jsExportKeys, withJsMembers } from './exports-js.js';
 import { cCatalogEntries, annotateUsedByC, isCEntry, cExportKeys, classifyCAgainstCatalog } from './exports-c.js';
 import { namedCatalogEntries, annotateUsedByNamed, isNamedEntry, namedExportKeys } from './exports-named.js';
 
@@ -572,7 +572,10 @@ export function annotateUsedBy(catalog, indexName, importRows, opts = {}) {
   // JavaScript/TypeScript imports, against the catalog's packages.
   if (Object.values(libs).some(isJsEntry) && importRows.some((r) => r.lang === 'js')) {
     const fileLibrary = opts.jsFileLibrary || (opts.index ? extractJsExports(opts.index).fileLibrary : null);
-    annotateUsedByJs(catalog, indexName, importRows, fileLibrary);
+    // What a file uses through a name bound to a whole module is credited by member (exports-catalog-javascript-member-access).
+    // `opts.jsMembersDone`: the caller has let the index go and added those rows itself.
+    const jsRows = opts.index && !opts.jsMembersDone ? withJsMembers(opts.index, importRows.filter((r) => r.lang === 'js')).rows : importRows;
+    annotateUsedByJs(catalog, indexName, jsRows, fileLibrary);
   }
   // C/C++ includes, against the catalog's header libraries. They are read from
   // the index (quoted includes too), or from `opts.cUses` when it has been let go.

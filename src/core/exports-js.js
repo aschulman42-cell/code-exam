@@ -40,6 +40,7 @@ const isDts = (p) => /\.d\.[cm]?ts$/.test(p);
 const MAX_HOPS = 8;
 const MAX_FILES = 400;
 const MINIFIED_LINE = 2000;
+const MAX_NS_DEPTH = 2;       // a namespace re-export inside a namespace re-export, and no further
 
 /** `zod/v4` -> { pkg: 'zod', sub: './v4' }. null for a built-in, a relative path or a URL. */
 export function splitJsSpecifier(spec) {
@@ -107,9 +108,25 @@ function readFileExports(lines) {
   const minified = lines.some((l) => (l || '').length > MINIFIED_LINE);
   const text = blankComments(raw);
   const starts = lineStarts(text);
-  const out = { names: new Map(), stars: [], named: [], wholeFrom: null, opaque: false, cjs: false, esm: false, minified, external: [] };
+  const out = { names: new Map(), stars: [], named: [], nsFrom: new Map(), wholeFrom: null, opaque: false, cjs: false, esm: false, minified, external: [] };
   const add = (name, off, idiom) => { if (!out.names.has(name)) out.names.set(name, { line: lineAt(starts, off), idiom }); };
   let m;
+  // An exported name that is a whole module of this package, not a value: name -> { spec, orig }, orig '*' for the
+  // module itself, else the name of that module to look under. Written `export * as z from`, or as an import of
+  // the module followed by an export of the bound name, or as what a compiler makes of either in CommonJS.
+  const ns = (name, spec, orig) => { if (spec.startsWith('.') && !out.nsFrom.has(name)) out.nsFrom.set(name, { spec, orig }); };
+  let nsLocals = null;
+  const moduleLocals = () => {
+    if (nsLocals) return nsLocals;
+    nsLocals = new Map();
+    if (minified) return nsLocals;
+    let q;
+    const im = /^[ \t]*import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*(['"])(\.[^'"]*)\2/gm;
+    while ((q = im.exec(text))) nsLocals.set(q[1], { spec: q[3], orig: '*' });
+    const rq = /^[ \t]*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:(__importStar|_interopRequireWildcard|__importDefault|_interopRequireDefault|__toESM)\s*\(\s*)?require\(\s*(['"])(\.[^'"]*)\3\s*\)/gm;
+    while ((q = rq.exec(text))) nsLocals.set(q[1], { spec: q[4], orig: '*', boxed: /Default$/.test(q[2] || '') });
+    return nsLocals;
+  };
   // Local names bound by a relative import, read on first need: name -> { spec, orig }.
   let imported = null;
   const localImports = () => {
@@ -143,8 +160,13 @@ function readFileExports(lines) {
       if (q) add(q[1], m.index, 'export const { }');
     }
   }
-  const dflt = /^[ \t]*export\s+default\b/gm;
-  while ((m = dflt.exec(text))) { out.esm = true; add('default', m.index, 'export default'); }
+  const dflt = /^[ \t]*export\s+default\b[ \t]*([A-Za-z_$][\w$]*)?[ \t]*;?[ \t]*(?=\n|$)/gm;
+  while ((m = dflt.exec(text))) {
+    out.esm = true; add('default', m.index, 'export default');
+    if (m[1]) { const l = moduleLocals().get(m[1]) || localImports().get(m[1]); if (l) ns('default', l.spec, l.orig); }
+  }
+  const dflt2 = /^[ \t]*export\s+default\b/gm;
+  while ((m = dflt2.exec(text))) { out.esm = true; add('default', m.index, 'export default'); }
   // export { a, b as c } [from 'x'], export type { ... }
   const list = /^[ \t]*export\s*(?:type\s*)?\{([^}]*)\}\s*(?:from\s*(['"])([^'"]+)\2)?/gm;
   while ((m = list.exec(text))) {
@@ -158,13 +180,18 @@ function readFileExports(lines) {
       // The barrel form: `import { a } from './x'; export { a };` is a re-export of x's `a`.
       const via = def == null ? localImports().get(q[1]) : null;
       if (via) out.named.push({ spec: via.spec, orig: via.orig, as, line: lineAt(starts, m.index) });
-      else add(as, def ?? m.index, 'export { }');
+      else {
+        add(as, def ?? m.index, 'export { }');
+        const l = moduleLocals().get(q[1]);   // import * as z from "./x"; export { z };
+        if (l) ns(as, l.spec, l.orig);
+      }
     }
   }
   const star = /^[ \t]*export\s*\*\s*(?:as\s+([A-Za-z_$][\w$]*)\s*)?from\s*(['"])([^'"]+)\2/gm;
   while ((m = star.exec(text))) {
     out.esm = true;
-    if (m[1]) add(m[1], m.index, 'export * as'); else out.stars.push(m[3]);
+    // `export * as z from "./x"`: one name, with the exports of x under it (read by readEntry).
+    if (m[1]) { add(m[1], m.index, 'export * as'); ns(m[1], m[3], '*'); } else out.stars.push(m[3]);
   }
 
   // CommonJS.
@@ -178,6 +205,13 @@ function readFileExports(lines) {
     const rest = text.slice(cx.lastIndex, cx.lastIndex + 400).split('\n')[0];
     if (/^\s*(?:(?:module\.)?exports\.[\w$]+\s*=\s*)*void 0\s*;?\s*$/.test(rest)) { if (!voided.has(m[1])) voided.set(m[1], off); continue; }
     if (m[1] !== '__esModule') add(m[1], off, 'exports.x =');
+    // exports.z = z;  exports.z = require("./x");  exports.z = __importStar(require("./x"));  exports.default = x_1.default;
+    let q;
+    if ((q = /^\s*(?:(?:__importStar|_interopRequireWildcard|__toESM)\s*\(\s*)?require\(\s*(['"])(\.[^'"]*)\1\s*\)\s*\)?\s*;?\s*$/.exec(rest))) ns(m[1], q[2], '*');
+    else if ((q = /^\s*([A-Za-z_$][\w$]*)(\.default)?\s*;?\s*$/.exec(rest))) {
+      const l = moduleLocals().get(q[1]);
+      if (l && !!l.boxed === !!q[2]) ns(m[1], l.spec, q[2] ? 'default' : '*');
+    }
   }
   for (const [name, off] of voided) if (name !== '__esModule') add(name, off, 'exports.x =');
   const dp = /Object\.defineProperty\(\s*(?:module\.)?exports\s*,\s*(['"])([\w$]+)\1/g;
@@ -243,12 +277,40 @@ function fileAccess(index) {
  * names: Map(name -> { tier, file, line, idiom }); a name of an entry file itself is
  * 'declared', one that arrives from another file 'promoted'.
  */
-function readEntry(io, files, cache) {
+function readEntry(io, files, cache, nsDepth = 0) {
   const names = new Map();
   const agg = { names, opaque: false, cjs: false, esm: false, minified: false, left: 0, external: new Set(), filesRead: 0 };
   const seen = new Set();
   const own = (p) => { if (!cache.has(p)) cache.set(p, readFileExports(io.lines(p))); return cache.get(p); };
   const dir = (p) => p.split('/').slice(0, -1).join('/');
+  // The names under an exported name that is a whole module of this package (readFileExports' nsFrom).
+  // The module is read as an entry of its own, so that a file this walk has already been through is
+  // read whole. A module of another package is left unread: its names are that package's.
+  const moduleNames = (p, a, hops) => {
+    if (!a || nsDepth >= MAX_NS_DEPTH || hops > MAX_NS_DEPTH) return null;
+    const r = io.resolve(dir(p) + '/' + a.spec);
+    if (!r) return null;
+    if (a.orig !== '*') {
+      const next = own(r).nsFrom.get(a.orig);
+      // `x_1.default` of a CommonJS module that sets no default of its own is the module.
+      if (!next) return a.orig === 'default' && own(r).cjs && !own(r).names.has('default') ? moduleNames(p, { spec: a.spec, orig: '*' }, hops + 1) : null;
+      return moduleNames(r, next, hops + 1);
+    }
+    const got = readEntry(io, [r], cache, nsDepth + 1);
+    const members = new Map();
+    for (const [mn, md] of got.names) if (mn !== 'default') members.set(mn, { file: md.file, line: md.line });
+    return { members, partial: !!(got.left || got.external.size || got.opaque || got.minified) };
+  };
+  const under = (p, f, got) => {
+    for (const [n, a] of f.nsFrom) {
+      const d = got.get(n);
+      if (!d || d.file !== p || d.members) continue;
+      const mn = moduleNames(p, a, 0);
+      if (!mn) continue;
+      d.members = mn.members;
+      if (mn.partial) d.membersPartial = true;
+    }
+  };
   /** The names file `p` provides, as Map(name -> { file, line, idiom }). */
   const surface = (p, depth) => {
     const got = new Map();
@@ -260,6 +322,7 @@ function readEntry(io, files, cache) {
     if (f.cjs) agg.cjs = true;
     if (f.esm) agg.esm = true;
     for (const [n, d] of f.names) got.set(n, { file: p, line: d.line, idiom: d.idiom });
+    under(p, f, got);
     const target = (spec) => {
       if (!spec.startsWith('.')) { agg.external.add(spec); return null; }
       const r = io.resolve(dir(p) + '/' + spec);
@@ -289,6 +352,7 @@ function readEntry(io, files, cache) {
     if (seen.has(p)) {
       const f = own(p); const got = new Map();
       for (const [n, d] of f.names) got.set(n, { file: p, line: d.line, idiom: d.idiom });
+      under(p, f, got);
       memo.set(p, got); return got;
     }
     const got = surface(p, depth); memo.set(p, got); return got;
@@ -400,8 +464,188 @@ export function buildJsJoinContext(B) {
 
 const isJsRow = (r) => r && r.lang === 'js' && !r.relative && !r.url;
 
+// ---------------------------------------------------------------------------
+// Member access (exports-catalog-javascript-member-access). An import that binds a
+// module whole (`import * as z`, `const c = require()`, a default import) names no
+// export; what the file then uses through the bound name does. These rows are made
+// for the joins only: the import census and the bill of materials count import
+// statements, and are not given them.
+// ---------------------------------------------------------------------------
+
+/** Comments and the insides of strings blanked, offsets and newlines kept; `${ }` in a template stays code. */
+function blankForScan(text) {
+  const a = text.split('');
+  const n = a.length;
+  const blank = (i) => { if (a[i] !== '\n') a[i] = ' '; };
+  const stack = [];   // 't' inside a template's text, a number = brace depth inside ${ }
+  let i = 0;
+  const str = (q) => { i++; while (i < n && text[i] !== q && text[i] !== '\n') { if (text[i] === '\\') { blank(i); i++; } if (i < n) blank(i); i++; } i++; };
+  const tmpl = () => {
+    while (i < n && text[i] !== '`') {
+      if (text[i] === '\\') { blank(i); i++; if (i < n) blank(i); i++; continue; }
+      if (text[i] === '$' && text[i + 1] === '{') { i += 2; stack.push(0); return; }
+      blank(i); i++;
+    }
+    i++;
+  };
+  while (i < n) {
+    const c = text[i]; const d = text[i + 1];
+    if (c === '/' && d === '/') { while (i < n && text[i] !== '\n') { blank(i); i++; } continue; }
+    if (c === '/' && d === '*') { const e = text.indexOf('*/', i + 2); const end = e < 0 ? n : e + 2; while (i < end) { blank(i); i++; } continue; }
+    if (c === '"' || c === "'") { str(c); continue; }
+    if (c === '`') { i++; tmpl(); continue; }
+    if (stack.length) {
+      if (c === '{') stack[stack.length - 1]++;
+      else if (c === '}') { if (stack[stack.length - 1] === 0) { stack.pop(); i++; tmpl(); continue; } stack[stack.length - 1]--; }
+    }
+    i++;
+  }
+  return a.join('');
+}
+
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const IDENT = /^[A-Za-z_$][\w$]*$/;
+
+/** Is `local` declared again, taken as a parameter, or assigned anywhere in the file other than at its own binding? */
+function reboundElsewhere(text, starts, local, ownLine) {
+  const e = reEsc(local);
+  let m;
+  const decl = new RegExp(`\\b(?:const|let|var|function\\*?|class)\\s+${e}(?![\\w$])`, 'g');
+  while ((m = decl.exec(text))) if (lineAt(starts, m.index) !== ownLine) return true;
+  const assign = new RegExp(`(?<![\\w$.])${e}\\s*(?:=(?![=>])|\\+\\+|--|[-+*/|&?]{1,2}=)`, 'g');
+  while ((m = assign.exec(text))) if (lineAt(starts, m.index) !== ownLine) return true;
+  if (new RegExp(`(?<![\\w$.])${e}\\s*=>`).test(text)) return true;
+  const isParam = (list) => list.split(',').some((p) => new RegExp(`^\\s*(?:\\.\\.\\.)?${e}(?![\\w$])`).test(p) || new RegExp(`[{,:\\[]\\s*${e}\\s*[},\\]=]`).test(p));
+  const lists = /(?:\bfunction\*?\s*[\w$]*\s*|\bcatch\s*|(?<![\w$.])(?!(?:if|for|while|switch|return|await|typeof|new|in|of|do|else|void|delete|yield|throw|case|with)\b)[\w$]+\s*(?=\([^()]*\)\s*\{))\(([^()]*)\)|\(([^()]*)\)\s*(?::[^=;{}()]*)?=>/g;
+  while ((m = lists.exec(text))) if ((m[1] ?? m[2]).includes(local) && isParam(m[1] ?? m[2])) return true;
+  return false;
+}
+
+/**
+ * The members used through each bound module name of an index's JS import rows.
+ * { rows: one row per (file, bound name, member) at its first use, with `member: true`,
+ *         `via` (the bound name), `viaKind` ('namespace' | 'require' | 'default' | 'named'),
+ *         `viaName` (the imported name, for 'named') and `uses`;
+ *   replaced: the whole-module rows every use of which was followed (namespace and require only);
+ *   kept: the other whole-module rows -> why each stays ('partly' | 'only' | 'unused' | 'shadowed');
+ *   stats: { bindings, followed, partly, wholeOnly, unused, shadowed } over namespace and require bindings }.
+ * The rows given are not changed.
+ */
+export function jsMemberRows(index, rows) {
+  const out = []; const replaced = new Set(); const kept = new Map();
+  const stats = { bindings: 0, followed: 0, partly: 0, wholeOnly: 0, unused: 0, shadowed: 0, memberRows: 0 };
+  const byFile = new Map();
+  for (const r of rows || []) {
+    if (!isJsRow(r) || r.typeOnly || r.reexport || r.member) continue;
+    let kind = null;
+    if (r.star && r.alias) kind = 'namespace';
+    else if (r.star) continue;
+    else if (r.name === 'default' && r.alias) kind = 'default';
+    else if (!r.name && r.alias) kind = 'require';
+    else if (r.name && r.name !== 'default') kind = 'named';
+    if (!kind) continue;
+    const local = r.alias || r.name;
+    if (!IDENT.test(local)) continue;
+    if (!byFile.has(r.file)) byFile.set(r.file, []);
+    byFile.get(r.file).push({ r, kind, local });
+  }
+  for (const [file, binds] of byFile) {
+    const lines = index.fileLines && index.fileLines.get(file);
+    if (!lines) continue;
+    const raw = lines.map((l) => String(l || '').replace(/\r+$/, '')).join('\n');
+    if (lines.some((l) => (l || '').length > MINIFIED_LINE)) continue;   // a bundle: one-letter names, nothing to follow
+    const text = blankForScan(raw);
+    const starts = lineStarts(text);
+    // Import and re-export statements: a name inside one is its binding, not a use.
+    const stmts = [];
+    const st = /^[ \t]*(?:import|export)\b[^;]*?\bfrom\s*(['"])\s*\1|^[ \t]*import\s*(['"])\s*\2/gm;
+    let sm;
+    while ((sm = st.exec(text))) stmts.push([sm.index, sm.index + sm[0].length]);
+    const inStmt = (off) => stmts.some(([a, b]) => off >= a && off < b);
+    const seen = new Set();
+    for (const { r, kind, local } of binds) {
+      const key = `${local}\n${r.module}\n${kind}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const whole = kind === 'namespace' || kind === 'require';
+      if (whole) stats.bindings++;
+      if (reboundElsewhere(text, starts, local, r.line)) { if (whole) { stats.shadowed++; kept.set(r, 'shadowed'); } continue; }
+      const members = new Map();   // name -> { line, uses }
+      const take = (name, off) => { const e = members.get(name); if (e) e.uses++; else members.set(name, { line: lineAt(starts, off), uses: 1 }); };
+      let wholeUses = 0;
+      const re = new RegExp(`(?<![\\w$])${reEsc(local)}(?![\\w$])`, 'g');
+      let m;
+      while ((m = re.exec(text))) {
+        const at = m.index;
+        if (text[at - 1] === '.') { if (text.slice(at - 3, at) === '...') wholeUses++; continue; }   // a.z is another thing's property; ...z spreads it
+        if (inStmt(at)) continue;
+        if (kind === 'require' && lineAt(starts, at) === r.line && /(?:const|let|var)\s+$/.test(text.slice(Math.max(0, at - 12), at))) continue;
+        const after = text.slice(at + local.length, at + local.length + 120);
+        const before = text.slice(Math.max(0, at - 300), at);
+        let mm;
+        if ((mm = /^\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/.exec(after))) { take(mm[1], at); continue; }
+        if ((mm = /^\s*\[\s*(['"])/.exec(after))) {
+          const open = at + local.length + mm[0].length;
+          const close = raw.indexOf(mm[1], open);
+          const name = close > open ? raw.slice(open, close) : '';
+          if (IDENT.test(name) && /^\s*\]/.test(text.slice(close + 1, close + 8))) { take(name, at); continue; }
+          wholeUses++; continue;
+        }
+        if ((mm = /(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*$/.exec(before)) && !/^\s*[.[(]/.test(after)) {
+          for (const piece of mm[1].split(',')) {
+            const p = piece.trim();
+            if (!p) continue;
+            const q = /^([A-Za-z_$][\w$]*)/.exec(p);
+            if (p.startsWith('...') || !q) { wholeUses++; continue; }
+            take(q[1], at);
+          }
+          continue;
+        }
+        if (/^\s*:(?!:)/.test(after) && /[{,]\s*$/.test(before)) continue;   // { z: 1 } — a key that happens to be the same word
+        wholeUses++;
+      }
+      if (whole) {
+        if (!members.size && !wholeUses) { stats.unused++; kept.set(r, 'unused'); }
+        else if (!members.size) { stats.wholeOnly++; kept.set(r, 'only'); }
+        else if (wholeUses) { stats.partly++; kept.set(r, 'partly'); }
+        else { stats.followed++; replaced.add(r); }
+      }
+      for (const [name, e] of members) {
+        out.push({ target: `${r.module}.${name}`, file, line: e.line, module: r.module, name, alias: null, relative: false, star: false, lang: 'js',
+          member: true, via: local, viaKind: kind, uses: e.uses, ...(kind === 'named' ? { viaName: r.name } : {}) });
+      }
+    }
+  }
+  stats.memberRows = out.length;
+  return { rows: out, replaced, kept, stats };
+}
+
+/** The rows a join reads: the import rows, less the whole-module rows that were followed in full, plus the member rows. */
+export function withJsMembers(index, rows) {
+  const got = jsMemberRows(index, rows);
+  const stay = (rows || []).filter((r) => !got.replaced.has(r)).map((r) => (got.kept.has(r) ? { ...r, wholeUse: got.kept.get(r) } : r));
+  return { rows: [...stay, ...got.rows], stats: got.stats };
+}
+
+/** Said under a join: what was followed through bound names, in numbers. '' when the index binds no module whole. */
+export function jsMemberNote(stats) {
+  if (!stats || !stats.bindings) return '';
+  const n = (k) => stats[k] || 0;
+  const parts = [
+    n('followed') ? `${n('followed')} followed to the members used` : '',
+    n('partly') ? `${n('partly')} followed in part (the name is also passed, called or re-exported whole: its package-level row stays)` : '',
+    n('wholeOnly') ? `${n('wholeOnly')} only used whole (called, passed, constructed)` : '',
+    n('unused') ? `${n('unused')} never used in the file` : '',
+    n('shadowed') ? `${n('shadowed')} not followed because the name is declared again, taken as a parameter or assigned in the file` : '',
+  ].filter(Boolean);
+  return `Members: of ${stats.bindings} name(s) bound to a whole module (import * as x, const x = require()), ${parts.join('; ')}. ` +
+    'A member is one site per file that uses it. A member that is not among the exports is listed at package level: it may be a property of an exported value ' +
+    '(chalk.red, program.option), and those are not read. A name is followed within its file only.';
+}
+
 /** Which form an import row is, for the package-level verdict's wording. */
 function bindingReason(row) {
+  if (row.wholeUse) return `whole-${row.wholeUse}`;   // a row that has been through withJsMembers says why it stays
   if (row.star && row.alias) return 'namespace';
   if (row.star) return 'star';
   return 'module';
@@ -412,6 +656,7 @@ function bindingReason(row) {
  * S: { has(name) -> { tier, defSite }|null, opaque, cjs, esm, minified, left, external }.
  */
 function judgeName(S, row, base) {
+  if (row.member) return judgeMember(S, row, base);
   if (!row.name) return { ...base, verdict: 'bound', reason: bindingReason(row) };
   const hit = S.get(row.name);
   if (hit) return { ...base, verdict: 'resolved', name: row.name, tier: hit.tier, defSite: hit.defSite };
@@ -431,6 +676,32 @@ function judgeName(S, row, base) {
   // missing name may be one. From JavaScript it cannot be.
   if (/\.[cm]?tsx?$/i.test(row.file || '') && !S.tsSource) return { ...base, verdict: 'bound', reason: 'maybe-type', name: row.name };
   return { ...base, verdict: 'notfound', reason: 'name', name: row.name };
+}
+
+/**
+ * Judge a member used through a bound name (a row of jsMemberRows). null = no row to report:
+ * the member hangs off a value, not off a module, and the properties of a value are not read.
+ * A member that is not among the exports is never "not found": it may be such a property.
+ */
+function judgeMember(S, row, base) {
+  const b = { ...base, member: true, via: row.via };
+  const dflt = row.viaKind === 'default' ? S.get('default') : null;
+  if (row.viaKind === 'named' || (dflt && dflt.members)) {
+    // `import { z } from "p"; z.object`: followed only where the exported `z` is a whole module of p.
+    const viaName = row.viaKind === 'named' ? row.viaName : 'default';
+    const ns = S.get(viaName);
+    if (!ns || !ns.members) return null;
+    const nb = { ...b, name: `${viaName}.${row.name}`, under: viaName };
+    const site = ns.members(row.name);
+    if (site) return { ...nb, verdict: 'resolved', tier: ns.tier, defSite: site };
+    if (/\.[cm]?tsx?$/i.test(row.file || '') && !S.tsSource) return { ...nb, verdict: 'bound', reason: 'maybe-type' };
+    return { ...nb, verdict: 'bound', reason: ns.membersPartial ? 'incomplete' : 'member' };
+  }
+  // A default import is the module itself only for a CommonJS module; the default export of
+  // an ES module is one value, and what hangs off it is not an export.
+  if (row.viaKind === 'default' && S.esm && !S.cjs) return null;
+  const v = judgeName(S, { ...row, member: false }, b);
+  return v.verdict === 'notfound' ? { ...v, verdict: 'bound', reason: 'member' } : v;
 }
 
 /** Match a subpath against the keys of an exports map. { key, star } or null. */
@@ -456,7 +727,10 @@ const liveSubpath = (ctx, key, files, tierOverride) => {
   return got;
 };
 const readable = (agg, files) => ({
-  get: (n) => { const d = agg.names.get(n); return d ? { tier: d.tier, defSite: siteOf(d) } : null; },
+  get: (n) => {
+    const d = agg.names.get(n);
+    return d ? { tier: d.tier, defSite: siteOf(d), ...(d.members ? { members: (m) => (d.members.has(m) ? siteOf(d.members.get(m)) : null), membersPartial: !!d.membersPartial } : {}) } : null;
+  },
   opaque: agg.opaque, cjs: agg.cjs, esm: agg.esm, minified: agg.minified, left: agg.left,
   external: Array.isArray(agg.external) ? agg.external.length : agg.external.size, entrySite: `${files[0]}:1`,
   tsSource: /\.[cm]?tsx?$/i.test(files[0]),   // TypeScript source declares its types where it exports them
@@ -518,12 +792,15 @@ export const JS_NOENTRY_NOTE = '"entry not in the index" (N): the package is dec
 /** One joined row's key and the text of its name column: a name, or the specifier when no name is judged. */
 export function jsRowIdentity(v) {
   const whole = v.verdict === 'unexposed' || v.verdict === 'noentry' || !v.name;
-  return { key: [v.package, v.spec, whole ? '*' : v.name, v.verdict, v.reason || ''].join(' '), display: whole ? v.spec : v.name };
+  // A member that was not judged (the package exports one value, the entry is minified, ...) keeps its name: it is what was used.
+  const named = v.member && v.name;
+  return { key: [v.package, v.spec, whole && !named ? '*' : v.name, v.verdict, v.reason || ''].join(' '), display: whole && !named ? v.spec : v.name };
 }
 
 /** What a verdict says after the name, in words a reader can act on. */
 export function describeJsVerdict(v) {
-  const from = v.subpath !== '.' ? `  (from ${v.spec})` : '';
+  const used = !v.member ? '' : v.under ? (v.via !== v.under ? `  (used as ${v.via}.${v.name.slice(v.under.length + 1)})` : '') : `  (used as ${v.via}.${v.name})`;
+  const from = (v.subpath !== '.' ? `  (from ${v.spec})` : '') + used;
   const tier = { declared: 'A', promoted: 'B', heuristic: 'C' }[v.tier] || '?';
   switch (v.verdict) {
     case 'resolved':
@@ -538,9 +815,14 @@ export function describeJsVerdict(v) {
       return v.reason === 'default' ? `(${v.spec} is an ES module with no default export)` : `(not exported by ${v.spec})`;
     default: {
       const why = {
-        namespace: 'the whole module is bound to a name; which members are used is not followed',
-        module: 'the whole module is bound; which members are used is not followed',
+        namespace: 'the whole module is bound to a name',
+        module: 'the whole module is bound',
+        'whole-partly': 'the module is bound to a name that is also passed, called or re-exported whole; the members it uses are listed by name',
+        'whole-only': 'the module is bound to a name that is only used whole: called, passed, constructed or re-exported',
+        'whole-unused': 'the module is bound to a name that the file never uses',
+        'whole-shadowed': 'the module is bound to a name that the file declares again, takes as a parameter or assigns; its members are not followed',
         star: 're-exported whole',
+        member: v.under ? `not among the names under ${v.under}` : `not among the exports of ${v.spec}; it may be a property of an exported value, and those are not read`,
         opaque: `not judged: ${v.package} exports one value, and its properties are not read`,
         type: 'a type: declarations (.d.ts) are not read',
         'maybe-type': 'not among the exported values; in TypeScript it may be a type, and declarations (.d.ts) are not read',
@@ -592,7 +874,9 @@ export function jsCatalogEntries(index, { indexName = null, importsReader = null
       if (!S.names.size) continue;
       const pk = (e.packages[sub] = {});
       for (const [name, d] of S.names) {
-        pk[name] = { tier: d.tier, defSite: siteOf(d), dottedPath: jsUsedKey(sub, name), idiom: d.idiom };
+        pk[name] = { tier: d.tier, defSite: siteOf(d), dottedPath: jsUsedKey(sub, name), idiom: d.idiom,
+          // The names under `export * as name from`: what `name.member` in an importing file is judged against.
+          ...(d.members ? { members: Object.fromEntries([...d.members].map(([mn, md]) => [mn, siteOf(md)])), ...(d.membersPartial ? { membersPartial: true } : {}) } : {}) };
         e.exportCount++;
       }
     }
@@ -604,7 +888,13 @@ export function jsCatalogEntries(index, { indexName = null, importsReader = null
 export function jsExportKeys(entry) {
   const keys = new Set();
   for (const sub of Object.keys((entry && entry.subpaths) || {})) keys.add(jsUsedKey(sub, null));
-  for (const [sub, pk] of Object.entries((entry && entry.packages) || {})) for (const n of Object.keys(pk)) keys.add(jsUsedKey(sub, n));
+  for (const [sub, pk] of Object.entries((entry && entry.packages) || {})) {
+    for (const [n, d] of Object.entries(pk)) {
+      keys.add(jsUsedKey(sub, n));
+      // The names under an exported name that is a whole module: `z.object` is credited as such.
+      for (const m of Object.keys((d && d.members) || {})) keys.add(jsUsedKey(sub, `${n}.${m}`));
+    }
+  }
   return keys;
 }
 
@@ -634,7 +924,8 @@ export function classifyJsAgainstCatalog(catalog, row) {
   if (!meta || !meta.inIndex) return { ...base, verdict: 'noentry', declared: (meta && meta.declared) || [] };
   const pk = (e.packages && e.packages[sp.sub]) || {};
   return judgeName({
-    get: (n) => (pk[n] ? { tier: pk[n].tier, defSite: pk[n].defSite } : null),
+    get: (n) => (pk[n] ? { tier: pk[n].tier, defSite: pk[n].defSite,
+      ...(pk[n].members ? { members: (m) => (Object.prototype.hasOwnProperty.call(pk[n].members, m) ? pk[n].members[m] : null), membersPartial: !!pk[n].membersPartial } : {}) } : null),
     opaque: !!meta.opaque, cjs: !!meta.cjs, esm: !!meta.esm, minified: !!meta.minified, left: meta.incomplete ? 1 : 0, external: 0,
     entrySite: `${meta.entry || ''}:1`, tsSource: /\.[cm]?tsx?$/i.test(meta.entry || ''),
   }, row, base);

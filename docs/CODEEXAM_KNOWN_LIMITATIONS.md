@@ -116,10 +116,17 @@ plainly:
   below), and Go, Rust and C# (see their items below that), and (since 2026-12-28) Swift and
   Scala (see the item *Swift and Scala imports and exports*), and no other language: not
   PHP, Ruby or Objective-C.
-  JavaScript is read per package and subpath
-  only: an import that binds a whole module (`import * as z`, `import x`, `require`: 63% of
-  the import sites measured) is reported at package level and `z.object` is not followed;
-  types (`.d.ts`) and the properties of a single exported value (`module.exports = fn`: 153
+  JavaScript is read per package and subpath. An import that binds a whole module
+  (`import * as z`, `import x`, `require`: 63% of the import sites measured 2026-12-27) is
+  followed, since 2026-12-28, to the members the same file uses through the bound name, where
+  the member is an export (`z.object`): one row per file and member. It is not followed
+  where the member is a property of an exported value (`chalk.red`, `program.option()`,
+  anything after a call): on the indexes measured that is nearly every use through a
+  default import (chalk alone is 4,826 of 5,209 such uses), and those stay at package level
+  or under the default export, never "not found". A bound name is followed within its file
+  only, and not at all in a file that declares the name again, takes it as a parameter or
+  assigns it (3 of 1,042 bindings measured). The gain measured is almost all one package:
+  of 4,784 member rows on five projects, 4,641 are zod's. Also not read: types (`.d.ts`) and the properties of a single exported value (`module.exports = fn`: 153
   of 336 packages with an entry in one `node_modules` index) are not read; and because an
   index leaves out `dist/`, `build/` and `vendor/` directories, 13% of the import sites
   measured land on a package that is declared with no entry file in the index. The numbers

@@ -33,7 +33,7 @@ import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '
 import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote, isJvmImportRow } from '../core/exports-java.js';
 import { namedModels } from '../core/exports-named.js';
 import { joinNamedIndexes, renderNamedJoin } from './exports-named.js';
-import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE } from '../core/exports-js.js';
+import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
 import path from 'path';
 
 const CAP = 50;  // census/exports cap convention: explicit --max-results raises
@@ -225,14 +225,16 @@ function joinJs(index, B, jsctx, aRows) {
   const same = path.resolve(String(index.indexPath)) === path.resolve(String(B.indexPath));
   const own = same ? jsctx.x.fileLibrary : null;
   const jj = new Map();
-  let totalSites = 0; let ownSites = 0; let depSites = 0;
-  for (const row of aRows) {
-    if (row.lang !== 'js') continue;
+  let totalSites = 0; let ownSites = 0; let depSites = 0; let memberSites = 0;
+  // What is used through a name bound to a whole module (import * as z; z.object) is a row for that member.
+  const followed = withJsMembers(index, aRows.filter((r) => r.lang === 'js'));
+  for (const row of followed.rows) {
     const v = classifyJsImport(jsctx, row);
     if (!v) continue;
-    if (same && (own.get(row.file) || null) === v.package) { ownSites++; continue; }
-    if (!same && /(^|\/)node_modules\//.test(norm(row.file))) { depSites++; continue; }
+    if (same && (own.get(row.file) || null) === v.package) { if (!row.member) ownSites++; continue; }
+    if (!same && /(^|\/)node_modules\//.test(norm(row.file))) { if (!row.member) depSites++; continue; }
     totalSites++;
+    if (row.member) memberSites++;
     const id = jsRowIdentity(v);
     let j = jj.get(id.key);
     if (!j) { j = { ...v, display: id.display, sites: [], siteCount: 0, testSites: 0 }; jj.set(id.key, j); }
@@ -240,7 +242,7 @@ function joinJs(index, B, jsctx, aRows) {
     j.siteCount++;
     if (reTestExamplePath.test(norm(row.file))) j.testSites++;
   }
-  return { rows: [...jj.values()], totalSites, ownSites, depSites, same };
+  return { rows: [...jj.values()], totalSites, ownSites, depSites, same, memberSites, memberStats: followed.stats };
 }
 
 function renderJsJoin(index, bPath, jsctx, jsj, args) {
@@ -251,7 +253,7 @@ function renderJsJoin(index, bPath, jsctx, jsj, args) {
   const nPk = jsctx.x.packages.length;
   console.log(`Imports-from join — A: ${index.indexPath}  ->  B: ${bPath}  (JavaScript/TypeScript; B declares ${nPk} package${nPk === 1 ? '' : 's'})${filterNote}\n`);
   const left = [jsj.ownSites ? `${jsj.ownSites} sites of a package importing its own files left out` : '', jsj.depSites ? `${jsj.depSites} sites inside node_modules left out` : ''].filter(Boolean).join('; ');
-  console.log(`  A import sites targeting B's packages: ${jsj.totalSites} (${rows.length} distinct${left ? `; ${left}` : ''})`);
+  console.log(`  A import sites targeting B's packages: ${jsj.totalSites} (${rows.length} distinct${left ? `; ${left}` : ''})${jsj.memberSites ? `, of which ${jsj.memberSites} are members used through a bound module name` : ''}`);
   const by = (v) => rows.filter((j) => j.verdict === v);
   console.log(`  verdicts: ${JS_VERDICTS.map(([v, , label]) => `${by(v).length} ${label}`).join(', ')}`);
   const pkgs = new Map();
@@ -283,7 +285,8 @@ function renderJsJoin(index, bPath, jsctx, jsj, args) {
     if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
   }
   console.log('  "package level" (P): the import names no export (import * as x, import x, require), or names one that cannot be');
-  console.log('  checked (a type, or a property of a single exported value). Which members of a bound module are used is not followed.');
+  console.log('  checked (a type, or a property of a single exported value).');
+  { const mn = jsMemberNote(jsj.memberStats); if (mn) console.log('  ' + mn); }
   console.log('  "not exposed" (U): a subpath the package\'s exports map does not publish.');
   console.log(`  ${JS_NOENTRY_NOTE}`);
   if (!args.verbose) console.log('\n  Tip: -v adds the import statement and use sites of each row.');

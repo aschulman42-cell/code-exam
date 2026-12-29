@@ -24,7 +24,7 @@ import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable, noManifestNotes } from '../core/imports.js';
 import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry, isJvmImportRow } from '../core/exports-java.js';
-import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE } from '../core/exports-js.js';
+import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
 import { joinNamedToCatalog, describeNamedVerdict, isNamedEntry, namedById, NAMED_VERDICTS } from '../core/exports-named.js';
 import { buildCJoinContext, classifyCInclude, classifyCAgainstCatalog, cIncludeRows, cDynamicLoads, cDynamicNote, describeCVerdict, isCEntry, C_JOIN_NOTE } from '../core/exports-c.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
@@ -418,21 +418,24 @@ export function doImports(index, args) {
   // package's imports of itself are left out, and so is a dependency's own code
   // (files under node_modules) unless this index is where the package comes from.
   const anyJs = Object.values(libraries).some(isJsEntry);
-  const js = { sites: 0, own: 0, deps: 0 };
+  const js = { sites: 0, own: 0, deps: 0, members: 0, stats: null };
   if (anyJs && rows.some((r) => r.lang === 'js')) {
     const fileLibrary = extractJsExports(index).fileLibrary;
     const here = path.resolve(String(index.indexPath));
     const isCopy = (e) => [e.index, ...(e.alsoProvidedBy || [])].some((x) => path.resolve(String(x)) === here);
     const jj = new Map();
-    for (const r of rows) {
-      if (r.lang !== 'js') continue;
+    // What is used through a name bound to a whole module (import * as z; z.object) is a row for that member.
+    const followed = withJsMembers(index, rows.filter((r) => r.lang === 'js'));
+    js.stats = followed.stats;
+    for (const r of followed.rows) {
       const v = classifyJsAgainstCatalog(catalog, r);
       if (!v) continue;
       const entry = libraries[v.library];
       const copy = isCopy(entry);
-      if (copy && (fileLibrary.get(r.file) || null) === entry.name) { js.own++; continue; }
-      if (!copy && /(^|\/)node_modules\//.test(norm(r.file))) { js.deps++; continue; }
+      if (copy && (fileLibrary.get(r.file) || null) === entry.name) { if (!r.member) js.own++; continue; }
+      if (!copy && /(^|\/)node_modules\//.test(norm(r.file))) { if (!r.member) js.deps++; continue; }
       js.sites++;
+      if (r.member) js.members++;
       const id = jsRowIdentity(v);
       let j = jj.get(id.key);
       if (!j) { j = { ...v, js: true, module: v.spec, name: id.display, sites: [], siteCount: 0, testSites: 0 }; jj.set(id.key, j); }
@@ -593,11 +596,13 @@ export function doImports(index, args) {
   }
   if (anyJs && js.sites + js.own + js.deps > 0) {
     console.log((all.some((x) => !x.js && !x.c && !x.named) ? '' : '\n') + '  JavaScript/TypeScript: an import is taken to a package, then through the package\'s exports map to a file, then to a name. ' +
-      '"package level" (P) names no export, or one that cannot be checked: the whole module was bound (import * as x, import x, require) and member access is not followed, ' +
+      '"package level" (P) names no export, or one that cannot be checked: the whole module was bound (import * as x, import x, require) and is used whole or was not followed, ' +
       'or the name is a type, or the package exports one value. "not exposed" (U) is a subpath the package\'s exports map does not publish. ' +
       JS_NOENTRY_NOTE +
       (js.own ? ` ${js.own} import site(s) of a package's own files were left out.` : '') +
-      (js.deps ? ` ${js.deps} site(s) inside node_modules (a dependency's own imports) were left out.` : ''));
+      (js.deps ? ` ${js.deps} site(s) inside node_modules (a dependency's own imports) were left out.` : '') +
+      (js.members ? ` ${js.members} of the site(s) are members used through a bound module name.` : '') +
+      (jsMemberNote(js.stats) ? ' ' + jsMemberNote(js.stats) : ''));
   }
   if (anyC && c.sites > 0) {
     console.log((all.some((x) => !x.c && !x.named) ? '' : '\n') + `  ${C_JOIN_NOTE}` +

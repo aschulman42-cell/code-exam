@@ -21,7 +21,7 @@ import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractExports } from '../core/exports.js';
 import { extractImports, isJsFile, isCFile, isCSharpFile, isGoFile, isRustFile } from '../core/imports.js';
 import { extractJavaExports, conventionNote, JAVA_KEY } from '../core/exports-java.js';
-import { extractJsExports, JS_KEY, jsUsedKey } from '../core/exports-js.js';
+import { extractJsExports, JS_KEY, jsUsedKey, withJsMembers } from '../core/exports-js.js';
 import { extractCExports, cUses, C_KEY, isCEntry } from '../core/exports-c.js';
 import { NAMED, namedModels, namedUses } from '../core/exports-named.js';
 import { doNamedExports, namedScoped } from './exports-named.js';
@@ -361,7 +361,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
       // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
       const javaFileLibrary = extractJavaExports(idx).fileLibrary;
       const jsFileLibrary = extractJsExports(idx).fileLibrary;   // likewise, its own packages
-      perIndex.push({ indexName: p, rows: extractImports(idx).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary, cUses: cUses(idx), namedUses: namedUses(idx) });
+      perIndex.push({ indexName: p, rows: withJsMembers(idx, extractImports(idx).rows).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary, cUses: cUses(idx), namedUses: namedUses(idx) });
     } catch (err) {
       failures++;
       process.stderr.write(`[multi-index] '${p}' failed: ${err.message}\n`);
@@ -373,7 +373,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
   // indexes in THIS run are replaced; every other index's are left as they are.
   catalog.libraries ||= {};
   for (const { indexName } of perIndex) forgetUser(catalog, indexName);
-  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu }); recordUser(catalog, indexName, stamp); }
+  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu, jsMembersDone: true }); recordUser(catalog, indexName, stamp); }
 
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
   catalogSummary(catalog);
@@ -658,6 +658,13 @@ function doJsExports(index, args, js, scope) {
         if (lookup) {
           const u = users(P.name, jsUsedKey(S.sub, name));
           if (u) { usedCount++; console.log(`          ← used by ${u}`); } else { unusedCount++; console.log('          ← used by (none in corpus)'); }
+          // A name that is a whole module (export * as z): what is used under it, by member.
+          if (d.members && d.members.size) {
+            const under = [...d.members.keys()].map((m) => [m, users(P.name, jsUsedKey(S.sub, `${name}.${m}`))]).filter(([, w]) => w);
+            if (under.length) console.log(`          ← ${d.members.size} names under it; used: ${under.slice(0, 12).map(([m, w]) => `${name}.${m} by ${w}`).join('; ')}${under.length > 12 ? `; +${under.length - 12} more` : ''}`);
+          }
+        } else if (d.members && d.members.size && args.verbose) {
+          console.log(`          a whole module: ${d.members.size} names under it`);
         }
         if (args.verbose) console.log(`          ${d.idiom}`);
         printed++;
@@ -672,11 +679,12 @@ function doJsExports(index, args, js, scope) {
   }
   if (lookup) {
     console.log(`\n  De facto API: ${usedCount} name(s) imported by name elsewhere in the corpus; ${unusedCount} by nothing in it; ${wholeCount} subpath(s) also imported whole. ` +
-      `An import that binds the whole module (import * as x, import x, require) names no export and is counted for the subpath, not for a name: member access (x.name) is not followed. ` +
+      `An import that binds the whole module (import * as x, const x = require()) is credited to the names the file then uses through it (x.name), one per file; ` +
+      `where the bound name is passed, called or re-exported whole, or is declared again in the file, it is counted for the subpath, not for a name. ` +
       `"<index> :: <package>" is another package of the same index.`);
     for (const l of usedByNotes) console.log(`  ${l[0].toUpperCase()}${l.slice(1)}`);
   }
-  console.log('  Read from export statements. The properties of a single exported value (module.exports = fn), types (.d.ts) and members reached through a bound name are not read.');
+  console.log('  Read from export statements. The properties of a single exported value (module.exports = fn; chalk.red) and types (.d.ts) are not read.');
   if (!listNames) console.log(`\n  Tip: --exports <package> (or <package>/<subpath>) lists the names with their definition sites.`);
 }
 
