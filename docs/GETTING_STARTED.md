@@ -117,7 +117,8 @@ zip, and other index nuances — are described in [`CODEEXAM_INDEXES.md`](CODEEX
 - **`npm install`** for the runtime packages — the Anthropic SDK, the MCP SDK, node-llama-cpp,
   web-tree-sitter, js-beautify and webcrack (see `package.json`); the lockfile resolves those
   to several hundred packages (CodeExam's own `--bom` on its tree is the worked example on
-  [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md)). The Mermaid renderer is vendored in
+  [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md); how to read that report and its neighbours is on
+  [`CODEEXAM_IMPORTS_EXPORTS_BOM.md`](CODEEXAM_IMPORTS_EXPORTS_BOM.md)). The Mermaid renderer is vendored in
   `public/vendor/`, not installed.
 - Tree-sitter grammars are vendored in `grammars/`.
 - **For local LLM inference:** a GGUF model file. Which models load, and how well each does per

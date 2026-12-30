@@ -383,6 +383,8 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_hunt_repeat.js` — hunt-repeat harness: the run-report parser behind every reported distribution
 - `test/test_imports.js` — BoM tier 1: JS/C/Java/C# extractors, resolver classes, platform lists, residue
 - `test/test_imports_consumer.js` — catalog consumer: `classifyAgainstCatalogEntry`, ancestor walk, `catalogPkgKey`
+- `test/test_imports_exports_bom_doc.js` — `docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md` exists, shows only options `--help` knows, and is linked from the pages that lead to it
+- `test/test_imports_exports_bom_tips.js` — the Tip lines of `--bom`, `--census-imports`, `--exports`, `--emit-catalog`, `--imports`, `--imports-from` and `--copyrights`: printed in their case and not otherwise
 - `test/test_infrastructure.js` — #168 infra detector: Containers/K8s/IaC/CI-CD file shapes, plus FP guards
 - `test/test_linkify_selection.js` — #275 source viewer: which identifiers become clickable, knowledge vs shape mode
 - `test/test_local_chat_tools.js` — the local Chat tool menu: curated default, `CE_LOCAL_CHAT_TOOLS` all / +names / names

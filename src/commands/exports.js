@@ -24,7 +24,7 @@ import { extractJavaExports, conventionNote, JAVA_KEY } from '../core/exports-ja
 import { extractJsExports, JS_KEY, jsUsedKey, withJsMembers } from '../core/exports-js.js';
 import { extractCExports, cUses, C_KEY, isCEntry } from '../core/exports-c.js';
 import { NAMED, namedModels, namedUses } from '../core/exports-named.js';
-import { doNamedExports, namedScoped } from './exports-named.js';
+import { doNamedExports, namedScoped, saySummary, finishSummary, printTips } from './exports-named.js';
 import { extractBinaryExports } from '../core/exports-binary.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
@@ -339,6 +339,13 @@ export function doEmitCatalog(index, args) {
   const oldNote = oldReaderNote(catalog, { file: args.emit_catalog });
   for (const l of [...lines, ...nameNotes(report, catalog, ran), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[emit-catalog] ${l}\n`);
   process.stderr.write(`[emit-catalog] wrote ${args.emit_catalog}\n`);
+  emitTips('--multi-index <listfile> --exports --emit-catalog <file>, then --exports --used-by <file>, shows who imports each name.');
+}
+
+/** What the file just written is for. stderr, like the rest of what an emit says. */
+function emitTips(whoUses) {
+  printTips(['--imports <file> on another index judges that index\'s imports against this catalog.', whoUses],
+    (line) => process.stderr.write(`${line}\n`));
 }
 
 /** Multi-index emit, called from index.js's --multi-index divert: reduce all
@@ -384,6 +391,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
   const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
   const oldNote = oldReaderNote(catalog, { file: args.emit_catalog });
   for (const l of [...lines, ...nameNotes(report, catalog, ran), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[multi-index] ${l}\n`);
+  emitTips('--exports --used-by <file> on an index shows who imports each of its names.');
   return failures;
 }
 
@@ -515,6 +523,15 @@ export function noExportsLanguageLines(index) {
   return lines;
 }
 
+/** Whether this index has a name `--exports` would list: what --bom asks before it points there. */
+export function hasExportsToList(index) {
+  return extractExports(index).records.length > 0
+    || extractJavaExports(index).records.length > 0
+    || jsScoped(extractJsExports(index), {}, null).pkgs.some((p) => p.subs.some((s) => s.names.length))
+    || [...extractCExports(index).libraries.values()].some((L) => L.headers.length || L.defExports.length)
+    || namedModels(index).some((m) => namedScoped(m.d, m.x, {}, null).some((l) => l.units.some((u) => u.names.length)));
+}
+
 /** How many rows a scope and filter leave, so a language with none stays out of a scoped listing. */
 function scopedCount(rows, args, scope, fields) {
   const match = makeFilterMatcher(args.filter);
@@ -550,12 +567,14 @@ export function doExports(index, args) {
   const showJs = hasJs && !(narrowed && jsN === 0 && any);
   let printed = 0;
   const gap = () => { if (printed++) console.log(''); };
-  if (showPy) { gap(); doPythonExports(index, args, py, scope); }
-  if (showJava) { gap(); doJavaExports(index, args, java, scope); }
-  if (showJs) { gap(); doJsExports(index, args, js, scope); }
-  if (showC) { gap(); doCExports(index, args, c, scope); }
-  const namedDeps = { loadUsedByCatalog, carriedNotes, oldReaderNote, formatUsers: formatJavaUsers };
+  const run = {};   // what was printed as a summary, for the one closing Tip
+  if (showPy) { gap(); doPythonExports(index, args, py, scope, run); }
+  if (showJava) { gap(); doJavaExports(index, args, java, scope, run); }
+  if (showJs) { gap(); doJsExports(index, args, js, scope, run); }
+  if (showC) { gap(); doCExports(index, args, c, scope, run); }
+  const namedDeps = { loadUsedByCatalog, carriedNotes, oldReaderNote, formatUsers: formatJavaUsers, run };
   named.forEach((m, i) => { if (!(narrowed && namedN[i] === 0 && any)) { gap(); doNamedExports(index, args, m, scope, namedDeps); } });
+  finishSummary(run);
   if (!narrowed) { const old = binariesWithoutTablesLine(index); if (old) { gap(); console.log(old); } }
 }
 
@@ -617,7 +636,7 @@ function jsSubpathSummary(S) {
   return [parts.join('  '), notes.length ? `(${notes.join('; ')})` : ''].filter(Boolean).join('  ');
 }
 
-function doJsExports(index, args, js, scope) {
+function doJsExports(index, args, js, scope, run) {
   let lookup = null; let usedByNotes = []; let when = () => '';
   if (args.used_by) {
     let cat;
@@ -707,10 +726,13 @@ function doJsExports(index, args, js, scope) {
     for (const l of usedByNotes) console.log(`  ${l[0].toUpperCase()}${l.slice(1)}`);
   }
   console.log('  Read from export statements. The properties of a single exported value (module.exports = fn; chalk.red) and types (.d.ts) are not read.');
-  if (!listNames) console.log(`\n  Tip: --exports <package> (or <package>/<subpath>) lists the names with their definition sites.`);
+  if (!listNames) {
+    saySummary(run, 'package');
+    console.log(`  Tip: --exports <package> (or <package>/<subpath>) lists the names with their definition sites.`);
+  }
 }
 
-function doPythonExports(index, args, { records, packages }, scope) {
+function doPythonExports(index, args, { records, packages }, scope, run) {
 
   // --used-by <catalog> (#162b): annotate each export with the OTHER corpus
   // codebases that import it (the de facto API). Per-library `usedBy` keyed by
@@ -851,7 +873,8 @@ function doPythonExports(index, args, { records, packages }, scope) {
     for (const l of usedByNotes) console.log(`  ${l[0].toUpperCase()}${l.slice(1)}`);
   }
   if (!listNames) {
-    console.log(`\n  Tip: --exports <package> lists that package's names resolved to definitions; -v adds idiom + declaration sites.`);
+    saySummary(run, 'package');
+    console.log(`  Tip: --exports <package> lists that package's names resolved to definitions; -v adds idiom + declaration sites.`);
   }
 }
 
@@ -901,7 +924,7 @@ export function formatJavaUsers(users, { max = Infinity, when = () => '' } = {})
   return parts.join('; ');
 }
 
-function doJavaExports(index, args, java, scope) {
+function doJavaExports(index, args, java, scope, run) {
   let usedByFor = null; let usedByNotes = [];
   if (args.used_by) {
     let cat;
@@ -1009,7 +1032,8 @@ function doJavaExports(index, args, java, scope) {
   }
   console.log('  A type\'s tier is read from the annotations and javadoc directly above it; a nested type\'s own marker, and a member\'s, are not read.');
   if (!listNames) {
-    console.log(`\n  Tip: --exports <package> (or a library name) lists the names with their definition sites; -v adds what each tier was read from.`);
+    saySummary(run, 'package', 'library');
+    console.log(`  Tip: --exports <package> (or a library name) lists the names with their definition sites; -v adds what each tier was read from.`);
   }
 }
 
@@ -1063,7 +1087,7 @@ export function makeCUsedByFor(catalog, indexName) {
   };
 }
 
-function doCExports(index, args, c, scope) {
+function doCExports(index, args, c, scope, run) {
   let lookup = null; let usedByNotes = []; let when = () => '';
   if (args.used_by) {
     let cat;
@@ -1154,5 +1178,8 @@ function doCExports(index, args, c, scope) {
   }
   console.log('  Read from headers and build files. Listed names are the ones whose declaration carries an export marker or that a .def exports; a prototype with no marker is not listed, ' +
     'though its header is. Include paths (-I), linker version scripts and the export table of a built binary are not read.');
-  if (!listNames) console.log('\n  Tip: --exports <directory> lists the headers with their evidence and marked names.');
+  if (!listNames) {
+    saySummary(run, 'directory');
+    console.log('  Tip: --exports <directory> lists the headers with their evidence and marked names.');
+  }
 }

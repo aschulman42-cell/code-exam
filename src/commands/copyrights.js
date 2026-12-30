@@ -17,6 +17,7 @@
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { copyrightNotices } from '../core/copyrights.js';
+import { printTips } from './exports-named.js';
 
 const CAP = 40;
 
@@ -73,4 +74,5 @@ export function doCopyrights(index, args) {
   console.log('documents are read whole. A holder is "as written", with years, symbols and "All rights');
   console.log('reserved" removed; spellings that differ only in case, punctuation or a corporate suffix');
   console.log('are one holder. First-party is a presumption from file counts, never a finding.');
+  if (rows.length > 1) { console.log(''); printTips(['--bom classes what this code imports by origin (internal, vendored, third-party), and lists the holders at its foot.']); }
 }

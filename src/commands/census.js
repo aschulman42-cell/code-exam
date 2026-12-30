@@ -27,6 +27,7 @@ import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, dynamicLoads, dynamicLoadNote } from '../core/imports.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
+import { printTips } from './exports-named.js';
 
 const CAP = 50;          // ranked-table rows shown (disclosed when exceeded)
 const ROLLUP_CAP = 15;   // top-level-module rollup rows
@@ -167,6 +168,7 @@ function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote
 
   console.log(`\n  Tip: --census-imports --filter <module> -v drills into one subtree` +
               (multi ? ' with per-index counts.' : ' with example sites.'));
+  printTips(['--bom classifies the same imports (internal, stdlib, third-party, vendored, external) and says why; --imports <catalog> judges each imported name against a library\'s exports.']);
 }
 
 /** Single-index mode (normal dispatch path: --index-path .foo --census-imports). */

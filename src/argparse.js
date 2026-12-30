@@ -1807,6 +1807,9 @@ DISPLAY / FILTERING (query-time, does not affect index build):
   --list-harnessable         Sweep the index's PyTorch models and report which
                              --emit-harness --synthetic-loader can auto-fill
                              (vs need a hand-written loader). Honors --filter.
+  (--census-imports, --bom, --copyrights, --exports, --imports, --imports-from,
+   --used-by: which report answers which question, and how to read a row of
+   each, is in docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md)
   --census-imports           Ranked import census: what the code actually
                              imports across the indexed languages (Python,
                              JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go,

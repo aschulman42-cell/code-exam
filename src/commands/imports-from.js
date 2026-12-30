@@ -32,7 +32,7 @@ import { makeFilterMatcher } from '../core/filter-match.js';
 import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
 import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote, isJvmImportRow } from '../core/exports-java.js';
 import { namedModels } from '../core/exports-named.js';
-import { joinNamedIndexes, renderNamedJoin } from './exports-named.js';
+import { joinNamedIndexes, renderNamedJoin, printUnfollowedTip } from './exports-named.js';
 import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
 import path from 'path';
 
@@ -290,6 +290,7 @@ function renderJsJoin(index, bPath, jsctx, jsj, args) {
   console.log('  "not exposed" (U): a subpath the package\'s exports map does not publish.');
   console.log(`  ${JS_NOENTRY_NOTE}`);
   if (!args.verbose) console.log('\n  Tip: -v adds the import statement and use sites of each row.');
+  printUnfollowedTip(by('bound').length + by('noentry').length, rows.length);
 }
 
 // ---------------------------------------------------------------------------

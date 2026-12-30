@@ -151,7 +151,7 @@ at the feature that serves it.
   vendored, each with its evidence (manifests, lockfiles, build files), and
   `--copyrights` adds whose notices are on the files; what an SBOM is and is
   not, and where such a list can still miss something.
-  → [`CODEEXAM_MAPPING_DEPENDENCIES.md`](docs/CODEEXAM_MAPPING_DEPENDENCIES.md)
+  → [`CODEEXAM_MAPPING_DEPENDENCIES.md`](docs/CODEEXAM_MAPPING_DEPENDENCIES.md); the short how-to (which report answers which question, how to read a row, catalogs in four commands) is [`CODEEXAM_IMPORTS_EXPORTS_BOM.md`](docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md)
 - **Working on technical prose, not just code** — charting **text (such as
   patent claims, and portions of technical specifications)** against a
   codebase, and describing what the code does in claim-shaped language: key
@@ -260,6 +260,7 @@ rebuild the index to pick up later changes. For a more thorough list, see
 | [`CODEEXAM_SEARCHING.md`](docs/CODEEXAM_SEARCHING.md) | Literal / fast / regex search and multisect |
 | [`CODEEXAM_SEMANTIC_SEARCH.md`](docs/CODEEXAM_SEMANTIC_SEARCH.md) | Semantic search: finding code from a description or a claim on a local embedding model; what your text is compared to, `--filter` and `--toward-code` and the caution they need, and what is tested |
 | [`CODEEXAM_BROWSING.md`](docs/CODEEXAM_BROWSING.md) | Structural lists, cross-reference, and code-surfacing metrics |
+| [`CODEEXAM_IMPORTS_EXPORTS_BOM.md`](docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md) | Imports, exports and the bill of materials, as a how-to: which report answers which question, how to read a row of each, making and using a catalog in four commands, one table of languages, and what these reports do not see. |
 | [`CODEEXAM_MAPPING_DEPENDENCIES.md`](docs/CODEEXAM_MAPPING_DEPENDENCIES.md) | Imports, the bill of materials, and dependencies: each dependency command (and the GUI's Imports accordion) in one table — what it answers, what it reads, what it does not read — and what is not done |
 | [`UNCOVER_KEY_CODE.md`](docs/UNCOVER_KEY_CODE.md) | Vocabulary, breadcrumbs, Overview / Overview by AI |
 | [`CODEEXAM_CONCEPTS.md`](docs/CODEEXAM_CONCEPTS.md) | Concepts: the words a codebase seems to be about, found with no model. How they are found, what `--concepts` shows, what they are for, and how often they are right, measured against the README and docs headings of 19 public codebases |

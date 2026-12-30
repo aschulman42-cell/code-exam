@@ -21,6 +21,36 @@ import {
 } from '../core/exports-named.js';
 
 const CAP = 50;
+export const TIP_DOC = '  See docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md.';
+/** A report's closing Tips, one line each; the last one names the guide, so that a report points there once. */
+export function printTips(tips, write = console.log) {
+  tips.forEach((t, i) => write(`  Tip: ${t}${i === tips.length - 1 ? TIP_DOC : ''}`));
+}
+/** The Tip of --imports and --imports-from when `unfollowed` of `judged` names got no further than a package. */
+export function printUnfollowedTip(unfollowed, judged) {
+  if (unfollowed < 5 || unfollowed * 4 < judged) return;
+  console.log('');
+  printTips(['many names resolved only to the package, or to an entry file that is not indexed: the library\'s own source is probably not in the index it was read from. Index the dependency folder (node_modules/<package>, the SDK\'s headers) and rebuild the catalog.']);
+}
+
+/**
+ * The end of an `--exports` run that printed a summary (no names). A listing calls saySummary before its own Tip,
+ * which only notes the kind of thing it summarised (`run.words`) and leaves a blank line; the two lines about the
+ * run as a whole are printed once, after the last listing, by finishSummary. (They were first printed where the
+ * first listing ended, which on an index of several languages put the next language's listing between them.)
+ */
+export function saySummary(run, lineWord, fileWord = lineWord) {
+  (run.words ||= new Set()).add(fileWord);
+  (run.lineWords ||= new Set()).add(lineWord);
+  console.log('');
+}
+export function finishSummary(run) {
+  if (!run.words) return;
+  const one = (set) => (set.size === 1 ? [...set][0] : 'library');
+  console.log(`\n  This is a summary: one line for each ${one(run.lineWords)}, no names.`);
+  printTips([`--exports --emit-catalog <file> writes every name of every ${one(run.words)} here to a catalog file, for --imports <file> on another index.`]);
+}
+
 const plural = (n, [one, many]) => `${n} ${n === 1 ? one : many}`;
 
 /** Whether a scope names this unit: its label, its directory, or the tail of either. */
@@ -172,11 +202,12 @@ export function doNamedExports(index, args, { d, x }, scope, deps) {
   if (!listUnits) {
     // The summary names no export, and --emit-catalog writes them all: say both, so the two do not look at odds.
     const single = libs.length > 0 && libs.every((l) => l.L.units.size === 1);
-    console.log(`\n  This is a summary: one line for each ${d.words.library[0]}, no names.`);
+    const run = deps.run || {};
+    saySummary(run, d.words.library[0]);
     console.log(single
       ? `  Tip: --exports <${d.words.library[0]}> lists its names (the last part of a path is enough).`
       : `  Tip: --exports <${d.words.library[0]}> lists its ${d.words.unit[1]}; --exports <${d.words.unit[0]}> lists the names (the last part of a path is enough).`);
-    console.log(`  Tip: --exports --emit-catalog <file> writes every name of every ${d.words.library[0]} here to a catalog file, for --imports <file> on another index.`);
+    if (!deps.run) finishSummary(run);
   }
   else if (!listNames) console.log(`  Tip: --exports <${d.words.unit[0]}> lists the names (the last part of a path is enough); --filter narrows by name.`);
 }

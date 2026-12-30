@@ -30,7 +30,8 @@ import { joinNamedToCatalog, describeNamedVerdict, isNamedEntry, namedById, NAME
 import { buildCJoinContext, classifyCInclude, classifyCAgainstCatalog, cIncludeRows, cDynamicLoads, cDynamicNote, describeCVerdict, isCEntry, C_JOIN_NOTE } from '../core/exports-c.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
-import { readCatalogSpec, mergedCatalogNotes } from './exports.js';
+import { readCatalogSpec, mergedCatalogNotes, hasExportsToList } from './exports.js';
+import { printTips, printUnfollowedTip } from './exports-named.js';
 import { copyrightNotices } from '../core/copyrights.js';
 import { classifyAgainstCatalogEntry, CATALOG_VERSION, norm, NO_DEFINITION, oldReaderNote, catalogPlatformClassifier, isPlatformEntry } from '../core/import-join.js';
 
@@ -303,6 +304,12 @@ export function doBom(index, args) {
   // their URLs are catalogued, so their absence above is not misread.
   const codeTagNote = codeStringTagNote(tagsInCodeStrings(index));
   if (codeTagNote) console.log(codeTagNote);
+
+  // Next steps. --bom --catalog is not one of them: the paragraph above the external surface already says it.
+  const tips = [];
+  if (!args.verbose && rolled.length) tips.push('-v shows up to 3 import sites of each target.');
+  if (hasExportsToList(index)) tips.push('--exports lists what a library in this index says it offers.');
+  if (tips.length) { console.log(''); printTips(tips); }
 }
 
 /**
@@ -642,4 +649,6 @@ export function doImports(index, args) {
   });
   const oldNote = oldReaderNote(catalog, { file });
   if (oldNote) console.log(`  ${oldNote[0].toUpperCase()}${oldNote.slice(1)}`);
+  // JavaScript's verdicts only: in Go, Swift and the rest "package level" is how the language imports, not a gap.
+  printUnfollowedTip(all.filter((j) => j.js && (j.verdict === 'bound' || j.verdict === 'noentry')).length, all.length);
 }

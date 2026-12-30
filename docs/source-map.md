@@ -296,6 +296,8 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_imports.js` — BoM tier 1: JS/C/Java/C# extractors, resolver classes, platform lists, residue; HTML and template tags; lockfiles and the joins
 - `test/test_index_dependency_files.js` — dependency and build files and license documents are indexed by name, whatever the extension
 - `test/test_imports_consumer.js` — catalog consumer: classifyAgainstCatalogEntry, ancestor walk, catalogPkgKey
+- `test/test_imports_exports_bom_doc.js` — docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md exists, shows only options --help knows, and is linked from the pages that lead to it
+- `test/test_imports_exports_bom_tips.js` — the Tip lines of --bom, --census-imports, --exports, --emit-catalog, --imports, --imports-from and --copyrights: printed in their case and not otherwise
 - `test/test_infrastructure.js` — #168 infra detector: Containers/K8s/IaC/CI-CD file shapes, plus FP guards
 - `test/test_linkify_selection.js` — #275 source viewer: which identifiers become clickable, knowledge vs shape mode
 - `test/test_llm_calls_local.js` — listLlmCalls tier C: Ollama endpoints (port unconditional, /api/* paths gated on a file-level Ollama marker) (#345)

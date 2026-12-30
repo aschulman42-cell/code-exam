@@ -1,5 +1,9 @@
 # Mapping a codebase's dependencies
 
+> **Which page is which.** This page is the account: why these features exist, what the words mean, a worked
+> example, what was measured and what is not done. To use the reports (which one answers which question, how to
+> read a row, how to make a catalog), read the short [`CODEEXAM_IMPORTS_EXPORTS_BOM.md`](CODEEXAM_IMPORTS_EXPORTS_BOM.md).
+
 "What does this code depend on, and how do we know?" is one question with several partial
 answers, and CodeExam has grown a family of features that each answer part of it. This page
 says what the three words the features use mean — **imports**, **bill of materials**,
