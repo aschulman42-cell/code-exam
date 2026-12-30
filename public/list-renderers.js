@@ -3905,7 +3905,7 @@ const noteLine = (parent, text, { strong = false } = {}) => parent.appendChild(h
   style: `white-space:normal;text-align:left;${strong ? 'color:var(--text-bright)' : 'color:var(--text-muted)'};font-size:10px;line-height:1.35`,
 }));
 
-export function renderBomList(container, data, { onRowClick } = {}) {
+export function renderBomList(container, data, { onRowClick, onDoc } = {}) {
   container.innerHTML = '';
   const d = data || {};
   const s = d.summary || {};
@@ -3967,6 +3967,28 @@ export function renderBomList(container, data, { onRowClick } = {}) {
       h('span', { className: 'name', text: `${t.subtree}/`, style: 'flex:1;font-family:var(--font-mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' }),
       h('span', { className: 'metric', text: `${t.files} file(s)`, style: 'flex-shrink:0;color:var(--text-muted);font-size:10px' }),
     ]));
+  }
+
+  // Services (bom-services-section, 2026-12-29): hosts the code reaches by URL where a request is made.
+  // Apart from the packages and never in their counts; the words are the ones --bom prints.
+  const svc = d.services;
+  if (svc && svc.total) {
+    const sv = bomSubsection(container, 'Services reached over the network', svc.total, { hint: 'not loaded; inferred from URLs; not part of the package counts' });
+    for (const r of svc.rows || []) {
+      const ev = r.evidence === 'called' ? `called (${r.how})` : r.evidence;
+      const paths = (r.paths || []).join(' ') + (r.morePaths ? ` +${r.morePaths}` : '');
+      const why = `${ev}${paths ? `: ${paths}` : ''}`;
+      const row = { label: r.host, cls: 'service', count: r.sites, why, sites: (r.at || (r.eg ? [r.eg] : [])).map((s) => ({ name: s.text, filepath: s.file, line: s.line })) };
+      const item = h('div', { className: 'list-item', title: `${r.host}\n${why}\n${r.sites} site(s), e.g. ${r.eg ? `${r.eg.file}:${r.eg.line}` : ''}` }, [
+        h('span', { className: 'metric', text: ev, style: 'flex:0 0 auto;min-width:84px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)' }),
+        h('span', { className: 'name clickable', text: r.host, style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' }),
+        h('span', { className: 'metric', text: '×' + r.sites, style: 'flex-shrink:0;color:var(--text-muted);font-size:10px' }),
+      ]);
+      if (onRowClick) item.addEventListener('click', (ev2) => { ev2.stopPropagation(); onRowClick(row); });
+      sv.appendChild(item);
+    }
+    if (svc.leftOut && svc.leftOut.hosts) noteLine(sv, `${svc.leftOut.hosts} more host(s) appear only in comments, documents or other strings: see Referenced Resources.`);
+    if (svc.ownServerCalls) noteLine(sv, `${svc.ownServerCalls} HTTP call(s) go to routes of a server this index does not hold: see Client / Server.`);
   }
 
   // Dynamic loading (bom-tier2, part 3): what import tables miss. Literal
@@ -4036,7 +4058,14 @@ export function renderBomList(container, data, { onRowClick } = {}) {
   }
 
   const cov = bomSubsection(container, 'Coverage', null, { hint: 'what this report reads, and what it does not' });
-  noteLine(cov, 'Import and include statements in Python, JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust, Swift and Scala, plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML and most template types need --add-extensions at build), and run-time dynamic loads with a literal target. A file under a vendored directory is skipped at build, so a library loaded from one is reported from the tag alone. Manifests (package manifests and build files: .vcxproj, CMake, Makefile), lockfiles and license documents are indexed by name; of the lockfiles, package-lock.json, Pipfile.lock, composer.lock, go.sum, Cargo.lock and poetry.lock are read. Copyright holders — the in-tree half — are the Copyrights accordion below.');
+  noteLine(cov, 'Import and include statements in Python, JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust, Swift and Scala; tags in indexed HTML; run-time loads; manifests and six kinds of lockfile (yarn.lock and pnpm-lock.yaml are not read). The same for every index.');
+  if (onDoc) {
+    const more = h('div', { className: 'list-placeholder', style: 'white-space:normal;text-align:left;font-size:10px;line-height:1.35' }, [
+      h('span', { className: 'list-legend-link', text: 'What --bom reads, in full ›', title: 'Show the section "What --bom reads" of docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md in the upper middle pane' })]);
+    more.addEventListener('click', (ev) => { ev.stopPropagation(); onDoc(); });
+    cov.appendChild(more);
+  }
+  if (d.htmlNote || (d.noManifestFor || []).length || d.codeTagNote) noteLine(cov, 'In this index:', { strong: true });
   if (d.htmlNote) noteLine(cov, d.htmlNote);
   // A language whose imports had no manifest of its kind to be checked against (said once, not on each row).
   for (const n of d.noManifestFor || []) noteLine(cov, n.note);

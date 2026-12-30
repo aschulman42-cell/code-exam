@@ -73,7 +73,8 @@ the industry uses for the formal answer: a **software bill of materials (SBOM)**
 or SPDX form, or GitHub's dependency graph, lists every component that ships or installs,
 usually with versions, licenses and a vulnerability join. CodeExam's bill of materials is not
 an SBOM. It is scoped to what the code itself imports or loads, with the line that does it,
-plus what the lockfile pins; it does not export to either format, and it looks nothing up on
+plus what the lockfile pins (and, since 2026-12-29, in a section apart from the counts, the
+hosts the code reaches by URL); it does not export to either format, and it looks nothing up on
 the network (the air-gapped mode forbids it). An SBOM answers "what is installed"; the bill of
 materials answers "what does the code reach for, and which of that can we corroborate". The
 two disagree in both directions, and the disagreement is information: an SBOM generated for
@@ -148,7 +149,7 @@ about runtime reach").
 | Surface | Answers | Reads | Does not read | Where |
 |---|---|---|---|---|
 | `--census-imports` | What does the code reach for, ranked by sites? With `--multi-index`, what do all the indexes share? | Import, include and `use` statements in the languages named under *Three words* above; script, stylesheet and importmap tags of indexed HTML and page templates | Relative (in-tree) imports; dynamic loads and tags inside code strings (the footer counts both); manifests and lockfiles | CLI ([`cli.md`](cli.md)) |
-| `--bom` | What does the code depend on, and how do we know? | Everything the census reads plus relative imports; run-time dynamic loads; manifests and build files; six lockfile kinds; copyright notices (capped); with `--catalog <file>`, a catalog's answer for what would be external, counted apart as *platform* or *catalogued* (C/C++ headers; Java/Kotlin, Python and JavaScript packages; Go modules; Rust crates; C# namespaces; since 2026-12-29 Objective-C frameworks). `--imports <file>` on the same line is a separate report and does not change this one | `yarn.lock` and `pnpm-lock.yaml`; binary import tables; what a package does once loaded; whether a *platform* header really came from that SDK and that version (the match is by name) | CLI ([`cli.md`](cli.md)); GUI **Bill of Materials** accordion (`/api/bom`) |
+| `--bom` | What does the code depend on, and how do we know? | Everything the census reads plus relative imports; run-time dynamic loads; manifests and build files; six lockfile kinds; copyright notices (capped); with `--catalog <file>`, a catalog's answer for what would be external, counted apart as *platform* or *catalogued* (C/C++ headers; Java/Kotlin, Python and JavaScript packages; Go modules; Rust crates; C# namespaces; since 2026-12-29 Objective-C frameworks); since 2026-12-29 the URLs in code that make a host a service, listed apart and never in the package counts. `--imports <file>` on the same line is a separate report and does not change this one | `yarn.lock` and `pnpm-lock.yaml`; binary import tables; what a package does once loaded; a service whose host is built at run time, read only from configuration, or kept inside a package; whether a *platform* header really came from that SDK and that version (the match is by name) | CLI ([`cli.md`](cli.md)); GUI **Bill of Materials** accordion (`/api/bom`) |
 | `--why-depends <package>` (experimental) | How does a package in the lockfile reach the code, and which operation needs it? | The lockfile's own edges (`package-lock.json` v1–v3, `Cargo.lock`, `poetry.lock`, `composer.lock`); the head dependency's import sites and the functions that use the binding (JavaScript, Python); their callers to `--depth`; the command catalog | `go.sum` and `Pipfile.lock` edges (none exist); bindings in other languages; whether anything executes | CLI ([`cli.md`](cli.md)) |
 | `--copyrights` | Whose (c)-identified code is in the tree? | The first 60 lines of every indexed file, `/*! */` banners anywhere in a file, license documents whole | Files with no notice (counted, not attributed); a notice past line 60 outside a banner; who the parties actually are | CLI ([`cli.md`](cli.md)); GUI **Copyrights** accordion (`/api/copyrights`) |
 | GUI **Imports** accordion | Which libraries, grouped, with every site | The census's rows, every language, grouped by top-level library | Relative imports; dynamic loads | GUI (`/api/imports`) |
@@ -161,13 +162,13 @@ about runtime reach").
 | MCP | — | `referenced_resources` and `client_server` are tools | There is currently no MCP tool for the census, the bill of materials, the holders or `--why-depends`: an LLM client, cloud or local, cannot ask for them yet | [`CODEEXAM_MCP.md`](CODEEXAM_MCP.md) |
 
 The table is the state on 2026-10-18, checked against `src/argparse.js` and the GUI's
-accordion list; the flag reference in [`cli.md`](cli.md) carries each entry's details and
+accordion list (the `--bom` row was updated 2026-12-29); the flag reference in [`cli.md`](cli.md) carries each entry's details and
 couplings.
 
 ## Dependencies that are not packages: the services the code talks to
 
 A package is one kind of thing the code cannot run without. Two others never appear in a
-manifest and are inventoried separately:
+manifest and have reports of their own:
 
 - **The server behind a client, and the client in front of a server.** `--client-server` maps
   HTTP use: the routes the code declares, the calls it makes, and the reconciliation
@@ -185,9 +186,14 @@ manifest and are inventoried separately:
   those rows has a version or a lockfile; the examiner gets the name, the count and the
   sites.
 
-Neither of these is in the bill of materials, by design: the bill of materials is what the
-code *loads*, these are what it *talks to*. An examination that stops at packages has not
-finished the dependency question.
+What the code *loads* and what it *talks to* remain different things. Since 2026-12-29
+`--bom` also lists what the code talks to, in a section of its own, *Services reached over
+the network*: one row per host, where a URL sits in a request call, in a configuration
+assignment, or is shaped like an API. Those rows are never in the package counts, and they
+are inferred from strings, not declared by any manifest. The section does not replace either
+report above: it leaves out hosts that appear only in comments, documents and other strings,
+and it lists no environment variable, model id, command or route. An examination that stops
+at packages has not finished the dependency question.
 
 ## Internal dependencies: what the code depends upon inside itself
 
@@ -346,7 +352,8 @@ index; the two together show what a build left out.
   2.15.1. No OpenAI package appears because the ChatGPT and Gemini providers call the
   OpenAI-compatible HTTP API directly (`src/core/providers.js` names the hosts,
   `src/core/chat-runner.js` makes the request): those are hosts the code talks to, which is
-  a `--referenced-resources` row, not a package it loads.
+  a `--referenced-resources` row, not a package it loads (since 2026-12-29 `--bom` also lists
+  such a host in its *Services reached over the network* section, outside these counts).
 - The one vendored row is Mermaid (the GUI's renderer for the file dependency map and the
   pipeline diagrams): `public/index.html:697` loads `/vendor/mermaid.min.js`, a
   directory the build skips. No manifest names it. This is the library the SBOM in #27

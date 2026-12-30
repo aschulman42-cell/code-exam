@@ -3497,7 +3497,7 @@ function exportsLegend({ py, java, js, c, named }) {
 // explains (the first use: the Exports rows of the notation table). Built to be reused:
 // a document by name from this fixed list, never a path from the request, and `part`,
 // words that a table row or paragraph must contain (any of them, separated by |).
-const PANE_DOCS = { notation: 'CODEEXAM_NOTATION.md', gui: 'CODEEXAM_GUI.md', limitations: 'CODEEXAM_KNOWN_LIMITATIONS.md', faq: 'CODEEXAM_FAQ.md' };
+const PANE_DOCS = { notation: 'CODEEXAM_NOTATION.md', gui: 'CODEEXAM_GUI.md', limitations: 'CODEEXAM_KNOWN_LIMITATIONS.md', faq: 'CODEEXAM_FAQ.md', bom: 'CODEEXAM_IMPORTS_EXPORTS_BOM.md' };
 routes['/api/doc-part'] = (req, res) => {
   const q = parseQuery(req.url);
   const name = PANE_DOCS[String(q.doc || '')];
@@ -3505,6 +3505,19 @@ routes['/api/doc-part'] = (req, res) => {
   let text;
   try { text = fs.readFileSync(path.join(__dirname, '..', 'docs', name), 'utf8').replace(/\r\n/g, '\n'); }
   catch { return errorResponse(res, `${name} is not in this installation`, 404); }
+  // section=<heading text>: only that section, to the next heading of its level or above; with no part
+  // words every paragraph of it is returned, a list as one paragraph per entry (bom-services-section).
+  const section = String(q.section || '').trim();
+  if (section) {
+    const ls = text.split('\n');
+    const norm = (s) => s.replace(/[`*]/g, '').trim().toLowerCase();
+    const at = ls.findIndex((l) => /^#{1,6}\s/.test(l) && norm(l.replace(/^#+\s*/, '')) === norm(section));
+    if (at < 0) return jsonResponse(res, { doc: name, part: q.part || '', section, rows: [], paragraphs: [] });
+    const level = /^#+/.exec(ls[at])[0].length;
+    let end = ls.length;
+    for (let i = at + 1; i < ls.length; i++) { const m = /^(#{1,6})\s/.exec(ls[i]); if (m && m[1].length <= level) { end = i; break; } }
+    text = ls.slice(at + 1, end).join('\n');
+  }
   const words = String(q.part || '').split('|').map((w) => w.trim().toLowerCase()).filter(Boolean);
   const hit = (s) => !words.length || words.some((w) => s.toLowerCase().includes(w));
   const cells = (l) => l.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
@@ -3513,9 +3526,12 @@ routes['/api/doc-part'] = (req, res) => {
     const lines = block.split('\n');
     if (lines.every((l) => /^\s*\|/.test(l))) {
       for (const l of lines) { if (/^\s*\|[\s:|-]+\|\s*$/.test(l)) continue; if (hit(l)) rows.push(cells(l)); }
-    } else if (words.length && hit(block) && !/^#/.test(block)) paragraphs.push(block);
+    } else if ((words.length || section) && hit(block) && !/^#/.test(block)) {
+      if (section && /^\s*- /.test(block)) for (const item of block.split(/\n(?=\s*- )/)) { if (hit(item)) paragraphs.push(item.replace(/^\s*- /, '').replace(/\n\s*/g, ' ')); }
+      else paragraphs.push(section ? block.replace(/\n\s*/g, ' ') : block);
+    }
   }
-  jsonResponse(res, { doc: name, part: q.part || '', rows, paragraphs: paragraphs.slice(0, 40) });
+  jsonResponse(res, { doc: name, part: q.part || '', section, rows, paragraphs: paragraphs.slice(0, 40) });
 };
 
 routes['/api/exports'] = (req, res) => {

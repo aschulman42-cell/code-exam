@@ -156,6 +156,26 @@ plainly:
   what still has no definition site is compiled or generated code, and a star-import is
   followed without reading the target's `__all__`. The full list of
   what is not done is on [`CODEEXAM_MAPPING_DEPENDENCIES.md`](CODEEXAM_MAPPING_DEPENDENCIES.md).
+- **The services in the bill of materials are inferred from URLs** (since 2026-12-29) —
+  `--bom` lists a host under *Services reached over the network* when a URL in code sits in a
+  request call, is assigned to a URL-like name or sits beside an environment variable, or is
+  shaped like an API. No manifest declares any of them.
+  - **Not seen:** a host built at run time; one that arrives only from configuration or an
+    environment variable with no default in the code; a service reached only through a package
+    that keeps its URL to itself (an SDK). A URL in a comment, a document file or another
+    ordinary string is counted and not listed: on one index, seven Hugging Face inference
+    endpoints were plain strings with no API-shaped path and were left out (2026-12-29).
+    Test, example, vendored and generated files are not read.
+  - **A row can be wrong.** A URL shown to the user cannot always be told from one
+    requested, and an identifier that looks like an address is known only by its name
+    (extension, namespace, schema). Three such rows seen on 2026-12-29 (`github.com` in a
+    User-Agent string, `google.com` in an example inside a docstring, `a2ui.org` as an
+    extension identifier) were removed by rule the same day: a setting must begin its own
+    string, a Python triple-quoted block is read as a comment, and those names are not
+    settings. Docstring-like blocks in other languages are not recognised. The rows on seven
+    of the ten measured indexes were not read one by one.
+  - **A service and its package are not tied.** `@anthropic-ai/sdk` and `api.anthropic.com`
+    are two rows, and neither names the other.
 - **C/C++ exports and the include join are evidence, not declarations** (since 2026-12-27)
   — C declares no library and no export, so `--exports` takes a directory of headers as a
   library and a header as an export at one of three tiers: A a name in it carries an export

@@ -1858,7 +1858,16 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              indexed (package-lock, Pipfile.lock,
                              composer.lock, go.sum, Cargo.lock, poetry.lock):
                              resolved counts, sources, pinned versions, and
-                             the declared/imported/locked joins. Honors
+                             the declared/imported/locked joins. Services
+                             reached over the network (since 2026-12-29): a
+                             section of its own, one row per host, where the
+                             URL is inside a request call (called), assigned
+                             to a URL-like name or beside an environment
+                             variable (configured), or an API-shaped string
+                             (api-shaped); never part of the package counts.
+                             Hosts only in comments, documents or other
+                             strings are counted there and listed by
+                             --referenced-resources. Honors
                              --filter, --max-results; -v shows example sites.
   --why-depends <package>    EXPERIMENTAL. From a package in an indexed lockfile
                              back to the code and the operation that needs it;

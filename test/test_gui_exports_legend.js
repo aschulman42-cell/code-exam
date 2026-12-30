@@ -114,6 +114,17 @@ describe('a part of a document for a pane', () => {
     }
   });
 
+  it('one section of a document by its heading: its paragraphs and list entries, and nothing after the next heading', async () => {
+    const { status, body } = await s.get('doc-part', '&doc=bom&section=' + encodeURIComponent('What `--bom` reads'));
+    assert.equal(status, 200);
+    assert.equal(body.doc, 'CODEEXAM_IMPORTS_EXPORTS_BOM.md');
+    assert.ok(body.paragraphs.length >= 6, 'each list entry is its own paragraph');
+    assert.ok(body.paragraphs.some((p) => /^\*\*Manifests, lockfiles and build files\*\* are indexed by name/.test(p)), 'an entry, its wrapped lines joined, its bullet removed');
+    assert.ok(!body.paragraphs.some((p) => /taken from/.test(p)), 'nothing from the next section');
+    const none = await s.get('doc-part', '&doc=bom&section=zzzznotthere');
+    assert.deepEqual(none.body.paragraphs, []);
+  });
+
   it('a row that mentions none of the words is left out', async () => {
     const { body } = await s.get('doc-part', '&doc=notation&part=zzzznotthere');
     assert.deepEqual(body.rows, []);

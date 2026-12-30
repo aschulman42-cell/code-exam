@@ -1,4 +1,4 @@
-// referenced-resources.js — aggregates the external surface: env vars, URLs, paths, subprocess commands, cloud config, model IDs
+// referenced-resources.js — aggregates the external surface: env vars, URLs, paths, subprocess commands, cloud config, model IDs; and the services of the bill of materials (hosts where a request is made)
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -19,6 +19,7 @@
  */
 
 import { _isNoiseDoc } from './vocabulary.js';
+import { isTestPath } from './test-paths.js';
 import { detectInfrastructure } from './stack-detectors.js';
 
 const MAX_SITES = 6;       // sites recorded per distinct resource (bounds output)
@@ -234,4 +235,106 @@ export function extractReferencedResources(idx) {
     },
     hosts,
   };
+}
+
+// ========================================================================
+// Services reached over the network (bom-services-section, 2026-12-29)
+// ========================================================================
+//
+// A host is a service the code depends on only where the URL sits somewhere a
+// request would be made from. Measured on ten indexes before this was written:
+// most hosts in an index are links in documents and comments (64% to 97%), and
+// of the rest, by hand on three indexes, a URL inside a request call was a
+// service 6 times of 6 and one assigned to a URL-like name or beside an
+// environment variable 34 of 39. An ordinary string was right about half the
+// time, so it makes a row only when the URL itself is API-shaped, and the row
+// says that is all it rests on. A setting or an API-shaped string must begin
+// its own string (not sit after other words, nor inside a string within a
+// string), and a Python triple-quoted block is read as a comment. What this
+// cannot tell: a URL shown to the user from one requested; a host built at run
+// time or arriving from configuration; an SDK that keeps its URL to itself.
+
+const SVC_URL = /\b((?:https?|wss?|grpc):\/\/[^\s'"`)<>\]]+)/g;
+const SVC_DOC_FILE = /\.(md|markdown|txt|rst|html?|adoc|svg|xml|json|ya?ml|toml|lock|csv|ipynb|tex)$/i;
+// The call nearest before the URL on its line. Order matters: the first that matches names the row.
+const SVC_CALLS = [
+  ['fetch', /\bfetch\s*\(/], ['axios', /\baxios(\.\w+)?\s*\(/], ['requests', /\brequests\.(get|post|put|delete|patch|request|head)\s*\(/],
+  ['httpx', /\bhttpx\.\w+\s*\(/], ['aiohttp', /\b(session|client)\.(get|post|put|delete|request)\s*\(/], ['urlopen', /\burlopen\s*\(|\burllib\.request\.\w+\s*\(/],
+  ['http.get', /\bhttps?\.(get|request|post)\s*\(/], ['XMLHttpRequest', /\.open\s*\(\s*['"](GET|POST|PUT|DELETE|PATCH)['"]/i], ['WebSocket', /\bnew\s+WebSocket\s*\(/],
+  ['curl', /\bcurl\b/], ['wget', /\bwget\b/], ['http.NewRequest', /\bhttp\.(NewRequest|Get|Post)\s*\(/], ['reqwest', /\breqwest::\w+/], ['HttpClient', /\bHttpClient\b|\bRestTemplate\b|\bOkHttp\w*\b/],
+];
+const SVC_ASSIGNED = /\b\w*(url|uri|endpoint|base|host|api|server|origin|registry|webhook)\w*\s*(:\s*[\w\[\], |.]+)?\s*[:=]|process\.env|os\.environ|getenv|\|\|/i;
+// A name that says the URL is for a person to open, not for the code to request (CE_REPO_URL, _MEMORY_DOCS_URL):
+// two of the five wrong rows of the hand check. Or that it identifies something and is not an address
+// (A2UI_EXTENSION_URI, a namespace, a schema).
+const SVC_FOR_READING = /\b\w*(repo|homepage|home_page|website|docs?|help|issues?|licen[sc]e|readme|about|support|extension|namespace|xmlns|schema|dtd)_?\w*\s*(:\s*[\w\[\], |.]+)?\s*[:=]\s*\S{0,3}$/i;
+const SVC_API_SHAPED = (host, path) => /^api[.-]/.test(host) || /\/(v\d+[a-z0-9]*|api|graphql|rest)(\/|$)/i.test(path);
+const svcHost = (u) => (/^[a-z]+:\/\/([^/:?#@]+)/i.exec(u) || [])[1]?.toLowerCase() || null;
+const svcPath = (u) => { const m = /^[a-z]+:\/\/[^/?#]+([^?#]*)/i.exec(u); return m && m[1] && m[1] !== '/' ? m[1] : ''; };
+/** A host that names nothing real: a template, a placeholder, a bare word, this machine, a private address. */
+const svcPlaceholder = (h) => !h || !h.includes('.') || /[${}<>%*\\]|^\.|\.$/.test(h) ||
+  /(^|\.)(localhost|example\.(com|org|net)|invalid|test)$/.test(h) || /^(127\.|0\.0\.0\.0$|10\.|192\.168\.|169\.254\.)/.test(h) ||
+  /^(www\.w3\.org|schemas\.[\w.-]+|xmlns\.[\w.-]+)$/.test(h);
+const SVC_RANK = { called: 0, configured: 1, 'api-shaped': 2 };
+
+/**
+ * The hosts this code reaches by URL where a request would be made, for the bill of materials.
+ * @returns {{ rows: Array<{host, sites, evidence: 'called'|'configured'|'api-shaped', how, paths: string[], morePaths, eg: {file, line, text}, at: Array<{file, line, text}> (up to 20 sites)}>,
+ *             leftOut: { hosts, sites } }} leftOut is what appears only in comments, documents or other strings.
+ */
+export function extractServices(idx) {
+  const strong = new Map(), weak = new Map();
+  for (const [fp, lines] of idx.fileLines) {
+    if (_isNoiseDoc(fp, null) || isTestPath(fp)) continue;   // a test file by its name too (x_test.go, foo.test.js)
+    const isDoc = SVC_DOC_FILE.test(fp);
+    // A Python docstring is prose: a line inside a triple-quoted block is read as a comment is.
+    const isPy = /\.pyi?$/i.test(fp);
+    let inTriple = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const tripleAtStart = inTriple;
+      if (isPy && line) { const n = (line.match(/"""|'''/g) || []).length; if (n % 2) inTriple = !inTriple; }
+      if (!line || line.length > 2000 || !line.includes('://')) continue;
+      SVC_URL.lastIndex = 0; let m;
+      while ((m = SVC_URL.exec(line)) !== null) {
+        const url = m[1].replace(/[.,;:'")\]]+$/, '');
+        const host = svcHost(url);
+        if (svcPlaceholder(host)) continue;
+        const before = line.slice(0, m.index);
+        const inString = ((before.match(/['"`]/g) || []).length % 2) === 1;
+        const inComment = /^\s*(\/\/|#(?!include|define|!)|\*|\/\*|<!--|--\s|;)/.test(line) || (!inString && /(\/\/|\s#|\/\*)\s/.test(before));
+        const path = svcPath(url);
+        // The quote that opens the URL's own string, when the URL begins it. A URL further into a string has words
+        // before it (a User-Agent, a message); one whose string sits inside a string of the other quote is an example.
+        const q = /['"`]$/.test(before) ? before.slice(-1) : null;
+        const others = q ? (before.match(/['"`]/g) || []).filter((c) => c !== q).length : 0;
+        const ownString = q !== null && others % 2 === 0;
+        const inDocstring = isPy && (tripleAtStart || /"""|'''/.test(before));
+        let evidence = null, how = null;
+        if (!isDoc && !inComment && !inDocstring) {
+          const call = SVC_CALLS.find(([, re]) => re.test(before));
+          if (call) { evidence = 'called'; how = call[0]; }
+          else if (SVC_FOR_READING.test(before)) evidence = null;
+          else if (!ownString) evidence = null;
+          else if (SVC_ASSIGNED.test(before)) evidence = 'configured';
+          else if (SVC_API_SHAPED(host, path)) evidence = 'api-shaped';
+        }
+        if (!evidence) { weak.set(host, (weak.get(host) || 0) + 1); continue; }
+        let e = strong.get(host);
+        if (!e) strong.set(host, e = { host, sites: 0, evidence, how, pathSet: new Set(), eg: null, at: [] });
+        e.sites++;
+        if (e.at.length < 20) e.at.push({ file: fp, line: i + 1, text: line.trim().slice(0, 200) });
+        if (path) e.pathSet.add(path);
+        if (!e.eg || SVC_RANK[evidence] < SVC_RANK[e.evidence]) { e.eg = { file: fp, line: i + 1, text: line.trim().slice(0, 200) }; }
+        if (SVC_RANK[evidence] < SVC_RANK[e.evidence]) { e.evidence = evidence; e.how = how; }
+      }
+    }
+  }
+  const rows = [...strong.values()].map((e) => {
+    const paths = [...e.pathSet].sort((a, b) => a.length - b.length || a.localeCompare(b));
+    return { host: e.host, sites: e.sites, evidence: e.evidence, how: e.how, paths: paths.slice(0, 3), morePaths: Math.max(0, paths.length - 3), eg: e.eg, at: e.at };
+  }).sort((a, b) => SVC_RANK[a.evidence] - SVC_RANK[b.evidence] || b.sites - a.sites || a.host.localeCompare(b.host));
+  let hosts = 0, sites = 0;
+  for (const [h, n] of weak) if (!strong.has(h)) { hosts++; sites += n; }
+  return { rows, leftOut: { hosts, sites } };
 }

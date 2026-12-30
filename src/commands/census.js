@@ -157,14 +157,13 @@ function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote
 
   // What this census reads, said on the output itself: the report travels as
   // a file, and "why is library X not here" (Mermaid, loaded by a <script>
-  // tag, 2026-10-17) is answered by the coverage, not by a docs page.
+  // tag, 2026-10-17) is answered by the coverage, not by a docs page. Three lines since 2026-12-29, like --bom.
   console.log('\nCoverage: import and include statements in Python, JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust, Swift and Scala,');
-  console.log('plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML');
-  console.log('and most template types need --add-extensions at build); a library loaded from a');
-  console.log('vendored directory is counted from the tag alone (#27).');
-  if (htmlNote) console.log(htmlNote);
-  if (codeTagNote) console.log(codeTagNote);
-  if (dynamicNote) console.log(dynamicNote);
+  console.log('and script, stylesheet and importmap tags in indexed HTML. A count of what is written; nothing is classified (--bom does that).');
+  console.log('What is and is not read, in full: docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "What --census-imports reads".');
+  // What is particular to this index (or these indexes), apart from the note above, which is the same for all.
+  const own = [htmlNote, codeTagNote, dynamicNote].filter(Boolean);
+  if (own.length) { console.log(''); console.log(multi ? 'In these indexes:' : 'In this index:'); for (const l of own) console.log(`  ${l}`); }
 
   console.log(`\n  Tip: --census-imports --filter <module> -v drills into one subtree` +
               (multi ? ' with per-index counts.' : ' with example sites.'));

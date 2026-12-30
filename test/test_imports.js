@@ -259,7 +259,8 @@ describe('import classification (imports-bill-of-materials resolver)', () => {
     // Mermaid case — a library loaded by a <script> tag — is absent by design,
     // and the output, which travels as a file, must say so itself.
     assert.match(text, /Coverage: import and include statements in Python, JS\/TS, C\/C\+\+, Objective-C, Java\/Kotlin, C#, Go, Rust, Swift and Scala,/);
-    assert.match(text, /plus script, stylesheet and importmap tags in indexed HTML/);
+    assert.match(text, /tags in indexed HTML, run-time loads, manifests and six kinds of lockfile/);
+    assert.match(text, /in full: docs\/CODEEXAM_IMPORTS_EXPORTS_BOM\.md, "What --bom reads"/);
     // The stub has JS and no HTML, so the conditional note fires.
     assert.match(text, /No HTML in this index: if the source has pages that load libraries/);
   });
@@ -271,7 +272,7 @@ describe('import classification (imports-bill-of-materials resolver)', () => {
     const text = out.join('\n');
     assert.match(text, /Import census — \d+ import sites/);
     assert.match(text, /Coverage: import and include statements in Python, JS\/TS, C\/C\+\+, Objective-C, Java\/Kotlin, C#, Go, Rust, Swift and Scala,/);
-    assert.match(text, /counted from the tag alone \(#27\)/);
+    assert.match(text, /in full: docs\/CODEEXAM_IMPORTS_EXPORTS_BOM\.md, "What --census-imports reads"/);
     assert.match(text, /No HTML in this index/);
   });
 });
@@ -480,12 +481,12 @@ describe('HTML-loaded libraries (bom-html-loaded-libraries)', () => {
     assert.match(bom, /third-party\s+vue@3\.4\.0\s+declared in an indexed manifest/);
     assert.match(bom, /third-party\s+lodash\s+declared in an indexed manifest \(`lodash`\); a copy at `web\/lib\/lodash\.min\.js`/);
     assert.match(bom, /external\s+preact@10\.19\.3\s+URL import, loaded from `esm\.sh`/);
-    assert.match(bom, /plus script, stylesheet and importmap tags in indexed HTML/);
+    assert.match(bom, /tags in indexed HTML, run-time loads, manifests and six kinds of lockfile/);
     assert.doesNotMatch(bom, /No HTML in this index/);
     const census = capture(() => doCensusImports(webIndex(), { _explicit: new Set() }));
     assert.match(census, /1 HTML/);
     assert.match(census, /\bmermaid\b/);
-    assert.match(census, /counted from the tag alone \(#27\)/);
+    assert.match(census, /in full: docs\/CODEEXAM_IMPORTS_EXPORTS_BOM\.md, "What --census-imports reads"/);
     assert.doesNotMatch(census, /No HTML in this index/);
     // Nothing in the web index emits HTML from code, so no signpost.
     assert.doesNotMatch(bom, /inside non-page files/);
@@ -693,7 +694,7 @@ describe('lockfiles: resolved tree, sources and the joins (bom-lockfiles-resolve
     assert.match(text, /declared in package\.json as dev\/peer\/optional, imported nowhere \(expected for build-time tools\): bravo/);
     assert.match(text, /imported but not declared: charlie — present in package-lock\.json as a transitive dependency \(0\.9\.0\); a dependency bump can drop it/);
     assert.match(text, /imported but neither declared nor locked: zulu/);
-    assert.match(text, /Manifests, lockfiles and build files are indexed by name in every default build/);
+    assert.match(text, /manifests and six kinds of lockfile \(yarn\.lock and pnpm-lock\.yaml are not read\)/);
     // With nothing to join, the section says so instead of vanishing.
     const clean = appIndex();
     clean.fileLines.set('package.json', [JSON.stringify({ dependencies: { alpha: '^1.0.0', charlie: '^0.9.0', zulu: '^1.0.0' } })]);

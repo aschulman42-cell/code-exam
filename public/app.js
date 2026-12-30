@@ -265,7 +265,7 @@ async function loadSectionData(sectionId, filter = '') {
       case 'bom': {   // gui-bom-imports-section: the bill of materials, the sections --bom prints
         data = await api.listBom({ filter, max: 500 });
         state.sectionData[sectionId] = data;
-        renderBomList(content, data, { onRowClick: onBomRowClick });
+        renderBomList(content, data, { onRowClick: onBomRowClick, onDoc: () => showDocInPane('bom', '', 'What --bom reads', 'What --bom reads') });
         badge.textContent = data.surfaceTotal;
         break;
       }
@@ -850,17 +850,17 @@ function exportsLegendBlock(content, data) {
 // explains. `doc` is a name the server knows (notation, gui, limitations, faq); `part` is
 // words a table row or paragraph must contain, any of them, separated by |. Any list,
 // heading or menu entry can call it.
-export async function showDocInPane(doc, part, title) {
+export async function showDocInPane(doc, part, title, section) {
   showPane('middle-top');
   navPush('middle-top');
   $('#middle-top-title').textContent = title || `Document: ${doc}`;
   const body = $('#middle-top-body');
   body.innerHTML = '<div class="list-placeholder">Loading…</div>';
   let d;
-  try { d = await api.docPart({ doc, part }); } catch (e) { body.innerHTML = ''; body.appendChild(h('div', { className: 'list-placeholder', text: `Could not read the document: ${e.message || e}` })); return; }
+  try { d = await api.docPart(section ? { doc, part: part || '', section } : { doc, part }); } catch (e) { body.innerHTML = ''; body.appendChild(h('div', { className: 'list-placeholder', text: `Could not read the document: ${e.message || e}` })); return; }
   body.innerHTML = '';
-  body.appendChild(h('div', { className: 'doc-part-source', text: `From docs/${d.doc}${part ? `: the entries that mention ${part.split('|').map((w) => `"${w}"`).join(' or ')}` : ''}. ${d.rows.length} table row(s)${d.paragraphs.length ? `, ${d.paragraphs.length} paragraph(s)` : ''}.` }));
-  const plain = (s) => String(s || '').replace(/`/g, '');
+  body.appendChild(h('div', { className: 'doc-part-source', text: section && !part ? `From docs/${d.doc}, the section "${section}".` : `From docs/${d.doc}${part ? `: the entries that mention ${part.split('|').map((w) => `"${w}"`).join(' or ')}` : ''}. ${d.rows.length} table row(s)${d.paragraphs.length ? `, ${d.paragraphs.length} paragraph(s)` : ''}.` }));
+  const plain = (s) => String(s || '').replace(/`/g, '').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
   for (const r of d.rows) {
     body.appendChild(h('div', { className: 'doc-part-row' }, [
       h('div', { className: 'doc-part-mark', text: plain(r[0]) }),

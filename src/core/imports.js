@@ -34,6 +34,8 @@
 import { makeFilterMatcher } from './filter-match.js';
 import { extractRustExports, rustImportRows } from './exports-rust.js';
 import { isTestPath } from './test-paths.js';
+import { extractServices } from './referenced-resources.js';
+import { extractClientServer } from './client-server.js';
 
 export function isPythonFile(filepath) {
   return /\.(?:pyi?|ipynb)$/i.test(filepath);   // .ipynb: converted to its code at build (notebook.js)
@@ -2360,6 +2362,19 @@ export function bomSurface(rows, { sitesPerRow = 20 } = {}) {
 /** How many external sites a catalog could be asked about: C/C++ angle includes and Java/Kotlin imports. */
 export const platformAskable = (rows) => rows.filter((r) => r.cls === 'external' && ['c', 'java', 'py', 'js', 'go', 'rust', 'cs', 'swift', 'scala'].includes(r.lang) && !r.linkLib && !r.typeLib && !r.dynamic && !r.url && !r.objcModule).length;
 
+/**
+ * What the code reaches over the network and does not load: the hosts of extractServices, and the count of HTTP
+ * calls to routes of a server this index does not hold. Never part of the package counts (bom-services-section).
+ */
+export function bomServices(index, { filter = null, max = 500 } = {}) {
+  const s = extractServices(index);
+  const match = filter ? makeFilterMatcher(filter) : null;
+  const rows = match ? s.rows.filter((r) => match(r.host) || match(r.eg.file)) : s.rows;
+  let ownServerCalls = 0;
+  try { ownServerCalls = extractClientServer(index).unmatched.length; } catch { /* a count beside the rows; its absence changes no row */ }
+  return { rows: rows.slice(0, max), total: rows.length, leftOut: s.leftOut, ownServerCalls };
+}
+
 export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, platform = null, catalogFile = null } = {}) {
   const { rows, facts, summary, filesByLang } = classifyImports(index, { platform });
   const match = filter ? makeFilterMatcher(filter) : null;
@@ -2375,6 +2390,7 @@ export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, p
   }));
   return {
     summary, filesByLang, sites: rows.length,
+    services: bomServices(index, { filter, max }),
     surface: all.slice(0, max), surfaceTotal: all.length,
     platform: platform ? { catalog: catalogFile, rows: plat.slice(0, max), total: plat.length } : null,
     catalogued: platform ? { catalog: catalogFile, rows: catd.slice(0, max), total: catd.length } : null,

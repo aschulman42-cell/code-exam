@@ -256,7 +256,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `src/core/providers.js` — cloud-LLM registry (Claude/OpenAI/Gemini) with a resolver that defaults deliberately and fails loud
 - `src/core/pseudo-claim-triage.js` — deterministic KEEP/REVIEW/DROP first cut over a run's pseudo-claims, each verdict carrying its reasons
 - `src/core/ranker-eval.js` — dev harness scoring candidate orderings and group purity: tie-aware Spearman, recall@k, GT matching
-- `src/core/referenced-resources.js` — aggregates the external surface: env vars, URLs, paths, subprocess commands, cloud config, model IDs
+- `src/core/referenced-resources.js` — aggregates the external surface: env vars, URLs, paths, subprocess commands, cloud config, model IDs; and the services of the bill of materials (hosts where a request is made)
 - `src/core/rename.js` — persists and applies the display-name rename map, and infers names for opaque minified identifiers
 - `src/core/stack-detectors.js` — detects the ops stack (Containers, Kubernetes, IaC, Cloud, CI/CD), tagging hits mechanical or heuristic
 - `src/core/structural-fingerprint.js` — normalizes function bodies to funcstrings, hashes them exact/tight, and diffs near-dupes by word holes
@@ -322,6 +322,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_binstrings.js` — binstrings: string extraction, noise filter, mangled names, `.op` pseudo-source gate
 - `test/test_bom_catalog.js` — `--bom --catalog` (`--platform-catalog`): externals a catalogued library provides are classed "platform" or "catalogued", in every catalogued language; `--all-headers` catalogues a whole header tree
 - `test/test_bom_not_external.js` — `--bom` rows that said "external" about the language's own or the codebase's own (Python and C/C++ standard lists, Python packages anywhere in the index, Rust enums and modules, `android.Manifest`); one Java library or Rust crate on one row; Rust paths written out in full; `[test-only]`; the no-manifest note
+- `test/test_bom_services_section.js` — the "services reached over the network" section of `--bom`: which URLs make a row, which are only counted, and that the package counts do not move
 - `test/test_call_inventory.js` — `--call-inventory`: in-index vs external callee split, provenance labels, `--filter`
 - `test/test_carve.js` — `--carve clusters|calls`: the two techniques recover planted groups, the listing's rows and tags, the header's counts, what is said when something is missing, and the command line
 - `test/test_catalog_merge.js` — several catalog files as one: `--merge-catalogs` writes one, `a.json+b.json` and `@list` read several without writing, and a file of catalogs joined end to end is recognised

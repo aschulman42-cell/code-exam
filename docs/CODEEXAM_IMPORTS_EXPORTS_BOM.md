@@ -9,12 +9,14 @@
 
 ## Contents
 
+<!-- contents:start -->
 - [Which report for which question](#which-report-for-which-question)
 - [One dependency can be in four reports](#one-dependency-can-be-in-four-reports)
 - [Reading a row](#reading-a-row)
 - [Catalogs in four commands](#catalogs-in-four-commands)
 - [Languages](#languages)
 - [What these reports do not see](#what-these-reports-do-not-see)
+<!-- contents:end -->
 
 ## Which report for which question
 
@@ -41,17 +43,19 @@ class. If you want one of the two, it is `--bom`.
 ## One dependency can be in four reports
 
 A package is one way to depend on something. A service reached over the network has no
-package, and no import report lists it. On CodeExam's own source (`.CE`):
+package and no import; `--bom` lists its host in a section of its own, not as a package. On
+CodeExam's own source (`.CE`):
 
 | The dependency | `--bom` | `--referenced-resources` | `--models-used` |
 |---|---|---|---|
 | Anthropic's API | `@anthropic-ai/sdk`, external, 1 site | `https://api.anthropic.com/v1/messages` (7), `ANTHROPIC_API_KEY` (8) | `claude-sonnet-4-6` (22) |
-| OpenAI's API | nothing: the code imports no package for it | `https://api.openai.com/v1/chat/completions` (2), `OPENAI_API_KEY` (5) | `gpt-5.1` (9) |
+| OpenAI's API | no package row, because the code imports no package for it; `api.openai.com` under *Services reached over the network* | `https://api.openai.com/v1/chat/completions` (2), `OPENAI_API_KEY` (5) | `gpt-5.1` (9) |
 | Models run locally | `node-llama-cpp`, external, 7 sites | the `huggingface.co` URLs the model files come from | the `.gguf` files |
 
-No report ties a row of one to a row of another. To answer "what does this code depend
-on", run `--bom`, then `--referenced-resources`, then `--models-used` if the code uses
-models.
+Nothing ties a package row to a host row: `@anthropic-ai/sdk` and `api.anthropic.com` are
+both in `--bom`, and neither names the other. Nor does a report tie its rows to another
+report's. To answer "what does this code depend on", run `--bom`, then
+`--referenced-resources`, then `--models-used` if the code uses models.
 
 ## Reading a row
 
@@ -77,11 +81,53 @@ models.
 - **external** is what is left: nothing in the index or the stated lists accounts for it.
   It is not a finding that the code is someone else's.
 - `[test-only]` on a row means every site is in test code.
+- A *Services reached over the network* section lists the hosts the code reaches by URL,
+  when there are any. From `.CE_122526`:
+
+  ```
+  sites  evidence           host                                  paths                             e.g.
+      7  configured         api.anthropic.com                     /v1/messages                      src/server.js:306
+      3  configured         api.openai.com                        /v1 /v1/chat/completions          src/server.js:373
+  ```
+
+  `called (fetch)` and the like: the URL is in a request call. `configured`: it begins a
+  string assigned to a URL-like name or beside an environment variable. `api-shaped`: only
+  the URL's shape says so, the weakest. These rows are not packages and are in none of the counts
+  above. Hosts seen only in comments, documents or other strings are counted and not listed.
+  In the GUI, the Bill of Materials (BOM) list shows the same rows.
 - A *Dynamic loading* section follows, for what is loaded by name at run time
   (`dlopen`, `LoadLibrary`, `Class.forName`, `import(expr)`), and a short list of copyright
   holders.
 - `--bom --catalog <file>` asks a catalog about the external rows and counts what it
   recognises apart, as *platform* or *catalogued*.
+
+#### What `--bom` reads
+
+`--bom` ends with a three-line *Coverage* note that names this section; it is the same for
+every index. Lines about the index itself follow it under *In this index:*, when there are
+any (HTML that was not indexed, a language with no manifest to check against). In the GUI,
+the Coverage part of the Bill of Materials (BOM) list opens this section in the upper
+middle pane. In full:
+
+- **Import statements**: `import`, `include`, `use`, `require` and their kin in Python,
+  JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust, Swift and Scala.
+- **Tags in HTML**: script, stylesheet and importmap tags in indexed HTML and page
+  templates. HTML and most template types are not indexed by default and need
+  `--add-extensions .html,.htm` when the index is built; the note says so when the index
+  has JavaScript and no HTML.
+- **A library under a vendored directory** (`vendor/`, `third_party/`, ...): the directory
+  is skipped at build, so a library loaded from one is reported from the tag alone, and its
+  version from the file name or URL.
+- **Manifests, lockfiles and build files** are indexed by name in every default build. Of
+  the lockfiles, `package-lock.json`, `Pipfile.lock`, `composer.lock`, `go.sum`,
+  `Cargo.lock` and `poetry.lock` are read; `yarn.lock` and `pnpm-lock.yaml` are not yet.
+- **Rust**: a path written out in full (`tauri::Builder::default()`) is counted as a site
+  of the crate it names where that crate is listed in the file's own indexed `Cargo.toml`,
+  one site per line; without the `Cargo.toml` only `use` lines are counted.
+- **Run-time loads** (`dlopen`, `LoadLibrary`, `Class.forName`, `importlib`,
+  `require(expr)`), and since 2026-12-29 the URLs that make a host a service.
+- **Not read**: a binary's import table (see `--imports`), and what a package does once
+  loaded. More under [What these reports do not see](#what-these-reports-do-not-see).
 
 ### `--census-imports`
 
@@ -97,6 +143,21 @@ rank  count  import
 The import is `module.name`: `describe` taken from `node:test`. `.default` is the module's
 default export. A module imported whole has no name after it. `node:fs` and `fs` are
 counted as written, so one module can have two rows.
+
+#### What `--census-imports` reads
+
+The census ends with the same kind of three-line *Coverage* note, and its own *In this
+index:* lines. In full:
+
+- **Import statements** in Python, JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust,
+  Swift and Scala, counted as written.
+- **Tags in HTML**: script, stylesheet and importmap tags in indexed HTML and page
+  templates. HTML and most template types need `--add-extensions .html,.htm` when the
+  index is built. A library loaded from a vendored directory is counted from the tag alone.
+- **Not classified.** The census does not say whose code a target is, and reads no
+  manifest or lockfile; `--bom` does both.
+- **Not counted**: run-time loads (`dlopen`, `LoadLibrary`, `require(expr)`). The census
+  says how many there are, and `--bom` lists them.
 
 ### `--exports`
 
@@ -221,8 +282,10 @@ ce --ndx .lib --exports --used-by all.json                 # 4. who uses each na
 
 ## What these reports do not see
 
-- **A service reached by URL.** It has no import. See `--referenced-resources` and
-  `--client-server`.
+- **Some services reached by URL.** `--bom` lists a host in its services section when the
+  URL is where a request is made or configured, or looks like an API. It does not see a host
+  built at run time or read only from configuration, or a service reached through a package
+  that keeps its URL to itself. See also `--referenced-resources` and `--client-server`.
 - **What is loaded at run time by a computed name.** `--bom` counts the sites and cannot
   name the target.
 - **What a call uses.** An import says a name was brought in, not that it was called, and

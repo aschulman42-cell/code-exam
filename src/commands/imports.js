@@ -22,7 +22,7 @@
 import fs from 'fs';
 import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
-import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable, noManifestNotes } from '../core/imports.js';
+import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable, noManifestNotes, bomServices } from '../core/imports.js';
 import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry, isJvmImportRow } from '../core/exports-java.js';
 import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
 import { extractBinaryExports, binaryImportRows } from '../core/exports-binary.js';
@@ -94,6 +94,9 @@ export function doBom(index, args) {
     if (nPlat < libs.length || summary.catalogued) console.log(`  catalogued   ${String(summary.catalogued).padStart(6)} site(s) — provided by a library in ${fromWhat}`);
   }
   console.log(`  external     ${String(summary.external).padStart(6)} site(s) — outside this index and the stated lists${pc ? ' and the catalog' : ''}`);
+  // Services are hosts, not import sites: a line of their own, and never part of the counts above.
+  const services = bomServices(index, { filter: args.filter || null });
+  if (services.total) console.log(`  service      ${String(services.total).padStart(6)} host(s) — reached by URL, no package; inferred from the code's strings, not from a manifest`);
   const htmlSites = rows.filter((r) => r.lang === 'html').length;
   if (htmlSites) console.log(`  of which ${String(htmlSites).padStart(6)} site(s) are script/stylesheet/importmap tags in indexed HTML or page templates (classified above)`);
   if (summary.writtenOut) console.log(`  of which ${String(summary.writtenOut).padStart(6)} site(s) are Rust paths written out in full (tauri::Builder::default()), not \`use\` lines (classified above)`);
@@ -177,6 +180,26 @@ export function doBom(index, args) {
     for (const [subtree, n] of [...facts.vendorSubtrees.entries()].sort((a, b) => b[1] - a[1])) {
       console.log(`  ${subtree}/  — ${n} indexed file(s)`);
     }
+    console.log('');
+  }
+
+  // Services (bom-services-section, 2026-12-29): what the code talks to and does not load.
+  if (services.total) {
+    const SVC_CAP = args.all_results ? Infinity : (Number(args.max_results) > 0 ? Number(args.max_results) : 20);
+    console.log(`Services reached over the network (not loaded; inferred from URLs) — ${services.total} host(s):`);
+    console.log('  sites  evidence           host                                  paths                             e.g.');
+    for (const r of services.rows.slice(0, SVC_CAP)) {
+      const ev = r.evidence === 'called' ? `called (${r.how})` : r.evidence;
+      const paths = r.paths.join(' ') + (r.morePaths ? ` +${r.morePaths}` : '');
+      console.log(`  ${String(r.sites).padStart(5)}  ${ev.padEnd(17)}  ${r.host.padEnd(36)}  ${paths.slice(0, 32).padEnd(32)}  ${r.eg.file}:${r.eg.line}`);
+    }
+    if (services.total > SVC_CAP) console.log(`    ... +${services.total - SVC_CAP} more hosts (use --max-results <N> or --all-results to see all)`);
+    console.log('  called: the URL is inside a request call, which is named. configured: it is assigned to a URL-like name or sits');
+    console.log('  beside an environment variable. api-shaped: an ordinary string whose URL looks like an API; the weakest of the three.');
+    console.log('  Not part of the classes above. Not seen: a host built at run time or read from configuration, and a service reached');
+    console.log('  only through a package that keeps its URL to itself.');
+    if (services.leftOut.hosts) console.log(`  ${services.leftOut.hosts} more host(s) appear only in comments, documents or other strings: --referenced-resources`);
+    if (services.ownServerCalls) console.log(`  ${services.ownServerCalls} HTTP call(s) go to routes of a server this index does not hold: --client-server`);
     console.log('');
   }
 
@@ -282,28 +305,23 @@ export function doBom(index, args) {
   // What this report reads, said on the output itself: --bom travels as a file
   // (the protective-orders recipe redirects it), and "why is library X not
   // here" (Mermaid, loaded by a <script> tag, 2026-10-17) is answered by the
-  // coverage line, not by a docs page.
+  // coverage line, not by a docs page. Three lines at most since 2026-12-29 (it had grown to eleven): the
+  // languages, what else is read, and the page that has the rest. What is particular to this index (HTML
+  // that was not indexed, a language with no manifest) still follows, a line each.
   console.log('');
   console.log('Coverage: import and include statements in Python, JS/TS, C/C++, Objective-C, Java/Kotlin, C#, Go, Rust, Swift and Scala,');
-  console.log('plus script, stylesheet and importmap tags in indexed HTML and page templates (HTML');
-  console.log('and most template types need --add-extensions at build). A file under a vendored');
-  console.log('directory (vendor/, third_party/, ...) is skipped at build, so a library loaded from');
-  console.log('one is reported from the tag alone, its version from the filename or URL (#27).');
-  console.log('Manifests, lockfiles and build files are indexed by name in every default build; of the');
-  console.log('lockfiles, package-lock.json, Pipfile.lock, composer.lock, go.sum, Cargo.lock and poetry.lock');
-  console.log('are read, yarn.lock and pnpm-lock.yaml not yet.');
-  console.log('Rust: a path written out in full (tauri::Builder::default()) is counted as a site of the crate it');
-  console.log('names where that crate is listed in the file\'s own indexed Cargo.toml, one site per line; without');
-  console.log('the Cargo.toml only `use` lines are counted. A row marked [test-only] has all its sites under test paths.');
+  console.log('tags in indexed HTML, run-time loads, manifests and six kinds of lockfile (yarn.lock and pnpm-lock.yaml are not read).');
+  console.log('What is and is not read, in full: docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "What --bom reads".');
+  // What is particular to this index, set apart from the note above (which is the same for every index):
+  // a blank line, a heading, indented lines. Nothing is printed when there is nothing to say.
   const htmlNote = htmlCoverageNote(index, filesByLang);
-  if (htmlNote) console.log(htmlNote);
   // A language whose imports had no manifest of its kind to be checked against: said once, like the HTML note.
-  for (const n of noManifestNotes(rows, facts)) console.log(n.note);
   // HTML that code emits (a report generator writing a <script> tag) is not a
   // dependency of the program; the line says those strings exist and where
   // their URLs are catalogued, so their absence above is not misread.
   const codeTagNote = codeStringTagNote(tagsInCodeStrings(index));
-  if (codeTagNote) console.log(codeTagNote);
+  const own = [htmlNote, ...noManifestNotes(rows, facts).map((n) => n.note), codeTagNote].filter(Boolean);
+  if (own.length) { console.log(''); console.log('In this index:'); for (const l of own) console.log(`  ${l}`); }
 
   // Next steps. --bom --catalog is not one of them: the paragraph above the external surface already says it.
   const tips = [];
