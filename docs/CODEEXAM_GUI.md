@@ -3,7 +3,10 @@
 `node src/server.js --port 3000` (or just `ce --gui`) opens CodeExam's multi-pane interface in
 your browser. It is called the **GUI** rather than a "web UI" on purpose: it binds **127.0.0.1**
 only, makes no outbound network calls of its own, and simply happens to render in a local browser —
-nothing about it is web-facing. Launch, the loopback-only posture, and the demo index are covered
+nothing about it is web-facing. `ce --gui` takes every option the server takes and passes it on
+(the list is `SERVER_OPTIONS` in `src/core/server-args.js`; `--help` and
+[`cli.md`](cli.md) have an entry for each), except `--host`: to listen on another address,
+start the server directly with `node src/server.js --host <addr>`. Launch, the loopback-only posture, and the demo index are covered
 in [`GETTING_STARTED.md`](GETTING_STARTED.md); this page describes what the interface does.
 
 ![The CodeExam GUI on the bundled demo index](CODEEXAM_GUI_091726.png)

@@ -1671,17 +1671,45 @@ These modify how query results are rendered. They don't affect index state.
 
 #### `--gui`
 
-- **Does**: Starts the local server on `127.0.0.1` and opens the browser. With no index option and no `.code_search_index` in the current directory, it loads the bundled demo index. It accepts only a fixed set of other options (index path, port, model, engine and key settings, `--air-gapped`, `--provenance` and a few more) and exits on any other.
+- **Does**: Starts the local server on `127.0.0.1` and opens the browser. With no index option and no `.code_search_index` in the current directory, it loads the bundled demo index. It takes every option of the GUI server and passes it on (since 2026-12-31 from the server's own list, `SERVER_OPTIONS` in `src/core/server-args.js`: index path, port, model, engine and key settings for Claude, OpenAI and Gemini, `--exports-catalog`, `--air-gapped`, `--provenance`, `--reproducible`, `--flash-attention`, `--context-size`, `--temperature`), with one exception: `--host`, because the launcher listens on `127.0.0.1` only. It also takes `--tour`, `--cpu`, `--gpu`, `--load-index` and `--local-reasoning`, which it handles itself. Any other option stops the launch with exit code 2 and, for a near miss, the option that was probably meant. A value may follow its option after a space or an `=`. Before 2026-12-31 the launcher kept its own list, which refused `--gemini-key`, `--gemini-model`, `--exports-catalog` and `--catalog`, and dropped a value written with `=`.
 - **Good for**: Browsing an index and using the chat and analysis panes without typing commands.
-- **Couples with**: `--index-path`, `--port`, `--model`, `--llm`, `--context-size`, `--air-gapped`, `--tour`. Ctrl-C in the terminal stops it; closing the browser tab does not.
-- **Verified against**: `src/index.js`, `src/core/server-args.js` (`parseServerArgs`)
+- **Couples with**: `--index-path`, `--port`, `--model`, `--llm`, `--context-size`, `--air-gapped`, `--exports-catalog`, `--tour`. Ctrl-C in the terminal stops it; closing the browser tab does not.
+- **Verified against**: `src/index.js`, `src/core/gui-launch-args.js` (`guiLaunchArgv`, `LAUNCHER_REFUSES`, `LAUNCHER_ONLY`), `src/core/server-args.js` (`parseServerArgs`), `test/test_gui_launch_args.js`
 
 #### `--port <n>`
 
 - **Does**: The port the GUI server listens on. `--gui` uses 8080 by default; `node src/server.js` run directly uses 3000.
 - **Good for**: Running a second GUI, or when 8080 is taken.
-- **Couples with**: `--gui`, `--tour`. It has no use without a server. Write it as `--port 9000`: the `--gui` launcher does not pass on the `--port=9000` form.
-- **Verified against**: `src/index.js`, `src/core/server-args.js` (`parseServerArgs`)
+- **Couples with**: `--gui`, `--tour`. It has no use without a server. `--port 9000` and `--port=9000` are the same (the second was dropped by `--gui` before 2026-12-31, which then used 8080).
+- **Verified against**: `src/index.js`, `src/core/gui-launch-args.js`, `src/core/server-args.js` (`parseServerArgs`)
+
+#### `--exports-catalog <file>`
+
+- **Does**: An option of the GUI server: reads a catalog written by `--exports --emit-catalog` when the server starts. With it the **Exports** list has a "Used by" column and the **Bill of Materials** has the `platform` and `catalogued` classes. One catalog for the server; several files can be read as one (`a.json+b.json`, `@list.txt`).
+- **Good for**: Seeing in the GUI which catalogued libraries use an export, and which imports a catalogued library provides.
+- **Couples with**: `--gui` (since 2026-12-31; before, only `node src/server.js` took it). With `--gui`, `--catalog <file>` is the same option; without `--gui`, `--catalog` belongs to `--bom`. The GUI has no control for choosing a catalog after start, and its **Imports** list does not show the join that `--imports <catalog>` prints.
+- **Verified against**: `src/core/server-args.js` (`parseServerArgs`), `src/server.js`
+
+#### `--host <addr>`
+
+- **Does**: An option of the GUI server started directly (`node src/server.js --host <addr>`): the address it listens on, `127.0.0.1` by default.
+- **Good for**: Reaching the GUI from another machine on a network you trust.
+- **Couples with**: Not taken with `--gui`, which listens on `127.0.0.1` only and says what to run instead. With `--air-gapped` the server refuses an address that is not loopback.
+- **Verified against**: `src/core/server-args.js` (`parseServerArgs`), `src/core/gui-launch-args.js` (`LAUNCHER_REFUSES`)
+
+#### `--model-path <gguf>`, `--local-model <gguf>`, `--key <key>`, `--index <path>`
+
+- **Does**: Other spellings the GUI server takes: `--model-path` and `--local-model` are `--model`, `--key` is `--api-key`, `--index` is `--index-path` (and may be given more than once).
+- **Good for**: Nothing the usual spellings do not do; they are listed so that every option the server takes has an entry.
+- **Couples with**: `--gui`, `node src/server.js`. The command line without `--gui` does not take them.
+- **Verified against**: `src/core/server-args.js` (`SERVER_OPTIONS`)
+
+#### `--reproducible`
+
+- **Does**: An option of the GUI server: local-model sampling is pinned (temperature 0, a fixed seed), so the same question over the same index, model and settings repeats the same answer on this machine.
+- **Good for**: A GUI session whose local-model answers are to be compared or repeated.
+- **Couples with**: `--gui`, `--model`. It does not cover the date some model families put in the prompt (`--live-today-date`).
+- **Verified against**: `src/core/server-args.js` (`parseServerArgs`), `src/server.js`
 
 ### Air-gapped operation
 
@@ -2196,7 +2224,7 @@ Deprecated alias for `--model`. Continues to work; sets `args.analyze_model` and
 #### `--openai-key <key>`, `--openai-model <id>`, `--gemini-key <key>`, `--gemini-model <id>`
 
 - **Does**: Set the API key and model id for the OpenAI (ChatGPT) and Gemini engines, on the command line and in the GUI server. A key not given this way comes from `--api-key`, then `OPENAI_API_KEY` or `GEMINI_API_KEY`, then `openai.txt` / `openai_key.txt` or `gemini.txt` / `gemini_key.txt` in the current directory. The default models are `gpt-5.1` (which `CE_OPENAI_MODEL` can change) and `gemini-2.5-flash`.
-- **Couples with**: `--llm`, `--api-key`, `--air-gapped` (no key is used). `--gui` accepts the two OpenAI options and refuses the two Gemini ones; there, use the environment variable or key file for the key.
+- **Couples with**: `--llm`, `--api-key`, `--air-gapped` (no key is used). `--gui` passes all four to the server (the two Gemini ones since 2026-12-31; before, it refused them).
 - **Verified against**: `src/core/llm-runner.js` (`cloudDescriptor`, `resolveCloudKey`), `src/core/providers.js`, `src/index.js`, `src/server.js`, `src/core/server-args.js`
 
 #### `--claude-model <id>`

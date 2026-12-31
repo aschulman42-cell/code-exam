@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readOptionRows, HIDDEN_OPTIONS } from './helpers/option-table.js';
+import { SERVER_OPTIONS } from '../src/core/server-args.js';
 
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.js');
 function run(...args) {
@@ -197,6 +198,12 @@ describe('every registered option has a --help entry of its own', () => {
       .filter((r) => !r.aliases.some((a) => heads.has(a)))
       .map((r) => r.aliases[0]);
     assert.deepEqual(missing, [], `no --help entry for: ${missing.join(', ')}. Add an entry under the command it modifies in src/argparse.js, or name it in HIDDEN with the reason.`);
+  });
+  // The GUI server's own options (src/core/server-args.js), which `--gui` passes on. Several are not in the
+  // command line's table, so the check above never saw them: --exports-catalog and --host had no entry.
+  it('each option of the GUI server is the head of an entry', () => {
+    const missing = SERVER_OPTIONS.filter((o) => !heads.has(o));
+    assert.deepEqual(missing, [], `no --help entry for the GUI server option(s): ${missing.join(', ')}. Add one beside --gui in src/argparse.js.`);
   });
   it('the hidden list holds only options that are registered and are in fact not entries', () => {
     for (const k of Object.keys(HIDDEN)) {

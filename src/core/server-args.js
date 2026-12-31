@@ -49,6 +49,15 @@ const FLAG_OPTIONS = {
 
 /** Every option the server knows, in its canonical spelling. */
 export const SERVER_OPTIONS = [...Object.keys(VALUE_OPTIONS), ...Object.keys(FLAG_OPTIONS)];
+/**
+ * The same list in its two kinds, for a caller that must know whether a token after an option is its value:
+ * the `ce --gui` launcher (src/core/gui-launch-args.js) takes what it accepts and passes on from these, so that
+ * there is one list of the server's options and not a second kept by hand.
+ */
+export const SERVER_VALUE_OPTIONS = Object.keys(VALUE_OPTIONS);
+export const SERVER_FLAG_OPTIONS = Object.keys(FLAG_OPTIONS);
+/** The spellings of the repeatable index option. */
+export const SERVER_INDEX_OPTIONS = SERVER_VALUE_OPTIONS.filter((o) => VALUE_OPTIONS[o].push === 'indexPaths');
 
 function distance(a, b) {
   const row = Array.from({ length: b.length + 1 }, (_, j) => j);

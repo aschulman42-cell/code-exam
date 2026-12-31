@@ -76,6 +76,7 @@ import { doBuildMechanisms, doMechanisms, doToc } from './commands/mechanisms.js
 import { doConcepts } from './commands/concepts.js';   // issue-364-concepts-cli
 import { doShowFunctionText } from './commands/function-text.js';
 import { unreadTestOptionNote } from './core/test-paths.js';
+import { guiLaunchArgv } from './core/gui-launch-args.js';
 import {
   doAnalyze, doClaimAnalyze, doMultisectAnalyze, doFileAnalyze,
 } from './commands/analyze.js';
@@ -197,71 +198,36 @@ if (args._explicit.has('gpu') || args.cpu) {
 const _rawArgvForGui = process.argv.slice(2);
 const _wantsTour = !!args.tour;
 if (args.gui || _wantsTour) {
-  // Boolean flags the GUI both ACCEPTS (the validation block below) and FORWARDS
-  // to server.js (the argv munge further down). Declared here, in the scope both
-  // need, because acceptance without forwarding is a SILENT failure: the flag is
-  // taken, dropped, and the run looks like it worked. That is exactly what
-  // shipped in 1b57947 — `--flash-attention` went into the accept set and not the
-  // forward loop, so `--gui` took it and still allocated at 8192 (asus-CC, F67
-  // test B). One list makes forwarding the default; `--gui` and `--tour` are the
-  // explicit non-forwarded exceptions, added to the accept set only.
-  const _GUI_BOOL_FORWARD = ['--air-gapped', '--allow-connected', '--reproducible', '--provenance', '--flash-attention'];
-
-  // #247: validate every --flag against the set this GUI launch path understands
-  // and fail closed on an unknown one. Previously unrecognized flags were silently
-  // dropped, so a typo like `--air-gaped` launched a CONNECTED GUI with the
-  // air-gap flag quietly ignored. parseArgs's own unknown-flag check can't stand
-  // in here: --gui legitimately accepts server-only flags (e.g. --context-size)
-  // that the CLI parser rejects.
-  {
-    // --cpu and --gpu <backend> are accepted and need no forwarding: the server is imported into
-    // this process, and the GPU preference was set for the whole process above (setGpuPreference).
-    const _GUI_BOOL = new Set(['--gui', '--tour', '--cpu', ..._GUI_BOOL_FORWARD]);
-    const _GUI_VALUE = new Set(['--gpu', '--port', '--index-path', '--ndx', '--index', '--load-index', '--model-path', '--model', '--local-model', '--api-key', '--key', '--claude-model', '--temperature', '--context-size', '--local-reasoning', '--openai-key', '--openai-model', '--llm']);
-    const _unknown = [];
-    for (let i = 0; i < _rawArgvForGui.length; i++) {
-      let tok = _rawArgvForGui[i];
-      if (!tok.startsWith('--')) continue;
-      if (tok.includes('=')) tok = tok.slice(0, tok.indexOf('='));
-      const norm = tok.replace(/_/g, '-');
-      if (_GUI_VALUE.has(norm)) {
-        const v = _rawArgvForGui[i + 1];
-        if (v && !v.startsWith('-')) i++;      // consume its value
-        continue;
-      }
-      if (_GUI_BOOL.has(norm)) {
-        if (norm === '--tour') { const v = _rawArgvForGui[i + 1]; if (v && !v.startsWith('-')) i++; } // optional name
-        continue;
-      }
-      _unknown.push(tok);
-    }
-    if (_unknown.length) {
-      printBanner(process.stderr);
-      for (const tok of _unknown) {
-        const n = tok.replace(/_/g, '-').toLowerCase();
-        const hint = /air|gap/.test(n) ? " Did you mean '--air-gapped'?"
-          : /allow|connect/.test(n) ? " Did you mean '--allow-connected'?" : '';
-        process.stderr.write(`\nUnknown option '${tok}' with --gui.${hint}\n`);
-      }
-      process.stderr.write(`Run '${exeBase()} --help' for usage.\n`);
-      process.exit(2);
-    }
+  // What this launch accepts, and what it passes to server.js, is read from the server's own
+  // list of options (src/core/gui-launch-args.js, gui-launch-reads-server-options). Until
+  // 2026-12-31 three lists were kept here by hand, and they drifted from the server's:
+  // `--flash-attention` was once accepted and not passed on (1b57947), so `--gui` took it and
+  // still allocated at 8192; `--gemini-key` and `--exports-catalog` were refused though the
+  // server takes them; `--port=9000` passed the check and was dropped.
+  //
+  // #247: an option that is not known stops the launch. Unrecognized options were once
+  // dropped without a word, so a typo like `--air-gaped` launched a CONNECTED GUI.
+  // parseArgs's own unknown-option check can't stand in here: --gui takes server-only
+  // options that the command line does not register.
+  //
+  // --cpu, --gpu <backend> and --local-reasoning <on|off> are accepted and not passed on:
+  // the server is imported into this process, and each was applied to the whole process
+  // above (setGpuPreference; CE_DISABLE_LOCAL_REASONING in parseArgs).
+  const _frzGui = fs.existsSync('.code_search_index') ? null : firstRunIndexZip();
+  const _launch = guiLaunchArgv(_rawArgvForGui, { firstRunIndex: _frzGui && fs.existsSync(_frzGui) ? _frzGui : null });
+  if (_launch.unknown.length || _launch.refused.length) {
+    printBanner(process.stderr);
+    for (const u of _launch.unknown) process.stderr.write(`\nUnknown option '${u.token}' with --gui.${u.hint ? ` Did you mean '${u.hint}'?` : ''}\n`);
+    for (const r of _launch.refused) process.stderr.write(`\n'${r.token}' is not taken with --gui. ${r.reason}\n`);
+    process.stderr.write(`Run '${exeBase()} --help' for usage.\n`);
+    process.exit(2);
   }
-  // #239: this raw-argv scan bypasses parseArgs's normalization, so match flags
-  // in either spelling (`_`/`-` interchangeable) — `--index_path` resolves the
-  // same as `--index-path` here too.
-  const _argAfter = (flag, fallback) => {
-    const i = _rawArgvForGui.findIndex(t => t.replace(/_/g, '-') === flag);
-    if (i < 0) return fallback;
-    const v = _rawArgvForGui[i + 1];
-    if (!v || v.startsWith('-')) return fallback;
-    return v;
-  };
-  const port = _argAfter('--port', '8080');
+  for (const w of _launch.warnings) process.stderr.write(`[args] ${w}\n`);
+  const port = _launch.port;
   // --tour [name]: launch the GUI and start the named guided tour once the page
   // loads (default 'first-run'). The name rides in the URL as ?tour=<name>,
   // which the GUI reads in initMenuBar; `ce --tour` alone works (no --gui).
-  const _tourName = _wantsTour ? _argAfter('--tour', 'first-run') : null;
+  const _tourName = _wantsTour ? (_launch.tourName || 'first-run') : null;
   // Validate the tour name against the shared registry before launching, so a
   // typo (`ce --tour bogus`) fails fast with the valid names instead of opening
   // the browser on a tour that doesn't exist.
@@ -270,40 +236,12 @@ if (args.gui || _wantsTour) {
     process.exit(1);
   }
 
-  // Munge argv: server.js's parseServerArgs reads process.argv directly and
-  // doesn't know about CLI flags like --build-index. Pass it only what it
-  // understands.
-  const _serverArgv = ['--port', port, '--host', '127.0.0.1'];
-  // --index-path / --index are REPEATABLE (server.js loads every occurrence
-  // into its index manager); forward all of them, not just the first.
-  for (const flag of ['--index-path', '--ndx', '--index', '--load-index']) {
-    for (let i = 0; i < _rawArgvForGui.length; i++) {
-      if (_rawArgvForGui[i].replace(/_/g, '-') === flag) {
-        const v = _rawArgvForGui[i + 1];
-        // #249: --load-index (and --ndx) are documented --index-path aliases;
-        // the GUI server's parseServerArgs knows --index-path/--index/--ndx —
-        // forward them as --index-path so the named index reaches the server.
-        if (v && !v.startsWith('-')) _serverArgv.push(flag === '--load-index' || flag === '--ndx' ? '--index-path' : flag, v);
-      }
-    }
-  }
-  for (const flag of ['--model-path', '--model', '--local-model', '--api-key', '--key', '--claude-model', '--temperature', '--context-size', '--openai-key', '--openai-model', '--llm']) {
-    const v = _argAfter(flag, null);
-    if (v !== null) _serverArgv.push(flag, v);
-  }
-  // #230 Part B: first-run GUI — if no index path was given and the default
-  // index isn't present, point the server at the bundled demo index so `--gui`
-  // on a fresh download lands on a populated UI (its Overview auto-pops).
-  const _gaveIndexForGui = ['--index-path', '--ndx', '--index', '--load-index'].some(f => _argAfter(f, null) !== null);
-  if (!_gaveIndexForGui && !fs.existsSync('.code_search_index')) {
-    const _frzGui = firstRunIndexZip();
-    if (fs.existsSync(_frzGui)) _serverArgv.push('--index-path', _frzGui);
-  }
-  // #223: forward the boolean flags to the GUI server.
-  // #239: accept either spelling (`--air_gapped` == `--air-gapped`).
-  for (const _f of _GUI_BOOL_FORWARD) {
-    if (_rawArgvForGui.some(t => t.replace(/_/g, '-') === _f)) _serverArgv.push(_f);
-  }
+  // server.js's parseServerArgs reads process.argv and doesn't know the command line's own
+  // options (--build-index and the rest): give it only what it understands. Every index
+  // option arrives as --index-path, each one kept (the server loads them all; #249). With no
+  // index named and none in the current directory, the bundled demo index is passed, so
+  // `--gui` on a fresh download lands on a populated page (#230 Part B).
+  const _serverArgv = _launch.serverArgv;
   process.argv = [process.argv[0], process.argv[1], ..._serverArgv];
 
   // Open the user's default browser after a short delay so the server has

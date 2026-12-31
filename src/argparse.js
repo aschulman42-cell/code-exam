@@ -2202,6 +2202,25 @@ MODE:
                              loads: first-run (the default) or ce-source. Needs
                              no --gui.
   --port <n>                 GUI server port (default 8080)
+  --exports-catalog <file>   GUI server: a catalog written by --exports
+                             --emit-catalog. With it the Exports list has a
+                             "Used by" column and the Bill of Materials has the
+                             platform and catalogued classes. One catalog for
+                             the server, given at start. With --gui, --catalog
+                             <file> is the same option.
+  --host <addr>              GUI server started directly (node src/server.js
+                             --host <addr>): the address to listen on (default
+                             127.0.0.1). Not taken with --gui, which listens on
+                             127.0.0.1 only.
+  --model-path <gguf>        GUI server: the same as --model.
+  --local-model <gguf>       GUI server: the same as --model.
+  --key <key>                GUI server: the same as --api-key.
+  --index <path>             GUI server: the same as --index-path; may be given
+                             more than once.
+  --ndx <path>               The short form of --index-path, on the command line
+                             and for the GUI server.
+                             --gui takes every option of the GUI server except
+                             --host, and passes it on.
   --context-size <n>         Preferred local-model context size, for the GUI
                              server, --overview-by-ai, --ask-ai and --analyze
                              (put first on the 16384/8192/4096/2048 ladder;

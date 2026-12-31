@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { readOptionRows, ROOT } from './helpers/option-table.js';
+import { SERVER_OPTIONS } from '../src/core/server-args.js';
 
 const page = readFileSync(path.join(ROOT, 'docs', 'cli.md'), 'utf8').replace(/\r\n/g, '\n');
 const rows = readOptionRows();
@@ -51,9 +52,17 @@ describe('docs/cli.md has an entry for every registered option', () => {
       + 'There is no hidden list for this page: an option kept out of --help (HIDDEN_OPTIONS) still gets a short entry here saying what it is.');
   });
 
+  // The GUI server has options the command line does not register (--exports-catalog, --host, ...). Until
+  // 2026-12-31 they had no entry anywhere, because this test read the command line's table only.
+  it('each option of the GUI server is named in a heading', () => {
+    const missing = SERVER_OPTIONS.filter((o) => !inHeadings.has(o));
+    assert.deepEqual(missing, [], `docs/cli.md has no entry for the GUI server option(s) ${missing.join(', ')} (src/core/server-args.js). Add one under "The GUI".`);
+  });
+
   it('no heading in the reference names an option that is not registered', () => {
     const known = new Set(rows.flatMap((r) => [...r.aliases, ...r.deprecated]));
     known.add('--help'); known.add('-h');   // handled before the table is read
+    for (const o of SERVER_OPTIONS) known.add(o);   // the GUI server's own options, which --gui passes on
     const stale = [...named(headings(page.slice(0, referenceEnd)))].filter((f) => !known.has(f));
     assert.deepEqual(stale, [], `docs/cli.md has a heading for ${stale.join(', ')}, which src/argparse.js does not register. `
       + 'The option was renamed or removed: rename or remove its entry.');

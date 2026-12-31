@@ -143,6 +143,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/pricing.js` — per-1M rate table for Claude/OpenAI/Gemini plus the USD cost estimator every AI surface shares
 - `src/core/provenance.js` — builds the print-out provenance banner (version, index, command, AI engine) and masks secrets in argv
 - `src/core/providers.js` — cloud-LLM registry (Claude/OpenAI/Gemini) with a resolver that defaults deliberately and fails loud
+- `src/core/gui-launch-args.js` — what `ce --gui` accepts and what it passes to the GUI server, taken from the server's own list of options
 - `src/core/server-args.js` — the GUI server's own command-line options: either spelling of each, a value after a space or '=', and a refusal for any option it does not know
 - `src/core/pseudo-claim-triage.js` — deterministic KEEP/REVIEW/DROP first cut over a run's pseudo-claims, each verdict carrying its reasons
 - `src/core/ranker-eval.js` — dev harness scoring candidate orderings and group purity: tie-aware Spearman, recall@k, GT matching
@@ -275,6 +276,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_extract_roundtrip.js` — #241 parse safety: emitted file@func copy-targets round-trip through doExtract
 - `test/test_file_resolution.js` — #238 file-target resolution: exact match wins, leading `/` anchors to repo root
 - `test/test_filter_matched_on.js` — the line that says which field of a row a --filter value matched
+- `test/test_gui_launch_args.js` — `ce --gui` accepts every option of the GUI server and passes it on, from the server's own list; the exceptions are named
 - `test/test_first_run.js` — first-run UX: bare `ce` welcome, demo auto-load, bad --index-path, no auto-REPL
 - `test/test_follow_calls.js` — --follow-calls (--deep) and --comments-only over extracted functions
 - `test/test_function_bounds.js` — function-end detection: masked tokenizer, brace / arrow / indentation ends, prose-in-template guard, hybrid-merge dedupe, tree-sitter macro names and parse-error counts
