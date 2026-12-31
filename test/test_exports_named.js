@@ -295,7 +295,9 @@ describe('named languages, end to end on the command line (Go)', () => {
       assert.match(im, /\?\s+sdk\.Removed\s/);
       assert.match(im, /P\s+option\s.*side effects/);
       assert.match(im, /1 restricted/); assert.match(im, /1 package level/);
-      assert.match(im, /Go: an import names a package/);
+      // The paragraph on how Go is joined moved to the guide (2026-12-31); the report names the marks and the section.
+      assert.match(im, /Marks: .*\n.*\n.*"Reading the marks of --imports and --imports-from"/);
+      assert.doesNotMatch(im, /Go: an import names a package/);
 
       const from = ce('--index-path', '.appsrc', '--imports-from', '.sdksrc').stdout;
       assert.match(from, /\(Go; B declares 4 packages in 2 modules\)/);

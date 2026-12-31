@@ -275,7 +275,9 @@ describe('C# exports, end to end on the command line', () => {
       assert.match(im, /\?\s+Acme\.Shapes\.Gone/);
       assert.match(im, /R\s+Acme\.Shapes\.Plumbing/);
       assert.match(im, /P\s+Acme\.Extensions\s/);
-      assert.match(im, /C#: a using directive names a namespace/);
+      // The paragraph on how C# is joined moved to the guide (2026-12-31); the report names the marks and the section.
+      assert.match(im, /Marks: .*P package level.*\n.*\n.*"Reading the marks of --imports and --imports-from"/);
+      assert.doesNotMatch(im, /C#: a using directive names a namespace/);
 
       const from = ce('--index-path', '.appsrc', '--imports-from', '.sdksrc').stdout;
       assert.match(from, /\(C#; B declares 4 namespaces in 2 projects\)/);

@@ -108,7 +108,8 @@ describe('where the reports print them', () => {
     assert.ok(at > 0, o);
     assert.equal(o.split('Reached with no import').length - 1, 1, 'once');
     assert.ok(o.indexOf('Tip:') > at, `before the first Tip:\n${o}`);
-    assert.match(o, /\n\n  Reached with no import[^\n]*\n\n  Tip:/);
+    // Since imports-catalog-short-notes it is one of the lines under "In this run:".
+    assert.match(o, /\n  In this run:\n(    [^\n]*\n)*    Reached with no import[^\n]*\n\n  Tip:/);
   });
 
   it('--exports ends with the routes line, after a blank line', () => {

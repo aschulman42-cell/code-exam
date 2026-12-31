@@ -628,6 +628,9 @@ export function withJsMembers(index, rows) {
 }
 
 /** Said under a join: what was followed through bound names, in numbers. '' when the index binds no module whole. */
+/** What is true of every run about members; in the guide since 2026-12-31, and no longer printed with the counts. */
+export const JS_MEMBER_RULES = 'A member is one site per file that uses it. A member that is not among the exports is listed at package level: it may be a property of an exported value ' +
+  '(chalk.red, program.option), and those are not read. A name is followed within its file only.';
 export function jsMemberNote(stats) {
   if (!stats || !stats.bindings) return '';
   const n = (k) => stats[k] || 0;
@@ -638,9 +641,7 @@ export function jsMemberNote(stats) {
     n('unused') ? `${n('unused')} never used in the file` : '',
     n('shadowed') ? `${n('shadowed')} not followed because the name is declared again, taken as a parameter or assigned in the file` : '',
   ].filter(Boolean);
-  return `Members: of ${stats.bindings} name(s) bound to a whole module (import * as x, const x = require()), ${parts.join('; ')}. ` +
-    'A member is one site per file that uses it. A member that is not among the exports is listed at package level: it may be a property of an exported value ' +
-    '(chalk.red, program.option), and those are not read. A name is followed within its file only.';
+  return `Members: of ${stats.bindings} name(s) bound to a whole module (import * as x, const x = require()), ${parts.join('; ')}.`;
 }
 
 /** Which form an import row is, for the package-level verdict's wording. */

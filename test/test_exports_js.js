@@ -358,7 +358,9 @@ describe('JS exports, end to end on the command line', () => {
       assert.match(im, /\s circle\s.*index\.js:2.*tier A/);
       assert.match(im, /\?\s+nope/);
       assert.match(im, /U\s+shapes\/esm\/secret\.js/);
-      assert.match(im, /leaves out dist\//, 'why an entry under dist/ is not in an index');
+      // Why an entry under dist/ is not in an index is in the guide since 2026-12-31; the report names the mark and the section.
+      assert.match(im, /Marks: .*N entry not in the index.*\n.*\n.*"Reading the marks of --imports and --imports-from"/);
+      assert.doesNotMatch(im, /leaves out dist\//);
       assert.match(im, /N\s+@scope\/gone/);
       assert.match(im, /P\s+shapes\/v2/);
       assert.match(im, /not exposed/); assert.match(im, /entry not in/);

@@ -41,6 +41,33 @@ export function sayBeforeTips() {
   return true;
 }
 
+/** The words for a mark on a joined row, by verdict; the same in every language that has the verdict. */
+export const MARK_WORDS = {
+  restricted: ['R', 'restricted'], private: ['!', 'private-or-internal'], notfound: ['?', 'not found'], ambiguous: ['M', 'ambiguous'],
+  bound: ['P', 'package level'], unexposed: ['U', 'not exposed'], noentry: ['N', 'entry not in the index'],
+};
+export const MARKS_DOC_SECTION = 'Reading the marks of --imports and --imports-from';
+/**
+ * The closing notes of --imports <catalog> and of each listing of --imports-from <index>
+ * (imports-catalog-short-notes, 2026-12-31). Until then each language printed a paragraph, the same for every
+ * index, with this run's counts inside it: one line of 1,317 characters for JavaScript on one index. Now three
+ * lines that are the same for every index, naming the marks that appear and the section of the guide that has
+ * the paragraphs, then what is particular to this run under "In this run:". The heading is left out when
+ * nothing is under it. A line held for the Tips (holdBeforeTips) is one of the run's lines and goes there.
+ *   verdicts: the verdict keys of the rows printed; own: lines about this run (empty ones are dropped).
+ */
+export function printJoinNotes(verdicts, own = []) {
+  const marks = [...new Set(verdicts)].map((v) => MARK_WORDS[v]).filter(Boolean);
+  console.log(marks.length
+    ? `  Marks: ${marks.map(([g, w]) => `${g} ${w}`).join(', ')}. A row with no mark resolved.`
+    : '  No row here carries a mark: every name shown resolved.');
+  console.log('  What each mark means in each language, and why a name can stop at the package:');
+  console.log(`  docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "${MARKS_DOC_SECTION}".`);
+  const lines = own.filter(Boolean);
+  if (heldLine) { lines.push(heldLine); heldLine = null; }
+  if (lines.length) { console.log(''); console.log('  In this run:'); for (const l of lines) console.log(`    ${l}`); }
+}
+
 /** The Tip of --imports and --imports-from when `unfollowed` of `judged` names got no further than a package. */
 export function printUnfollowedTip(unfollowed, judged) {
   if (unfollowed < 5 || unfollowed * 4 < judged) return;
@@ -294,7 +321,8 @@ export function renderNamedJoin(index, bPath, d, jj, args) {
     const note = capNotice(nNames, printed, 'names');
     if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
   }
-  console.log(`  ${d.joinNote}`);
+  // d.joinNote, the paragraph on how this language is joined, is in the guide; the output names its marks.
+  printJoinNotes(NAMED_VERDICTS.map(([k]) => k).filter((k) => verdicts[k].length));
   sayBeforeTips();
   if (!args.verbose) console.log('\n  Tip: -v adds per-name use sites and every importing library.');
 }

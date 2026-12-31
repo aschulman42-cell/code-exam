@@ -31,7 +31,7 @@ import { buildCJoinContext, classifyCInclude, classifyCAgainstCatalog, cIncludeR
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { readCatalogSpec, mergedCatalogNotes, hasExportsToList } from './exports.js';
-import { printTips, printUnfollowedTip } from './exports-named.js';
+import { printTips, printUnfollowedTip, printJoinNotes } from './exports-named.js';
 import { copyrightNotices } from '../core/copyrights.js';
 import { classifyAgainstCatalogEntry, CATALOG_VERSION, norm, NO_DEFINITION, oldReaderNote, catalogPlatformClassifier, isPlatformEntry } from '../core/import-join.js';
 
@@ -628,48 +628,42 @@ export function doImports(index, args) {
     const note = capNotice(all.length, printed, 'names');
     if (note) console.log('\n' + note + '  (or narrow with --filter)');
   }
-  if (all.some((x) => !x.java && !x.js && !x.c && !x.named)) {
-    console.log(`\n  Note: static resolution against the catalog's baked tiered exports. Names` +
-                ` reachable only via live module-__all__/lazy-registry rescue (see --imports-from)` +
-                ` read as not-found; lazy packages are caveated, not mislabeled.`);
-    console.log(`  "${NO_DEFINITION}" is a resolved name: the library exports it, and no definition of it was` +
-                ` found in the indexed source (compiled code, generated code, or a name bound when the module loads).`);
+  // The closing notes (imports-catalog-short-notes, 2026-12-31). Each language used to print its paragraph here, the
+  // same for every index, with this run's counts inside it. The paragraphs are in the guide now
+  // (docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "Reading the marks of --imports and --imports-from"); what is printed is
+  // the marks that appear, where they are explained, and under "In this run:" what is particular to this run.
+  const own = [];
+  // A row that reads "-> no definition in this index" could be taken for a name that was not found. Said only
+  // when such a row is among those listed, so it is about this run.
+  if (all.some((j) => j.verdict === 'resolved' && !j.java && !j.js && !j.c && !j.named && j.rec && !j.rec.defSite)) {
+    own.push(`"${NO_DEFINITION}" is a resolved name: the library exports it, and no definition of it was found in the indexed source.`);
   }
   if (anyJava && java.sites + java.own > 0) {
-    console.log((all.some((x) => !x.java && !x.js && !x.c && !x.named) ? '' : '\n') + '  Java/Kotlin: an import is judged by its type, from the annotations the library put on it. ' +
-      '"restricted" (R) is a public type its authors marked as not their stable API; the marker is named.' +
-      (java.memberUnchecked ? ` ${java.memberUnchecked} statically imported member(s) were judged by their type alone: a catalog holds no members (--imports-from checks them).` : '') +
-      (java.star ? ` ${java.star} star import(s) of a whole package were counted and not judged.` : '') +
-      (java.own ? ` ${java.own} import site(s) of a library's own types were left out.` : ''));
+    if (java.memberUnchecked) own.push(`Java/Kotlin: ${java.memberUnchecked} statically imported member(s) were judged by their type alone: a catalog holds no members (--imports-from checks them).`);
+    if (java.star) own.push(`Java/Kotlin: ${java.star} star import(s) of a whole package were counted and not judged.`);
+    if (java.own) own.push(`Java/Kotlin: ${java.own} import site(s) of a library's own types were left out.`);
   }
   if (anyJs && js.sites + js.own + js.deps > 0) {
-    console.log((all.some((x) => !x.js && !x.c && !x.named) ? '' : '\n') + '  JavaScript/TypeScript: an import is taken to a package, then through the package\'s exports map to a file, then to a name. ' +
-      '"package level" (P) names no export, or one that cannot be checked: the whole module was bound (import * as x, import x, require) and is used whole or was not followed, ' +
-      'or the name is a type, or the package exports one value. "not exposed" (U) is a subpath the package\'s exports map does not publish. ' +
-      JS_NOENTRY_NOTE +
-      (js.own ? ` ${js.own} import site(s) of a package's own files were left out.` : '') +
-      (js.deps ? ` ${js.deps} site(s) inside node_modules (a dependency's own imports) were left out.` : '') +
-      (js.members ? ` ${js.members} of the site(s) are members used through a bound module name.` : '') +
-      (jsMemberNote(js.stats) ? ' ' + jsMemberNote(js.stats) : ''));
+    if (js.own) own.push(`JavaScript/TypeScript: ${js.own} import site(s) of a package's own files were left out.`);
+    if (js.deps) own.push(`JavaScript/TypeScript: ${js.deps} site(s) inside node_modules (a dependency's own imports) were left out.`);
+    if (js.members) own.push(`JavaScript/TypeScript: ${js.members} of the site(s) are members used through a bound module name.`);
+    if (jsMemberNote(js.stats)) own.push(`JavaScript/TypeScript: ${jsMemberNote(js.stats)}`);
   }
   if (anyC && c.sites > 0) {
-    console.log((all.some((x) => !x.c && !x.named) ? '' : '\n') + `  ${C_JOIN_NOTE}` +
-      ' Against a catalog, an include that names no directory is matched only to a header that is marked or published (tier A or B); a tier C header needs its directory in the include.' +
-      (c.own ? ` ${c.own} include(s) this index satisfies from its own files were left out.` : ''));
-    const dynNote = cDynamicNote(c.dyn, cLabels);
-    if (dynNote) console.log(`  ${dynNote}`);
+    if (c.own) own.push(`C/C++: ${c.own} include(s) this index satisfies from its own files were left out.`);
+    own.push(cDynamicNote(c.dyn, cLabels));
     // The pair of this note is in --bom, which points here for the names used.
-    console.log(`  For the dependency list with these headers counted as provided by their libraries: --bom --catalog ${file}.`);
+    own.push(`C/C++: for the dependency list with these headers counted as provided by their libraries: --bom --catalog ${file}.`);
   }
-  named.filter((g) => g.sites + g.own > 0).forEach((g, i) => {
-    console.log((i === 0 && !all.some((x) => !x.named) ? '\n' : '') + `  ${g.d.joinNote}` +
-      (g.own ? ` ${g.own} import site(s) of a ${g.d.words.library[0]}'s own ${g.d.words.unit[1]} were left out.` : ''));
-  });
+  for (const g of named.filter((x) => x.sites + x.own > 0)) {
+    if (g.own) own.push(`${g.d.title}: ${g.own} import site(s) of a ${g.d.words.library[0]}'s own ${g.d.words.unit[1]} were left out.`);
+  }
   const oldNote = oldReaderNote(catalog, { file });
-  if (oldNote) console.log(`  ${oldNote[0].toUpperCase()}${oldNote.slice(1)}`);
-  // Not an import, so not judged here: the services reached by URL. About this index, so before the Tip.
-  const also = args.filter ? null : reachedLine(reachedWithoutImport(index));
-  if (also) console.log(`\n  ${also}`);
+  if (oldNote) own.push(`${oldNote[0].toUpperCase()}${oldNote.slice(1)}`);
+  // Not an import, so not judged here: the services reached by URL.
+  own.push(args.filter ? null : reachedLine(reachedWithoutImport(index)));
+  console.log('');
+  printJoinNotes(all.map((j) => j.verdict), own);
   // JavaScript's verdicts only: in Go, Swift and the rest "package level" is how the language imports, not a gap.
   printUnfollowedTip(all.filter((j) => j.js && (j.verdict === 'bound' || j.verdict === 'noentry')).length, all.length);
 }

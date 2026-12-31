@@ -32,7 +32,7 @@ import { makeFilterMatcher } from '../core/filter-match.js';
 import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
 import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote, isJvmImportRow } from '../core/exports-java.js';
 import { namedModels } from '../core/exports-named.js';
-import { joinNamedIndexes, renderNamedJoin, printUnfollowedTip, holdBeforeTips, sayBeforeTips } from './exports-named.js';
+import { joinNamedIndexes, renderNamedJoin, printUnfollowedTip, holdBeforeTips, sayBeforeTips, printJoinNotes } from './exports-named.js';
 import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
 import path from 'path';
 
@@ -144,9 +144,8 @@ function renderJavaJoin(index, bPath, jctx, jj, args) {
     const note = capNotice(nNames, printed, 'names');
     if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
   }
-  console.log('  "restricted" (R) is a public type whose authors marked it as not their stable API; the marker is in brackets.');
-  console.log('  A type is judged from the annotations and javadoc directly above it; a nested type and a statically imported');
-  console.log('  member are looked for in the type\'s file, and their own markers and visibility are not read.');
+  // What "restricted" means and how a type is judged: in the guide (docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md).
+  printJoinNotes(SECTIONS.map(([k]) => k).filter((k) => verdicts[k].length));
 
   if (args.verbose) {
     const used = new Set([...verdicts.resolved, ...verdicts.restricted].map((j) => j.fq));
@@ -301,11 +300,8 @@ function renderJsJoin(index, bPath, jsctx, jsj, args) {
     const note = capNotice(rows.length, printed, 'rows');
     if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
   }
-  console.log('  "package level" (P): the import names no export (import * as x, import x, require), or names one that cannot be');
-  console.log('  checked (a type, or a property of a single exported value).');
-  { const mn = jsMemberNote(jsj.memberStats); if (mn) console.log('  ' + mn); }
-  console.log('  "not exposed" (U): a subpath the package\'s exports map does not publish.');
-  console.log(`  ${JS_NOENTRY_NOTE}`);
+  // What P, U and N mean, and why an entry file is often not in an index (JS_NOENTRY_NOTE): in the guide.
+  printJoinNotes(JS_VERDICTS.map(([v]) => v).filter((v) => by(v).length), [jsMemberNote(jsj.memberStats)]);
   sayBeforeTips();
   if (!args.verbose) console.log('\n  Tip: -v adds the import statement and use sites of each row.');
   printUnfollowedTip(by('bound').length + by('noentry').length, rows.length);
@@ -400,9 +396,8 @@ function renderCJoin(index, bPath, cctx, cj, args) {
     const note = capNotice(rows.length, printed, 'rows');
     if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
   }
-  console.log(`  ${C_JOIN_NOTE}`);
-  if (cj.weakAngle) console.log(`  ${cWeakAngleNote(cj.weakAngle)}`);
-  if (dynNote) console.log(`  ${dynNote}`);
+  // How an #include is joined and what the tiers are (C_JOIN_NOTE): in the guide.
+  printJoinNotes(C_VERDICTS.map(([v]) => v).filter((v) => by(v).length), [cj.weakAngle ? cWeakAngleNote(cj.weakAngle) : null, dynNote]);
   sayBeforeTips();
   if (!args.verbose) console.log('\n  Tip: -v adds the include sites of each row, and every candidate of an ambiguous one.');
 }
@@ -518,6 +513,9 @@ function doPythonImportsFrom(index, bPath, ctx, aRows, args) {
     const note = capNotice(nNames, printed, 'names');
     if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
   }
+  // This listing named its marks nowhere before 2026-12-31; it does now, as the other languages do.
+  printJoinNotes(['private', 'notfound'].filter((k) => verdicts[k].length));
+  console.log('');
 
   // --- Reverse view (-v): B's public surface A never touches.
   if (args.verbose) {
@@ -535,7 +533,6 @@ function doPythonImportsFrom(index, bPath, ctx, aRows, args) {
       console.log(`  ${unused.slice(0, 20).join(', ')}${unused.length > 20 ? `, ... (${unused.length} total)` : ''}`);
     }
   } else {
-    if (sayBeforeTips()) console.log('');
     console.log(`  Tip: -v adds per-name use sites and the unused-exports reverse view` +
                 ` (B's public surface A never touches).`);
   }

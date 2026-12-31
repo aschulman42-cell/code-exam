@@ -201,6 +201,164 @@ library version.dll   (export table in System32)   1 export table, 17 name(s)
 - An import of a library that is not in B gets no row. The join does not say "not found"
   about a library it does not have.
 
+#### Reading the marks of `--imports` and `--imports-from`
+
+Both reports end with the marks that appear on their rows and a pointer to this section,
+then, under `In this run:`, the counts that belong to the index examined. What follows is
+what each language's join reads and what its marks mean. It is the same for every index.
+Until 2026-12-31 the reports printed it at their end, a paragraph for each language.
+
+**Python**
+
+```text
+Python: static resolution against the catalog's baked tiered exports. Names reachable only via
+live module-__all__/lazy-registry rescue (see --imports-from) read as not-found; lazy packages are
+caveated, not mislabeled.
+
+"no definition in this index" is a resolved name: the library exports it, and no definition of it
+was found in the indexed source (compiled code, generated code, or a name bound when the module
+loads).
+```
+
+**Java/Kotlin**
+
+```text
+Java/Kotlin: an import is judged by its type, from the annotations the library put on it.
+"restricted" (R) is a public type its authors marked as not their stable API; the marker is named.
+
+A type is judged from the annotations and javadoc directly above it; a nested type and a
+statically imported member are looked for in the type's file, and their own markers and visibility
+are not read. Against a catalog, a statically imported member is judged by its type alone: a
+catalog holds no members (--imports-from checks them). A star import of a whole package is counted
+and not judged.
+```
+
+**JavaScript/TypeScript**
+
+```text
+JavaScript/TypeScript: an import is taken to a package, then through the package's exports map to
+a file, then to a name. "package level" (P) names no export, or one that cannot be checked: the
+whole module was bound (import * as x, import x, require) and is used whole or was not followed,
+or the name is a type, or the package exports one value. "not exposed" (U) is a subpath the
+package's exports map does not publish.
+
+"entry not in the index" (N): the package is declared and the file its package.json names is not
+in that index. It is not "not found". The usual cause: the indexer leaves out dist/, build/,
+vendor/ and node_modules/ directories, and published packages keep their code in dist/. No build
+option includes them (--include-vendored is for --candidates only); to read that code, build an
+index from inside the directory (--build-index <pkg>/dist).
+
+A member is one site per file that uses it. A member that is not among the exports is listed at
+package level: it may be a property of an exported value (chalk.red, program.option), and those
+are not read. A name is followed within its file only.
+```
+
+**C/C++**
+
+```text
+C/C++: an #include is joined to a header, by the file whose path ends with the included name;
+which functions of the header are used is not followed. Tiers are evidence, not declarations: A a
+name in the header carries an export marker, B the header is published (an include/ directory, a
+build file's header list), C it is included from outside its own directory. "ambiguous" (M):
+several headers carry that name and include paths from build files are not read, so none is
+chosen. An angle-bracket include of a system header name is left to the system.
+
+Against a catalog, an include that names no directory is matched only to a header that is marked
+or published (tier A or B); a tier C header needs its directory in the include.
+```
+
+**Go**
+
+```text
+Go: an import names a package; the names are the ones the importing file selects from it
+(pkg.Name). "package level" (P) is an import from which no name is selected that way: a blank or
+dot import, or a package used only through a differently spelled local name. "restricted" (R) is a
+package under an internal/ directory. Methods, build constraints and files that are not in the
+index are not read, so "not found" (?) can be a name that a generated or platform-specific file
+declares.
+```
+
+**Rust**
+
+```text
+Rust: a use path names the item, and is joined by that path; so is a path written out in full
+where it is used (tauri::Builder::default()), when the importing crate's Cargo.toml is in the
+index to say what its dependencies are. "package level" (P) is a path that stops at a module or
+the crate, or ends in *: no item is named. "restricted" (R) is #[doc(hidden)].
+"private-or-internal" (!) is an item or module that is there and is pub(crate) or private. Items
+made by macros, #[cfg] conditions, methods and dependencies renamed in Cargo.toml are not read, so
+"not found" (?) can be a name a macro declares or another crate's module re-exported whole.
+```
+
+**C#**
+
+```text
+C#: a using directive names a namespace, so the types are the ones of that namespace whose names
+appear in the file as words; a file's own namespace and its parents are read as if imported.
+"package level" (P) is a using from which no type is named (extension methods, or nothing).
+"private-or-internal" (!) is an internal type named outright (using static, an alias,
+Namespace.Type); InternalsVisibleTo is not read. A namespace is joined to every library that
+declares it, whether or not the project references that library: project and package references
+are not read. Members, nested types and #if conditions are not read.
+```
+
+**Swift**
+
+```text
+Swift: an import names a module, so the names are the ones of that module that appear in the file
+as words; `import struct M.Name` names one outright. "package level" (P) is an import from which
+no top-level name is written (members and extensions only, or nothing). "restricted" (R) is @_spi.
+"private-or-internal" (!) is an internal name reached through @testable import, or one named
+outright. A word in the file that is also a name of the module is counted as a use of it, whatever
+else of that name is in scope. Members, extensions, @_exported re-exports and #if conditions are
+not read.
+```
+
+**Scala**
+
+```text
+Scala: an import path names a type (or a member through it), and is joined by that path, tried as
+written and then under each package the file is in. The imports of Java and Kotlin files are read
+too: a Java file that imports a Scala type is a user of it. "package level" (P) is a wildcard
+import of a package from which no type is named, or an import of a package or of a package object
+member. "restricted" (R) is private[pkg] or @Private. "private-or-internal" (!) is a private type
+or one in a test source set. A wildcard import and the file's own packages are joined by the type
+names the file writes as words. In a package that Java files also declare, a name that is not a
+Scala type is left to the Java join and not reported as missing. Members, implicits, givens,
+export clauses and build.sbt are not read.
+```
+
+**Objective-C**
+
+```text
+Objective-C: #import <Lib/Header.h> names a library and a header, a quoted import a header
+(matched by file name when exactly one library has it), @import Lib; a library. None names a
+declaration, so the names are the ones of that header that the importing file writes as words; an
+umbrella header (one that declares nothing itself and imports the library's other headers) and
+@import stand for all of the library's public headers. A category has no name a file writes: it is
+counted where its own header is imported directly. "package level" (P) is an import from which no
+class, protocol or other name is written (methods and macros only, or nothing). "restricted" (R)
+is a private header. "private-or-internal" (!) is a project header an Xcode target does not ship.
+"not found" (?) is a header the library as indexed does not have: often another version's. A word
+in the file that is also a name of the header is counted as a use of it. The imports of files
+under Pods/ and Carthage/ are a dependency's own and are left out. Methods, properties, macros,
+prefix headers (.pch) and names a header passes on from the headers it imports are not read.
+```
+
+**Windows binaries**
+
+```text
+Windows binaries: an import table names a DLL and, for each function, a name or an ordinal;
+delay-load imports are counted with the rest. A DLL is matched by file name, and only a copy built
+for the importer's machine (x64, x86, arm64); of several such copies, the one in the importer's
+directory, else none. An import by ordinal takes its name from the exporter's table and is marked
+[imported by ordinal N]. An api-ms-win-* or ext-ms-* name is an API set, not a DLL: such an import
+is matched by function name alone, only when exactly one indexed binary exports that name itself,
+and is marked [matched by name]; otherwise it is left out. "not found" (?) is a name or ordinal
+the DLL as indexed does not export: often another version's. What a program loads at run time
+(LoadLibrary, GetProcAddress) is in no table and is not joined.
+```
+
 ### `--exports --used-by <catalog>`
 
 A catalog of `.MWPhoto` and its frameworks, `--exports MBProgressHUD.h --used-by`:

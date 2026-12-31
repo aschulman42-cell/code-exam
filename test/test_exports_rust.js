@@ -324,7 +324,9 @@ describe('Rust exports, end to end on the command line', () => {
       assert.match(im, /!\s+acme_kit::internal_only\s.*\(pub\(crate\)\)/);
       assert.match(im, /\?\s+acme_kit::Missing/);
       assert.match(im, /P\s+acme_kit::shapes::\*/);
-      assert.match(im, /Rust: a use path names the item/);
+      // The paragraph on how Rust is joined moved to the guide (2026-12-31); the report names the marks and the section.
+      assert.match(im, /Marks: .*P package level.*\n.*\n.*"Reading the marks of --imports and --imports-from"/);
+      assert.doesNotMatch(im, /Rust: a use path names the item/);
 
       const from = ce('--index-path', '.shopsrc', '--imports-from', '.kitsrc').stdout;
       assert.match(from, /\(Rust; B declares 5 modules in 3 crates\)/);
