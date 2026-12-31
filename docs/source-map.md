@@ -302,6 +302,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_imports_consumer.js` — catalog consumer: classifyAgainstCatalogEntry, ancestor walk, catalogPkgKey
 - `test/test_imports_exports_bom_doc.js` — docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md exists, shows only options --help knows, and is linked from the pages that lead to it
 - `test/test_imports_catalog_short_notes.js` — --imports <catalog> and --imports-from end with three general lines and the run's own lines apart; the per-language text is in the guide
+- `test/test_imports_rows_short_reasons.js` — a row of --imports or --imports-from carries its reason in a few words; the sentence is in the guide and the advice is said once
 - `test/test_imports_exports_bom_tips.js` — the Tip lines of --bom, --census-imports, --exports, --emit-catalog, --imports, --imports-from and --copyrights: printed in their case and not otherwise
 - `test/test_infrastructure.js` — #168 infra detector: Containers/K8s/IaC/CI-CD file shapes, plus FP guards
 - `test/test_linkify_selection.js` — #275 source viewer: which identifiers become clickable, knowledge vs shape mode

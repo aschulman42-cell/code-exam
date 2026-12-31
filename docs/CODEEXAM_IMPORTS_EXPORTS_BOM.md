@@ -253,6 +253,25 @@ package level: it may be a property of an exported value (chalk.red, program.opt
 are not read. A name is followed within its file only.
 ```
 
+A JavaScript/TypeScript row that is not resolved gives its reason in a few words (since
+2026-12-31; before, the full text was on every row). What each stands for:
+
+| On the row | In full |
+|---|---|
+| `pattern <pattern>: no names in a catalog` | exposed by a pattern of the exports map; a catalog holds no names for it (--imports-from reads the file) |
+| `file path; the package has no exports map` | a file path into a package with no exports map; not catalogued (--imports-from reads the file) |
+| `bound whole, also used whole; members listed by name` | the module is bound to a name that is also passed, called or re-exported whole; the members it uses are listed by name |
+| `bound whole, only used whole` | the module is bound to a name that is only used whole: called, passed, constructed or re-exported |
+| `bound whole, never used` | the module is bound to a name that the file never uses |
+| `bound whole, name declared again; members not followed` | the module is bound to a name that the file declares again, takes as a parameter or assigns; its members are not followed |
+| `not an export of <package>; may be a property of one` | not among the exports of the package; it may be a property of an exported value, and those are not read |
+| `not an exported value; may be a type` | not among the exported values; in TypeScript it may be a type, and declarations (.d.ts) are not read |
+| `not judged: the entry re-exports what is not in the index` | not judged: the entry re-exports files or packages that are not in the index |
+| `not judged: <package> exports one value` | not judged: the package exports one value, and its properties are not read |
+
+The first two are rows of `--imports <catalog>` only. That report counts them once, under
+`In this run:`, and names `--imports-from` there.
+
 **C/C++**
 
 ```text

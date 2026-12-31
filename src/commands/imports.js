@@ -24,7 +24,7 @@ import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, reachedWithoutImport, reachedLine, bomSurface, platformAskable, noManifestNotes, bomServices } from '../core/imports.js';
 import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry, isJvmImportRow } from '../core/exports-java.js';
-import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
+import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote, jsCatalogBlindNote } from '../core/exports-js.js';
 import { extractBinaryExports, binaryImportRows } from '../core/exports-binary.js';
 import { joinNamedToCatalog, describeNamedVerdict, isNamedEntry, namedById, NAMED_VERDICTS } from '../core/exports-named.js';
 import { buildCJoinContext, classifyCInclude, classifyCAgainstCatalog, cIncludeRows, cDynamicLoads, cDynamicNote, describeCVerdict, isCEntry, C_JOIN_NOTE } from '../core/exports-c.js';
@@ -648,6 +648,9 @@ export function doImports(index, args) {
     if (js.deps) own.push(`JavaScript/TypeScript: ${js.deps} site(s) inside node_modules (a dependency's own imports) were left out.`);
     if (js.members) own.push(`JavaScript/TypeScript: ${js.members} of the site(s) are members used through a bound module name.`);
     if (jsMemberNote(js.stats)) own.push(`JavaScript/TypeScript: ${jsMemberNote(js.stats)}`);
+    // Each such row used to end "(--imports-from reads the file)"; said once here instead.
+    const blind = jsCatalogBlindNote(all);
+    if (blind) own.push(`JavaScript/TypeScript: ${blind}`);
   }
   if (anyC && c.sites > 0) {
     if (c.own) own.push(`C/C++: ${c.own} include(s) this index satisfies from its own files were left out.`);

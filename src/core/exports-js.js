@@ -799,6 +799,30 @@ export function jsRowIdentity(v) {
 }
 
 /** What a verdict says after the name, in words a reader can act on. */
+/**
+ * What the short reason on a row stands for, in full: the text the rows carried until 2026-12-31, word for word.
+ * The guide (docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "Reading the marks of --imports and --imports-from") carries
+ * each, and test_imports_rows_short_reasons.js holds it to this table.
+ */
+export const JS_REASON_FULL = {
+  pattern: 'exposed by a pattern of the exports map; a catalog holds no names for it (--imports-from reads the file)',
+  path: 'a file path into a package with no exports map; not catalogued (--imports-from reads the file)',
+  'whole-partly': 'the module is bound to a name that is also passed, called or re-exported whole; the members it uses are listed by name',
+  'whole-only': 'the module is bound to a name that is only used whole: called, passed, constructed or re-exported',
+  'whole-unused': 'the module is bound to a name that the file never uses',
+  'whole-shadowed': 'the module is bound to a name that the file declares again, takes as a parameter or assigns; its members are not followed',
+  member: 'not among the exports of the package; it may be a property of an exported value, and those are not read',
+  'maybe-type': 'not among the exported values; in TypeScript it may be a type, and declarations (.d.ts) are not read',
+  incomplete: 'not judged: the entry re-exports files or packages that are not in the index',
+  opaque: 'not judged: the package exports one value, and its properties are not read',
+};
+
+/** Said once under the rows of --imports <catalog>: the rows a catalog cannot judge by name, and what can. null when none. */
+export function jsCatalogBlindNote(rows) {
+  const n = (rows || []).filter((j) => j.js && (j.reason === 'pattern' || j.reason === 'path')).length;
+  return n ? `${n} row(s) name a file a catalog holds no names for (a pattern, or a path into a package with no exports map): --imports-from <library index> reads the file.` : null;
+}
+
 export function describeJsVerdict(v) {
   const used = !v.member ? '' : v.under ? (v.via !== v.under ? `  (used as ${v.via}.${v.name.slice(v.under.length + 1)})` : '') : `  (used as ${v.via}.${v.name})`;
   const from = (v.subpath !== '.' ? `  (from ${v.spec})` : '') + used;
@@ -818,21 +842,23 @@ export function describeJsVerdict(v) {
       const why = {
         namespace: 'the whole module is bound to a name',
         module: 'the whole module is bound',
-        'whole-partly': 'the module is bound to a name that is also passed, called or re-exported whole; the members it uses are listed by name',
-        'whole-only': 'the module is bound to a name that is only used whole: called, passed, constructed or re-exported',
-        'whole-unused': 'the module is bound to a name that the file never uses',
-        'whole-shadowed': 'the module is bound to a name that the file declares again, takes as a parameter or assigns; its members are not followed',
+        // A few words on the row (imports-rows-short-reasons, 2026-12-31); the sentence each stands for is
+        // JS_REASON_FULL below, carried by the guide.
+        'whole-partly': 'bound whole, also used whole; members listed by name',
+        'whole-only': 'bound whole, only used whole',
+        'whole-unused': 'bound whole, never used',
+        'whole-shadowed': 'bound whole, name declared again; members not followed',
         star: 're-exported whole',
-        member: v.under ? `not among the names under ${v.under}` : `not among the exports of ${v.spec}; it may be a property of an exported value, and those are not read`,
-        opaque: `not judged: ${v.package} exports one value, and its properties are not read`,
+        member: v.under ? `not among the names under ${v.under}` : `not an export of ${v.spec}; may be a property of one`,
+        opaque: `not judged: ${v.package} exports one value`,
         type: 'a type: declarations (.d.ts) are not read',
-        'maybe-type': 'not among the exported values; in TypeScript it may be a type, and declarations (.d.ts) are not read',
+        'maybe-type': 'not an exported value; may be a type',
         minified: 'not judged: the entry is minified',
-        incomplete: 'not judged: the entry re-exports files or packages that are not in the index',
+        incomplete: 'not judged: the entry re-exports what is not in the index',
         data: 'a data file, not code',
         unread: 'not judged: the entry has no export statement the reader knows',
-        pattern: `exposed by the pattern ${v.pattern}; a catalog holds no names for it (--imports-from reads the file)`,
-        path: 'a file path into a package with no exports map; not catalogued (--imports-from reads the file)',
+        pattern: `pattern ${v.pattern}: no names in a catalog`,
+        path: 'file path; the package has no exports map',
       }[v.reason] || 'package level';
       return `(${why})${v.name ? from : ''}`;
     }
