@@ -19,7 +19,7 @@ import fs from 'fs';
 import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractExports } from '../core/exports.js';
-import { extractImports, isJsFile, isCFile, isCSharpFile, isGoFile, isRustFile } from '../core/imports.js';
+import { extractImports, isJsFile, isCFile, isCSharpFile, isGoFile, isRustFile, servedRoutes, routesLine } from '../core/imports.js';
 import { extractJavaExports, conventionNote, JAVA_KEY } from '../core/exports-java.js';
 import { extractJsExports, JS_KEY, jsUsedKey, withJsMembers } from '../core/exports-js.js';
 import { extractCExports, cUses, C_KEY, isCEntry } from '../core/exports-c.js';
@@ -576,6 +576,8 @@ export function doExports(index, args) {
   named.forEach((m, i) => { if (!(narrowed && namedN[i] === 0 && any)) { gap(); doNamedExports(index, args, m, scope, namedDeps); } });
   finishSummary(run);
   if (!narrowed) { const old = binariesWithoutTablesLine(index); if (old) { gap(); console.log(old); } }
+  // Not an export, so not in this report: the routes this code serves. Said once, at the end of the whole listing.
+  if (!narrowed) { const also = routesLine(servedRoutes(index)); if (also) console.log(`\n  ${also}`); }
 }
 
 // ---------------------------------------------------------------------------

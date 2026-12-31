@@ -322,6 +322,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_binstrings.js` — binstrings: string extraction, noise filter, mangled names, `.op` pseudo-source gate
 - `test/test_bom_catalog.js` — `--bom --catalog` (`--platform-catalog`): externals a catalogued library provides are classed "platform" or "catalogued", in every catalogued language; `--all-headers` catalogues a whole header tree
 - `test/test_bom_not_external.js` — `--bom` rows that said "external" about the language's own or the codebase's own (Python and C/C++ standard lists, Python packages anywhere in the index, Rust enums and modules, `android.Manifest`); one Java library or Rust crate on one row; Rust paths written out in full; `[test-only]`; the no-manifest note
+- `test/test_bom_points_to_services.js` — the reports about imports say when the code also reaches services by URL, and `--exports` says when it also serves routes
 - `test/test_bom_services_section.js` — the "services reached over the network" section of `--bom`: which URLs make a row, which are only counted, and that the package counts do not move
 - `test/test_call_inventory.js` — `--call-inventory`: in-index vs external callee split, provenance labels, `--filter`
 - `test/test_carve.js` — `--carve clusters|calls`: the two techniques recover planted groups, the listing's rows and tags, the header's counts, what is said when something is missing, and the command line

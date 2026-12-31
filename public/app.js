@@ -241,6 +241,7 @@ async function loadSectionData(sectionId, filter = '') {
           footer: data.total > data.exports.length ? `${data.exports.length} of ${data.total} packages shown` : '',
         });
         exportsLegendBlock(content, data);
+        alsoLine(content, data.also, 'client-server');
         badge.textContent = data.total;
         break;
       }
@@ -258,6 +259,7 @@ async function loadSectionData(sectionId, filter = '') {
           title: g => `${g.library}\n${g.count} import site${g.count === 1 ? '' : 's'}, ${g.targets} distinct target${g.targets === 1 ? '' : 's'}`,
           footer: data.total > data.imports.length ? `${data.imports.length} of ${data.total} libraries shown` : '',
         });
+        alsoLine(content, data.also, 'bom');
         badge.textContent = data.total;
         break;
       }
@@ -834,6 +836,22 @@ function onKernelGroupClick(g) {
 // gui-exports-tier-legend: what the letters and marks on an Exports row mean, at the top
 // of the list, in the words --exports prints (the server sends them, for the languages the
 // index holds). The last line opens the notation document's rows for Exports beside the list.
+// The line at the foot of the Imports and Exports lists that says what the list does not hold (services reached
+// by URL; HTTP routes served), in the words the command prints. A click opens the list that has the rows.
+function alsoLine(content, text, sectionId) {
+  if (!text) return;
+  const line = h('div', { className: 'list-legend list-legend-link', text, title: 'Open that list' });
+  line.style.padding = '4px 10px 6px';
+  line.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const section = document.querySelector(`.accordion-section[data-section="${sectionId}"]`);
+    if (!section) return;
+    if (!section.classList.contains('open')) toggleSection(section);
+    section.scrollIntoView({ block: 'nearest' });
+  });
+  content.appendChild(line);
+}
+
 function exportsLegendBlock(content, data) {
   if (!data.legend || !data.legend.length) return;
   const line = (children) => h('div', { className: 'list-legend' }, children);

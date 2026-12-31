@@ -195,6 +195,14 @@ report above: it leaves out hosts that appear only in comments, documents and ot
 and it lists no environment variable, model id, command or route. An examination that stops
 at packages has not finished the dependency question.
 
+Since 2026-12-31 the other reports say so at their end, so that a list of packages is not
+taken for the whole answer. `--census-imports`, `--imports` and `--imports-from` print
+`Reached with no import: N hosts where the code makes a request by URL (...). --bom lists
+them under Services.` when the index has such hosts. `--exports` prints `Offered with no
+export: N HTTP routes this code serves, which other code can call without importing
+anything. --client-server lists them.` when the code declares routes. Each is a count and
+the name of the report that has the rows.
+
 ## Internal dependencies: what the code depends upon inside itself
 
 The same question applies within a tree, and #27 asked whether "Components" should cover it.

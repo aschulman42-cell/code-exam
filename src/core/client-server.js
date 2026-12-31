@@ -498,6 +498,19 @@ export function filterClientServer(result, filter) {
   };
 }
 
+/**
+ * How many HTTP routes the code declares: the `server` list of extractClientServer, counted without the client,
+ * socket, RPC and IPC passes, for a report that wants only the number (--exports says it at its end).
+ */
+export function countServerRoutes(idx) {
+  const server = [];
+  for (const [fp, lines] of idx.fileLines) {
+    if (_isNoiseDoc(fp, null)) continue;
+    _detectServer(fp, lines, server);
+  }
+  return new Set(server.map((s) => `${s.method}|${s.path}|${s.filepath}|${s.line}`)).size;
+}
+
 export function extractClientServer(idx, { } = {}) {
   const server = [];
   const client = [];

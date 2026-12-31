@@ -189,7 +189,11 @@ trust them: they are a suggestion and not a finding).
   words `--exports` prints (they differ by language), what `A:3 B:2` on a row counts, and
   that `⚠` marks a package with a note. Its last line, **What these marks mean**, shows the
   Exports rows of [`CODEEXAM_NOTATION.md`](CODEEXAM_NOTATION.md) in the upper middle pane.
-  Opening a package repeats the meaning in that pane's heading. The list's header reads
+  Opening a package repeats the meaning in that pane's heading. Since 2026-12-31 the
+  **Exports** list ends with a line counting the HTTP routes the code serves, when it serves
+  any, and the **Imports** list with a line counting the hosts the code reaches by URL with
+  no import; a click on either opens the list that has the rows (**Client / Server**, **Bill of
+  Materials (BOM)**). The list's header reads
   **Exports (Python, Java/Kotlin, JS/TS, C/C++, Go, Rust, C#, Swift, Scala, Objective-C)**.
   For Objective-C (since 2026-12-29) there is a group per header with the framework named in
   its note, the kind on each row, and a legend line of its own. The other lists with marks

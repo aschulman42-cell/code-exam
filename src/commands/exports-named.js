@@ -26,6 +26,21 @@ export const TIP_DOC = '  See docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md.';
 export function printTips(tips, write = console.log) {
   tips.forEach((t, i) => write(`  Tip: ${t}${i === tips.length - 1 ? TIP_DOC : ''}`));
 }
+/**
+ * A line about this index that a report wants ahead of its closing Tips (which are the same for every index).
+ * --imports-from has several printing paths, each ending in its own Tip: it holds the line with holdBeforeTips
+ * before the last of them runs, each path calls sayBeforeTips where its Tips start, and the report calls it once
+ * more at the end for a path that printed no Tip. The line is printed once.
+ */
+let heldLine = null;
+export function holdBeforeTips(line) { heldLine = line || null; }
+export function sayBeforeTips() {
+  if (!heldLine) return false;
+  console.log(`\n  ${heldLine}`);
+  heldLine = null;
+  return true;
+}
+
 /** The Tip of --imports and --imports-from when `unfollowed` of `judged` names got no further than a package. */
 export function printUnfollowedTip(unfollowed, judged) {
   if (unfollowed < 5 || unfollowed * 4 < judged) return;
@@ -280,5 +295,6 @@ export function renderNamedJoin(index, bPath, d, jj, args) {
     if (note) console.log('  ' + note + '  (or narrow with --filter)\n');
   }
   console.log(`  ${d.joinNote}`);
+  sayBeforeTips();
   if (!args.verbose) console.log('\n  Tip: -v adds per-name use sites and every importing library.');
 }

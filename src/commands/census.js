@@ -25,7 +25,7 @@
 
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
-import { extractImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, dynamicLoads, dynamicLoadNote } from '../core/imports.js';
+import { extractImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, dynamicLoads, dynamicLoadNote, reachedWithoutImport, reachedLine } from '../core/imports.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { printTips } from './exports-named.js';
 
@@ -69,7 +69,7 @@ function rollup(entries) {
     b.idxs.size - a.idxs.size || b.occ - a.occ || a.root.localeCompare(b.root));
 }
 
-function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote = null, codeTagNote = null, dynamicNote = null }) {
+function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote = null, codeTagNote = null, dynamicNote = null, reachedNote = null }) {
   const totalSites = entries.reduce((s, e) => s + e.occ, 0);
   const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
   // imports-bill-of-materials tier 1: the census is multi-language now, and
@@ -162,7 +162,7 @@ function render(entries, { multi, nIndexes, pyFiles, filesByLang, args, htmlNote
   console.log('and script, stylesheet and importmap tags in indexed HTML. A count of what is written; nothing is classified (--bom does that).');
   console.log('What is and is not read, in full: docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "What --census-imports reads".');
   // What is particular to this index (or these indexes), apart from the note above, which is the same for all.
-  const own = [htmlNote, codeTagNote, dynamicNote].filter(Boolean);
+  const own = [htmlNote, codeTagNote, dynamicNote, reachedNote].filter(Boolean);
   if (own.length) { console.log(''); console.log(multi ? 'In these indexes:' : 'In this index:'); for (const l of own) console.log(`  ${l}`); }
 
   console.log(`\n  Tip: --census-imports --filter <module> -v drills into one subtree` +
@@ -178,7 +178,9 @@ export function doCensusImports(index, args) {
     .filter(e => match(e.target));
   render(entries, { multi: false, nIndexes: 1, pyFiles, filesByLang, args,
     htmlNote: htmlCoverageNote(index, filesByLang), codeTagNote: codeStringTagNote(tagsInCodeStrings(index)),
-    dynamicNote: dynamicLoadNote(dynamicLoads(index)) });
+    dynamicNote: dynamicLoadNote(dynamicLoads(index)),
+    // Not an import, so not in this report: said here, with the report that has it.
+    reachedNote: args.filter ? null : reachedLine(reachedWithoutImport(index)) });
 }
 
 /**

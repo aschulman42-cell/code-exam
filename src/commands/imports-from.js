@@ -25,14 +25,14 @@
 import fs from 'fs';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
-import { extractImports, isCFile, isObjcSourceFile } from '../core/imports.js';
+import { extractImports, isCFile, isObjcSourceFile, reachedWithoutImport, reachedLine } from '../core/imports.js';
 import { buildCJoinContext, classifyCInclude, cIncludeRows, cDynamicLoads, cDynamicNote, cLibraryLabels, cWeakAngleNote, describeCVerdict, C_VERDICTS, C_JOIN_NOTE } from '../core/exports-c.js';
 import { reTestExamplePath } from '../core/ai-ml-detectors.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { buildJoinContext, subPathInB, classifyOne, norm, NO_DEFINITION } from '../core/import-join.js';
 import { buildJavaJoinContext, classifyJavaImport, extractJavaExports, conventionNote, isJvmImportRow } from '../core/exports-java.js';
 import { namedModels } from '../core/exports-named.js';
-import { joinNamedIndexes, renderNamedJoin, printUnfollowedTip } from './exports-named.js';
+import { joinNamedIndexes, renderNamedJoin, printUnfollowedTip, holdBeforeTips, sayBeforeTips } from './exports-named.js';
 import { buildJsJoinContext, classifyJsImport, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
 import path from 'path';
 
@@ -154,6 +154,7 @@ function renderJavaJoin(index, bPath, jctx, jj, args) {
     console.log(`\nunused exports of B (public, unrestricted names A never imports): ${unused.length}`);
     if (unused.length) console.log(`  ${unused.slice(0, 20).join(', ')}${unused.length > 20 ? `, ... (${unused.length} total)` : ''}`);
   } else {
+    sayBeforeTips();
     console.log('\n  Tip: -v adds per-name use sites, every importing library, and the exports of B that A never imports.');
   }
 }
@@ -202,14 +203,30 @@ export function doImportsFrom(index, args) {
     // No Python library in B: the joins B does support, those with something to show first.
     const withSites = others.filter((o) => o.sites > 0);
     const show = withSites.length ? withSites : others.slice(0, 1);
-    if (show.length) { show.forEach((o, i) => { if (i) console.log(''); o.render(); }); return; }
+    if (show.length) {
+      show.forEach((o, i) => { if (i) console.log(''); if (i === show.length - 1) holdReached(index, args); o.render(); });
+      sayBeforeTips();
+      return;
+    }
     console.log(`Could not determine a root package name for ${bPath} — no top-level`);
     console.log('packages and no self-imports to derive one from. Nothing to join.');
     return;
   }
-  doPythonImportsFrom(index, bPath, ctx, aRows, args);
   // A Python library that also holds Java or JavaScript: those joins are printed when A imports any of it.
-  for (const o of others) if (o.sites > 0) { console.log(''); o.render(); }
+  const after = others.filter((o) => o.sites > 0);
+  if (!after.length) holdReached(index, args);
+  doPythonImportsFrom(index, bPath, ctx, aRows, args);
+  after.forEach((o, i) => { console.log(''); if (i === after.length - 1) holdReached(index, args); o.render(); });
+  sayBeforeTips();
+}
+
+/**
+ * Not an import, so not judged by this report: the services A reaches by URL. One line, about this index, so it
+ * goes ahead of the closing Tips of the last listing (sayBeforeTips, where each listing's Tips start), or at the
+ * end of the report when that listing printed no Tip.
+ */
+function holdReached(index, args) {
+  holdBeforeTips(args.filter ? null : reachedLine(reachedWithoutImport(index)));
 }
 
 // ---------------------------------------------------------------------------
@@ -289,6 +306,7 @@ function renderJsJoin(index, bPath, jsctx, jsj, args) {
   { const mn = jsMemberNote(jsj.memberStats); if (mn) console.log('  ' + mn); }
   console.log('  "not exposed" (U): a subpath the package\'s exports map does not publish.');
   console.log(`  ${JS_NOENTRY_NOTE}`);
+  sayBeforeTips();
   if (!args.verbose) console.log('\n  Tip: -v adds the import statement and use sites of each row.');
   printUnfollowedTip(by('bound').length + by('noentry').length, rows.length);
 }
@@ -385,6 +403,7 @@ function renderCJoin(index, bPath, cctx, cj, args) {
   console.log(`  ${C_JOIN_NOTE}`);
   if (cj.weakAngle) console.log(`  ${cWeakAngleNote(cj.weakAngle)}`);
   if (dynNote) console.log(`  ${dynNote}`);
+  sayBeforeTips();
   if (!args.verbose) console.log('\n  Tip: -v adds the include sites of each row, and every candidate of an ambiguous one.');
 }
 
@@ -516,6 +535,7 @@ function doPythonImportsFrom(index, bPath, ctx, aRows, args) {
       console.log(`  ${unused.slice(0, 20).join(', ')}${unused.length > 20 ? `, ... (${unused.length} total)` : ''}`);
     }
   } else {
+    if (sayBeforeTips()) console.log('');
     console.log(`  Tip: -v adds per-name use sites and the unused-exports reverse view` +
                 ` (B's public surface A never touches).`);
   }

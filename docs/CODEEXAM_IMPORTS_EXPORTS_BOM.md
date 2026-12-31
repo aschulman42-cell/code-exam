@@ -286,6 +286,12 @@ ce --ndx .lib --exports --used-by all.json                 # 4. who uses each na
   URL is where a request is made or configured, or looks like an API. It does not see a host
   built at run time or read only from configuration, or a service reached through a package
   that keeps its URL to itself. See also `--referenced-resources` and `--client-server`.
+  The other reports do not list services at all. `--census-imports`, `--imports` and
+  `--imports-from` end with a line, `Reached with no import: N hosts ...`, that gives the
+  count and points to `--bom`.
+- **Routes the code serves.** An HTTP route is offered to other code with no export.
+  `--exports` ends with `Offered with no export: N HTTP routes ...` and points to
+  `--client-server`, which lists them.
 - **What is loaded at run time by a computed name.** `--bom` counts the sites and cannot
   name the target.
 - **What a call uses.** An import says a name was brought in, not that it was called, and

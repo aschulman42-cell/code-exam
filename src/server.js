@@ -34,7 +34,7 @@ import { makeFilterMatcher } from './core/filter-match.js';
 // F58: pin `Today Date:` so the GUI's local sessions do not inherit a live clock.
 import { chatSessionOptions, ggufContextOptions, stripLocalArtifacts, draftCloud, getLlamaShared, isNoBinaryError, NO_BINARY_MESSAGE } from './core/llm-runner.js';
 import { extractExports } from './core/exports.js';
-import { extractImports, bomReport } from './core/imports.js';
+import { extractImports, bomReport, reachedWithoutImport, reachedLine, servedRoutes, routesLine } from './core/imports.js';
 import { catalogPlatformClassifier } from './core/import-join.js';
 import { loadMechanismsIndex, saveMechanismsIndex, describedByPhrase, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
@@ -3677,6 +3677,8 @@ routes['/api/exports'] = (req, res) => {
     total: pkgLabels.length,
     instances,
     exports: exportsOut.slice(0, max),
+    // What this list does not hold, as the command says it at its end: the HTTP routes the code serves.
+    also: q.filter ? null : routesLine(servedRoutes(index)),
     // For the languages the index holds, whatever the filter leaves in the list.
     legend: exportsLegend({ py: pyRecords.length > 0, java: java.records.length > 0, js: js.records.length > 0, c: cx.records.length > 0, named: new Set(nm.map((r) => r.named)) }),
     noteMark: EXPORTS_NOTE_MARK,
@@ -3715,6 +3717,8 @@ routes['/api/imports'] = (req, res) => {
     total: libs.length,
     instances: rows.length,
     filesByLang: filesByLang || {},
+    // What this list does not hold, as --census-imports says it: the services reached by URL, with no import.
+    also: q.filter ? null : reachedLine(reachedWithoutImport(index)),
     imports: libs.slice(0, max).map(g => ({
       library: g.library, count: g.count, targets: g.targets.size, sites: g.sites,
     })),

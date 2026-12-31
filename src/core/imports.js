@@ -35,7 +35,7 @@ import { makeFilterMatcher } from './filter-match.js';
 import { extractRustExports, rustImportRows } from './exports-rust.js';
 import { isTestPath } from './test-paths.js';
 import { extractServices } from './referenced-resources.js';
-import { extractClientServer } from './client-server.js';
+import { extractClientServer, countServerRoutes } from './client-server.js';
 
 export function isPythonFile(filepath) {
   return /\.(?:pyi?|ipynb)$/i.test(filepath);   // .ipynb: converted to its code at build (notebook.js)
@@ -2373,6 +2373,30 @@ export function bomServices(index, { filter = null, max = 500 } = {}) {
   let ownServerCalls = 0;
   try { ownServerCalls = extractClientServer(index).unmatched.length; } catch { /* a count beside the rows; its absence changes no row */ }
   return { rows: rows.slice(0, max), total: rows.length, leftOut: s.leftOut, ownServerCalls };
+}
+
+/**
+ * What a report about imports does not hold: the hosts --bom lists as services (a request is made by URL, with no
+ * import statement). The count and the first three names; the rows are --bom's.
+ * (bom-imports-exports-point-to-services-and-routes, 2026-12-31.)
+ */
+export function reachedWithoutImport(index) {
+  try { const s = extractServices(index); return { hosts: s.rows.length, top: s.rows.slice(0, 3).map((r) => r.host) }; }
+  catch { return { hosts: 0, top: [] }; }   // a line beside a report; its absence changes nothing in the report
+}
+/** The one line the import reports print for it, or null when there is no such host. */
+export function reachedLine(r) {
+  if (!r || !r.hosts) return null;
+  const more = r.hosts - r.top.length;
+  return `Reached with no import: ${r.hosts} host${r.hosts === 1 ? '' : 's'} where the code makes a request by URL (${r.top.join(', ')}${more > 0 ? ` and ${more} more` : ''}). --bom lists them under Services.`;
+}
+/** What a report about exports does not hold: the HTTP routes this code declares, which are called without an import. */
+export function servedRoutes(index) {
+  try { return countServerRoutes(index); } catch { return 0; }
+}
+export function routesLine(n) {
+  if (!n) return null;
+  return `Offered with no export: ${n} HTTP route${n === 1 ? '' : 's'} this code serves, which other code can call without importing anything. --client-server lists them.`;
 }
 
 export function bomReport(index, { filter = null, max = 500, sitesPerRow = 20, platform = null, catalogFile = null } = {}) {

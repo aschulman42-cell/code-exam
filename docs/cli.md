@@ -1033,11 +1033,12 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **IDL** (since 2026-12-27): an indexed `.idl` file's `import "unknwn.idl";`, `importlib("x.tlb")` and `#include` lines are counted with the C/C++ imports. `--bom` labels the first two "IDL import" and "IDL importlib"; they are classed external unless the named file is in the index, since no list of Windows SDK IDL files is kept.
 - **TypeScript `import type`** (fixed 2026-12-27): `import type { A } from 'x'` was also counted as a default import named `type`, one extra `x.default` row per statement. It no longer is, so `.default` counts for TypeScript code are lower than in a census taken before that date.
 - **Good for**: The corpus's de facto API map — what the code actually reaches for, and in a multi-index corpus which libraries all of it shares.
+- **Not an import, and said at the end** (since 2026-12-31): when the code makes requests by URL, the lines under `In this index:` gain `Reached with no import: N hosts where the code makes a request by URL (the first three). --bom lists them under Services.` The hosts are the rows of `--bom`'s services section, counted, not listed. Not printed with `--filter` or with `--multi-index`. On `.CE_122526` it reads 5 hosts.
 - **Couples with**: `--multi-index`, `--filter`, `--max-results`, `-v` (per-index counts / example sites).
 - **Naming**: noun-noun; `census` for the counting, `imports` for the subject.
 - **Rust** (corrected 2026-12-28): a `use` whose first segment is capitalised (`use OwnedKind::{Dir, File};`) or a module the same file declares with `mod x` is the crate's own and is no longer listed as a target. A module declared in another file of the crate is still listed here; `--bom`, which knows the crate, classes it `internal`. Paths written out in full are not counted here (`--bom` counts them).
 - **Objective-C** (since 2026-12-29): `.m`, `.mm` and `.pch` files are read for `#import`, `#include` and `@import`; before, only an Objective-C project's `.h` files were. See `--bom`.
-- **Verified against**: `src/argparse.js` (`census_imports`), `test/test_bom_objc.js`
+- **Verified against**: `src/argparse.js` (`census_imports`), `test/test_bom_objc.js`, `src/core/imports.js` (`reachedWithoutImport`, `reachedLine`), `test/test_bom_points_to_services.js`
 
 #### `--bom`
 
@@ -1252,6 +1253,7 @@ The first principle is not yet fully kept: exact commands still cap their result
   | Windows binaries (since 2026-12-29) | yes, per binary: the names, ordinals and forwarders of its export table | per imported function, by DLL and name or ordinal, delay-load imports included; API sets by name alone; run-time loading is not seen | per name | no |
   On an index with none of the languages it reads, `--exports` says so, names what it reads, and lists what the index does hold.
 - **Good for**: Building the library-side answer key for cross-index resolution; seeing a package's public surface without reading it.
+- **Not an export, and said at the end** (since 2026-12-31): when the code declares HTTP routes, the listing ends with `Offered with no export: N HTTP routes this code serves, which other code can call without importing anything. --client-server lists them.` The count is of the routes `--client-server` lists as declared (`src/core/client-server.js`, `countServerRoutes`). Printed for the whole listing only, not with a package or `--filter`, and not when the index has nothing `--exports` reads. On `.CE_122526` it reads 109 routes.
 - **Couples with**: `--emit-catalog`, `--catalog-replace`, `--used-by`, `--multi-index`, `--filter`, `-v`.
 - **Naming**: bare noun, the mirror of `--imports`.
 - **Verified against**: `src/argparse.js` (`exports`), `src/core/exports-objc.js`, `test/test_exports_objc.js`, `src/core/pe-tables.js`, `src/core/exports-binary.js`, `test/test_exports_binary.js`
@@ -1286,6 +1288,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Windows binaries** (since 2026-12-29): each function in a binary's import and delay-load tables is joined to a catalogued binary's export table, and a library heading reads `<name> [Windows binaries]`; the rules, API sets among them, are under `--exports`.
 - **Nothing matched** (reworded 2026-12-29): the listing says "None of the N libraries in <file> is imported by A.", or "The 1 library in <file> is not imported by A."
 - **A catalog from before 2026-12-26**: Until then a parenthesized import list was read for its first 50 lines only, so a library whose public names are one long re-export list was catalogued short (numpy's is 323 lines; its catalog entry held the names beginning with "a" and few others, and `np.zeros` came back not found). Given such a catalog, `--imports` says so in a closing note and names the indexes to emit again.
+- **Not an import, and said at the end** (since 2026-12-31): `Reached with no import: N hosts where the code makes a request by URL (the first three). --bom lists them under Services.`, after the notes and before the closing Tip, when there is such a host. A catalog judges imports; a service reached by URL has none. Not printed with `--filter`, or when no catalogued library is imported.
 - **Couples with**: `--imports-from`, `--exports`, `--filter`.
 - **Naming**: bare noun, the mirror of `--exports`; the value is a catalog file, not a package.
 - **Verified against**: `src/argparse.js` (`imports`), `src/core/exports-objc.js`, `test/test_exports_objc.js`, `test/test_bom_objc.js`, `src/core/pe-tables.js`, `src/core/exports-binary.js`, `test/test_exports_binary.js`
@@ -1381,6 +1384,7 @@ The first principle is not yet fully kept: exact commands still cap their result
 - **Objective-C** (since 2026-12-29): when the second index holds Objective-C headers, the current index's `#import`, `#include` and `@import` lines are joined to its frameworks, by the rules given under `--exports`.
 - **Windows binaries** (since 2026-12-29): when the second index holds binaries with export tables, the current index's import and delay-load tables are joined to them, by the rules given under `--exports`.
 - **Good for**: Finding which parts of a dependency's API a codebase uses, where it reaches into internals, and where the versions do not match.
+- **Not an import, and said at the end** (since 2026-12-31): `Reached with no import: N hosts where the code makes a request by URL (the first three). --bom lists them under Services.`, ahead of the report's closing Tips, when the current index has such a host. When the report has several listings (a library in more than one language), it is ahead of the last listing's Tips. Not printed with `--filter`.
 - **Couples with**: `--index-path`, `--filter`, `--max-results`, `--verbose` (use sites, every importing library, and the library's exports that are never imported).
 - **Verified against**: `src/commands/imports-from.js` (`doImportsFrom`), `src/core/exports-objc.js`, `src/core/pe-tables.js`, `src/core/exports-binary.js`, `test/test_exports_binary.js`
 

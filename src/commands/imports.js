@@ -22,7 +22,7 @@
 import fs from 'fs';
 import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
-import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, bomSurface, platformAskable, noManifestNotes, bomServices } from '../core/imports.js';
+import { extractImports, classifyImports, htmlCoverageNote, tagsInCodeStrings, codeStringTagNote, bomJoins, dynamicLoads, reachedWithoutImport, reachedLine, bomSurface, platformAskable, noManifestNotes, bomServices } from '../core/imports.js';
 import { extractJavaExports, javaCatalogIndex, classifyJavaAgainstCatalog, isJavaEntry, isJvmImportRow } from '../core/exports-java.js';
 import { extractJsExports, classifyJsAgainstCatalog, isJsEntry, describeJsVerdict, jsRowIdentity, JS_VERDICTS, JS_NOENTRY_NOTE, withJsMembers, jsMemberNote } from '../core/exports-js.js';
 import { extractBinaryExports, binaryImportRows } from '../core/exports-binary.js';
@@ -667,6 +667,9 @@ export function doImports(index, args) {
   });
   const oldNote = oldReaderNote(catalog, { file });
   if (oldNote) console.log(`  ${oldNote[0].toUpperCase()}${oldNote.slice(1)}`);
+  // Not an import, so not judged here: the services reached by URL. About this index, so before the Tip.
+  const also = args.filter ? null : reachedLine(reachedWithoutImport(index));
+  if (also) console.log(`\n  ${also}`);
   // JavaScript's verdicts only: in Go, Swift and the rest "package level" is how the language imports, not a gap.
   printUnfollowedTip(all.filter((j) => j.js && (j.verdict === 'bound' || j.verdict === 'noentry')).length, all.length);
 }
