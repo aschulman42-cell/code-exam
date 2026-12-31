@@ -25,6 +25,7 @@
         <div id="index-menu" class="dropdown">
           <button data-action="load-index">Load Index…</button>
           <button data-action="build-index">Build Index…</button>
+          <button data-action="set-catalog" title="Choose the exports catalog the lists use: Exports' used-by, the Bill of Materials' platform classes, and Imports against catalog">Set Catalog…</button>
           <hr>
           <button data-action="stats">Index Statistics</button>
         </div>
@@ -168,6 +169,10 @@
         </div>
         <div class="accordion-section" data-section="imports">
           <div class="accordion-header"><span class="accordion-toggle">▸</span> Imports <span class="accordion-badge"></span></div>
+          <div class="accordion-content"></div>
+        </div>
+        <div class="accordion-section" data-section="imports-catalog">
+          <div class="accordion-header" title="Which catalogued library provides each import, and whether the name is public there: what --imports <catalog> prints. The catalog is set at the top of this list."><span class="accordion-toggle">▸</span> Imports against catalog <span class="accordion-badge"></span></div>
           <div class="accordion-content"></div>
         </div>
         <div class="accordion-section" data-section="bom">

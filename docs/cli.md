@@ -1690,7 +1690,7 @@ These modify how query results are rendered. They don't affect index state.
 
 - **Does**: An option of the GUI server: reads a catalog written by `--exports --emit-catalog` when the server starts. With it the **Exports** list has a "Used by" column and the **Bill of Materials** has the `platform` and `catalogued` classes. One catalog for the server; several files can be read as one (`a.json+b.json`, `@list.txt`).
 - **Good for**: Seeing in the GUI which catalogued libraries use an export, and which imports a catalogued library provides.
-- **Couples with**: `--gui` (since 2026-12-31; before, only `node src/server.js` took it). With `--gui`, `--catalog <file>` is the same option; without `--gui`, `--catalog` belongs to `--bom`. The GUI has no control for choosing a catalog after start, and its **Imports** list does not show the join that `--imports <catalog>` prints.
+- **Couples with**: `--gui` (since 2026-12-31; before, only `node src/server.js` took it). With `--gui`, `--catalog <file>` is the same option; without `--gui`, `--catalog` belongs to `--bom`. Since 2026-12-31 the catalog can also be set, changed or cleared from the page (**Index ▸ Set Catalog…**, or the top of the **Imports against catalog** list, which shows the join that `--imports <catalog>` prints); the start-up line on stderr says how many indexes the catalog records as users, since "used by" knows only those.
 - **Verified against**: `src/core/server-args.js` (`parseServerArgs`), `src/server.js`
 
 #### `--host <addr>`

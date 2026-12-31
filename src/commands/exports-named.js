@@ -56,11 +56,15 @@ export const MARKS_DOC_SECTION = 'Reading the marks of --imports and --imports-f
  * nothing is under it. A line held for the Tips (holdBeforeTips) is one of the run's lines and goes there.
  *   verdicts: the verdict keys of the rows printed; own: lines about this run (empty ones are dropped).
  */
-export function printJoinNotes(verdicts, own = []) {
+/** The first of the closing lines, unindented: the marks on the rows shown. The GUI's list shows the same sentence. */
+export function marksLine(verdicts) {
   const marks = [...new Set(verdicts)].map((v) => MARK_WORDS[v]).filter(Boolean);
-  console.log(marks.length
-    ? `  Marks: ${marks.map(([g, w]) => `${g} ${w}`).join(', ')}. A row with no mark resolved.`
-    : '  No row here carries a mark: every name shown resolved.');
+  return marks.length
+    ? `Marks: ${marks.map(([g, w]) => `${g} ${w}`).join(', ')}. A row with no mark resolved.`
+    : 'No row here carries a mark: every name shown resolved.';
+}
+export function printJoinNotes(verdicts, own = []) {
+  console.log(`  ${marksLine(verdicts)}`);
   console.log('  What each mark means in each language, and why a name can stop at the package:');
   console.log(`  docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "${MARKS_DOC_SECTION}".`);
   const lines = own.filter(Boolean);

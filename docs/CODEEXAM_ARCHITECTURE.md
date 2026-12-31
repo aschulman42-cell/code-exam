@@ -267,6 +267,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 
 - `public/index.html` — single-page shell: menu bar, panes, accordion sections, and all modals/overlays
 - `public/app.js` — GUI orchestrator: accordion loading, click wiring, workspace, LLM analysis, Chat tab, boot
+- `public/catalog-control.js` — the page's control for the server's exports catalog: which file is loaded, whose imports it counts, Browse, Load, Clear
 - `public/api.js` — fetch wrappers for every `/api/*` endpoint; 5-min default timeout, 10-min for index loads
 - `public/click-handlers.js` — routes function/file/class/vocab row clicks to fetches and middle-pane renderers
 - `public/console.js` — right-bottom tab switching plus the in-GUI REPL running CLI commands via `/api/exec`
@@ -322,6 +323,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_binstrings.js` — binstrings: string extraction, noise filter, mangled names, `.op` pseudo-source gate
 - `test/test_bom_catalog.js` — `--bom --catalog` (`--platform-catalog`): externals a catalogued library provides are classed "platform" or "catalogued", in every catalogued language; `--all-headers` catalogues a whole header tree
 - `test/test_bom_not_external.js` — `--bom` rows that said "external" about the language's own or the codebase's own (Python and C/C++ standard lists, Python packages anywhere in the index, Rust enums and modules, `android.Manifest`); one Java library or Rust crate on one row; Rust paths written out in full; `[test-only]`; the no-manifest note
+- `test/test_gui_imports_catalog.js` — the GUI's exports catalog: set from the page, whose imports it counts, and the imports joined to it as `--imports <catalog>` prints them
 - `test/test_bom_points_to_services.js` — the reports about imports say when the code also reaches services by URL, and `--exports` says when it also serves routes
 - `test/test_bom_services_section.js` — the "services reached over the network" section of `--bom`: which URLs make a row, which are only counted, and that the package counts do not move
 - `test/test_call_inventory.js` — `--call-inventory`: in-index vs external callee split, provenance labels, `--filter`

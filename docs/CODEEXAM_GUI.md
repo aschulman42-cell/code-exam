@@ -196,7 +196,33 @@ trust them: they are a suggestion and not a finding).
   **Exports** list ends with a line counting the HTTP routes the code serves, when it serves
   any, and the **Imports** list with a line counting the hosts the code reaches by URL with
   no import; a click on either opens the list that has the rows (**Client / Server**, **Bill of
-  Materials (BOM)**). The list's header reads
+  Materials (BOM)**).
+- **Imports against catalog** (since 2026-12-31) is the list beside **Imports**: this index's
+  imports joined to an exports catalog, as `--imports <catalog>` prints them, from the same
+  function. A row is a catalogued library with the marks on its names (`P`, `N`, `?`, ...);
+  opening it shows each name, its mark, where it resolved and its site count in the upper
+  middle pane, and a click on a name goes to the first site that imports it (the join keeps
+  three sites of a name; hover over the count for them). Under the rows are the command's
+  summary and closing lines; **What each mark means in each language** opens that section of
+  [`CODEEXAM_IMPORTS_EXPORTS_BOM.md`](CODEEXAM_IMPORTS_EXPORTS_BOM.md) in the upper middle pane.
+  **Imports** itself is unchanged, and its last line leads here.
+- **The catalog** is set at the top of that list, or from **Index ▸ Set Catalog…**: the file
+  loaded and how many libraries it holds, the indexes whose imports it counts (hover for the
+  list and the day each was recorded), a path box with **Browse** (directories and `.json`
+  files), **Load** and **Clear**. A catalog given at start-up with `--exports-catalog` shows
+  as loaded. A file that is not a catalog gives the reader's error and the catalog that was
+  loaded stays. There is one catalog for the server, whichever index is shown; the page does
+  not write one. The same catalog gives **Exports** its "used by" and the **Bill of
+  Materials** its `platform` and `catalogued` classes, and the open lists reload when it
+  changes. One kind of file serves both directions (`--imports <catalog>` and
+  `--exports --used-by <catalog>`), so a file named for imports given to `--exports-catalog`
+  is the right file.
+- **A package nobody in the catalog uses** says so once in its heading (since 2026-12-31):
+  "← used by: none of these N names is imported by the K indexes the catalog counts (...)",
+  with how to add an index (`ce --ndx <that index> --exports --emit-catalog <file>`). "Used
+  by" knows only the indexes a catalog was written from; before, the heading explained the
+  column over rows that showed nothing.
+- The **Exports** list's header reads
   **Exports (Python, Java/Kotlin, JS/TS, C/C++, Go, Rust, C#, Swift, Scala, Objective-C)**.
   For Objective-C (since 2026-12-29) there is a group per header with the framework named in
   its note, the kind on each row, and a legend line of its own. The other lists with marks

@@ -143,6 +143,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/pricing.js` — per-1M rate table for Claude/OpenAI/Gemini plus the USD cost estimator every AI surface shares
 - `src/core/provenance.js` — builds the print-out provenance banner (version, index, command, AI engine) and masks secrets in argv
 - `src/core/providers.js` — cloud-LLM registry (Claude/OpenAI/Gemini) with a resolver that defaults deliberately and fails loud
+- `src/core/gui-catalog.js` — what the GUI server answers about its exports catalog: which file, whose imports it counts, and this index's imports joined to it
 - `src/core/gui-launch-args.js` — what `ce --gui` accepts and what it passes to the GUI server, taken from the server's own list of options
 - `src/core/server-args.js` — the GUI server's own command-line options: either spelling of each, a value after a space or '=', and a refusal for any option it does not know
 - `src/core/pseudo-claim-triage.js` — deterministic KEEP/REVIEW/DROP first cut over a run's pseudo-claims, each verdict carrying its reasons
@@ -159,6 +160,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 
 - `public/index.html` — single-page shell: menu bar, three panes, accordion sections, and all modals/overlays
 - `public/app.js` — GUI orchestrator: accordion loading, click wiring, workspace, LLM analysis, Chat tab, boot
+- `public/catalog-control.js` — the page's control for the server's exports catalog: which file is loaded, whose imports it counts, Browse, Load, Clear
 - `public/api.js` — fetch wrappers for every /api/* endpoint; 5-min default timeout, 10-min for index loads
 - `public/click-handlers.js` — routes function/file/class/vocab row clicks to fetches and middle-pane renderers
 - `public/console.js` — right-bottom tab switching plus the in-GUI REPL running CLI commands via /api/exec
@@ -276,6 +278,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `test/test_extract_roundtrip.js` — #241 parse safety: emitted file@func copy-targets round-trip through doExtract
 - `test/test_file_resolution.js` — #238 file-target resolution: exact match wins, leading `/` anchors to repo root
 - `test/test_filter_matched_on.js` — the line that says which field of a row a --filter value matched
+- `test/test_gui_imports_catalog.js` — the GUI's exports catalog: set from the page, whose imports it counts, and the imports joined to it as --imports <catalog> prints them
 - `test/test_gui_launch_args.js` — `ce --gui` accepts every option of the GUI server and passes it on, from the server's own list; the exceptions are named
 - `test/test_first_run.js` — first-run UX: bare `ce` welcome, demo auto-load, bad --index-path, no auto-REPL
 - `test/test_follow_calls.js` — --follow-calls (--deep) and --comments-only over extracted functions

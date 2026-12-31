@@ -283,6 +283,17 @@ body.hide-inferred-suffix .inferred-suffix { display: none; }
 .list-legend-lang { color: var(--text-bright); font-weight: 600; }
 .list-legend-link { color: var(--accent-blue, #6cf); cursor: pointer; }
 .list-legend-link:hover { text-decoration: underline; }
+/* The exports-catalog control at the top of "Imports against catalog" (catalog-control.js). */
+.catalog-control .catalog-status { color: var(--text-bright); }
+.catalog-control .catalog-users { cursor: help; }
+.catalog-row { display: flex; gap: 4px; align-items: center; margin: 4px 0 2px; }
+.catalog-row .catalog-path { flex: 1; min-width: 0; font-size: 11px; font-family: var(--font-mono); padding: 2px 4px; background: var(--bg-dark); color: var(--text); border: 1px solid var(--border); border-radius: 3px; }
+.catalog-row .catalog-btn { padding: 2px 8px; font-size: 11px; flex-shrink: 0; }
+.catalog-browser { max-height: 180px; overflow-y: auto; border: 1px solid var(--border); border-radius: 3px; margin: 2px 0; }
+.catalog-browser .browse-item { padding: 2px 8px; font-size: 11px; }
+.catalog-browser .browse-item.catalog-file { color: var(--accent-green); }
+.catalog-browse-path { font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); padding: 2px 8px; border-bottom: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catalog-error { font-size: 11px; margin-top: 2px; }
 .left-hover-hint { font-size: 10px; color: var(--text-muted); padding: 0 10px 3px; }
 .doc-part-source { font-size: 11px; color: var(--text-muted); padding: 6px 10px; }
 .doc-part-row { padding: 6px 10px; border-top: 1px solid var(--border, #333); font-size: 12px; line-height: 1.45; white-space: normal; }

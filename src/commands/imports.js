@@ -353,9 +353,46 @@ export function doImports(index, args) {
   catch (e) { console.log(`Error: ${e.message}`); return; }
   const catalog = read.catalog;
   for (const l of mergedCatalogNotes(read)) _provenanceNote(`[imports] ${l}`);
+  const nCatalogued = Object.keys(catalog.libraries || {}).length;
+  _provenanceNote(`[imports] using exports catalog "${file}": ${nCatalogued} librar${nCatalogued === 1 ? 'y' : 'ies'}`);
+
+  const m = joinImportsToCatalog(index, catalog, { file, filter: args.filter });
+  const cap = effectiveMaxResults(args, CAP);
+  console.log(m.title + '\n');
+  console.log(m.summary[0]);
+  console.log(m.summary[1] + '\n');
+  if (!m.count) { for (const l of m.empty) console.log(l); return; }
+  let printed = 0, truncated = false;
+  for (const g of m.groups) {
+    if (printed >= cap) { truncated = true; break; }
+    console.log(g.heading);
+    for (const j of g.items) {
+      if (printed >= cap) { truncated = true; break; }
+      console.log(`  ${j.glyph}  ${j.name.padEnd(28)} ${j.detail}  | ${j.siteCount} site(s)${j.tag}`);
+      if (args.verbose) for (const l of j.verboseLines) console.log(l);
+      printed++;
+    }
+  }
+  if (truncated) {
+    const note = capNotice(m.count, printed, 'names');
+    if (note) console.log('\n' + note + '  (or narrow with --filter)');
+  }
+  console.log('');
+  printJoinNotes(m.verdicts, m.own);
+  // JavaScript's verdicts only: in Go, Swift and the rest "package level" is how the language imports, not a gap.
+  printUnfollowedTip(m.unfollowed, m.count);
+}
+
+/**
+ * This index's imports against a catalog, as a model: what `--imports <catalog>` prints and what the GUI's
+ * "Imports against catalog" list shows (split out of doImports 2026-12-31 so the two cannot disagree).
+ * Returns { title, summary: [sites line, verdicts line], count, empty: [lines when count is 0],
+ *   groups: [{ library, heading, items: [{ glyph, name, detail, siteCount, tag, sites, verboseLines, verdict }] }],
+ *   verdicts: [the verdict of each row], own: [lines about this run], unfollowed, nLibs }.
+ */
+export function joinImportsToCatalog(index, catalog, { file = '(catalog)', filter = null } = {}) {
   const libraries = catalog.libraries || {};
   const libNames = new Set(Object.keys(libraries));
-  _provenanceNote(`[imports] using exports catalog "${file}": ${libNames.size} librar${libNames.size === 1 ? 'y' : 'ies'}`);
 
   // --- Harvest A's imports targeting any catalogued library.
   // Named imports (`from lib.x import Name`) AND qualified attribute access
@@ -523,12 +560,11 @@ export function doImports(index, args) {
   for (const [k] of NAMED_VERDICTS) verdicts[k] ||= [];
   for (const g of named) for (const j of g.items) verdicts[j.verdict].push(j);
 
-  // --- Render: grouped by providing library, then verdict.
-  const match = args.filter ? makeFilterMatcher(args.filter) : null;
+  // --- The model: grouped by providing library, then verdict.
+  const match = filter ? makeFilterMatcher(filter) : null;
   const all = [...verdicts.resolved, ...verdicts.restricted, ...verdicts.private, ...verdicts.notfound, ...verdicts.bound, ...verdicts.unexposed, ...verdicts.noentry, ...verdicts.ambiguous]
     .filter(j => !match || match(j.name, j.module, j.library));
-  const cap = effectiveMaxResults(args, CAP);
-  const filterNote = args.filter ? ` — filter: '${args.filter}'` : '';
+  const filterNote = filter ? ` — filter: '${filter}'` : '';
 
   const byLib = new Map();
   for (const j of all) {
@@ -538,54 +574,49 @@ export function doImports(index, args) {
   const libsUsed = [...byLib.keys()].sort();
   const nLibs = Object.keys(libraries).length;
 
-  console.log(`Imports join — A: ${index.indexPath}  ->  catalog: ${file} ` +
-              `(${Object.keys(libraries).length} libraries)${filterNote}\n`);
-  console.log(`  ${namedSites} named + ${qualifiedSites} qualified${anyJava ? ` + ${java.sites} Java/Kotlin` : ''}${anyJs ? ` + ${js.sites} JS/TS` : ''}${anyC ? ` + ${c.sites} C/C++ include` : ''}${named.map((g) => ` + ${g.sites} ${g.d.title}`).join('')} import sites; ` +
+  const title = `Imports join — A: ${index.indexPath}  ->  catalog: ${file} ` +
+              `(${Object.keys(libraries).length} libraries)${filterNote}`;
+  const summary = [];
+  summary.push(`  ${namedSites} named + ${qualifiedSites} qualified${anyJava ? ` + ${java.sites} Java/Kotlin` : ''}${anyJs ? ` + ${js.sites} JS/TS` : ''}${anyC ? ` + ${c.sites} C/C++ include` : ''}${named.map((g) => ` + ${g.sites} ${g.d.title}`).join('')} import sites; ` +
               `${all.length} distinct (library, name) ` +
               (libsUsed.length ? `across ${libsUsed.length} catalogued librar${libsUsed.length === 1 ? 'y' : 'ies'}`
                 : `from the ${nLibs === 1 ? '1 library' : `${nLibs} libraries`} in the catalog`));
-  console.log(`  verdicts: ${verdicts.resolved.length} resolved, ` +
+  summary.push(`  verdicts: ${verdicts.resolved.length} resolved, ` +
               `${verdicts.private.length} private-or-internal, ${verdicts.notfound.length} not-found` +
               `${anyJava ? `, ${verdicts.restricted.length} restricted` : ''}` +
               `${anyJs ? `, ${verdicts.bound.length} package level, ${verdicts.unexposed.length} not exposed, ${verdicts.noentry.length} entry not in the index` : ''}` +
               `${anyC ? `, ${verdicts.ambiguous.length} ambiguous` : ''}` +
-              `${named.length && !anyJava ? `, ${verdicts.restricted.length} restricted` : ''}${named.length && !anyJs ? `, ${verdicts.bound.length} package level` : ''}\n`);
+              `${named.length && !anyJava ? `, ${verdicts.restricted.length} restricted` : ''}${named.length && !anyJs ? `, ${verdicts.bound.length} package level` : ''}`);
 
   if (all.length === 0) {
-    console.log(args.filter
-      ? `  No joined names match --filter '${args.filter}'.`
+    const empty = [filter
+      ? `  No joined names match --filter '${filter}'.`
       : nLibs === 1 ? `  The 1 library in ${file} is not imported by A.`
-        : `  None of the ${nLibs} libraries in ${file} is imported by A.`);
-    const why = !args.filter ? binariesNeedTablesNote(index, libraries) : null;
-    if (why) console.log(`  ${why}`);
-    const dynOnly = anyC && !args.filter ? cDynamicNote(c.dyn, cLabels) : null;
-    if (dynOnly) console.log(`  ${dynOnly}`);
-    return;
+        : `  None of the ${nLibs} libraries in ${file} is imported by A.`];
+    const why = !filter ? binariesNeedTablesNote(index, libraries) : null;
+    if (why) empty.push(`  ${why}`);
+    const dynOnly = anyC && !filter ? cDynamicNote(c.dyn, cLabels) : null;
+    if (dynOnly) empty.push(`  ${dynOnly}`);
+    return { title, summary, count: 0, empty, groups: [], verdicts: [], own: [], unfollowed: 0, nLibs };
   }
 
   const GLYPH = { resolved: ' ', restricted: 'R', private: '!', notfound: '?', ambiguous: 'M', ...Object.fromEntries(JS_VERDICTS.map(([v, g]) => [v, g])) };
   const tag = (j) => (j.testSites && j.testSites === j.siteCount ? '  [test-only]' : '');
-  let printed = 0, truncated = false;
+  const groups = [];
   for (const lib of libsUsed) {
-    if (printed >= cap) { truncated = true; break; }
     if (lib === C_AMBIGUOUS) {
-      console.log(`${C_AMBIGUOUS}  (several catalogued C/C++ libraries have a header of that name; none is chosen)`);
-      for (const j of byLib.get(lib).sort((a, b) => b.siteCount - a.siteCount || a.name.localeCompare(b.name))) {
-        if (printed >= cap) { truncated = true; break; }
-        console.log(`  M  ${j.name.padEnd(28)} ${describeCVerdict(j)}  | ${j.siteCount} site(s)${tag(j)}`);
-        if (args.verbose) console.log(`        included @ ${j.sites.join(', ')}`);
-        printed++;
-      }
+      const amb = byLib.get(lib).sort((a, b) => b.siteCount - a.siteCount || a.name.localeCompare(b.name));
+      for (const j of amb) Object.assign(j, { glyph: 'M', detail: describeCVerdict(j), tag: tag(j), verboseLines: [`        included @ ${j.sites.join(', ')}`] });
+      groups.push({ library: lib, heading: `${C_AMBIGUOUS}  (several catalogued C/C++ libraries have a header of that name; none is chosen)`, items: amb });
       continue;
     }
     const e = libraries[lib];
     const provenance = (e.alsoProvidedBy && e.alsoProvidedBy.length)
       ? `  (from ${e.index}; also in ${e.alsoProvidedBy.join(', ')})` : `  (from ${e.index})`;
     const label = isNamedEntry(e) ? `${e.name} [${namedById(e.language).title}]` : isJavaEntry(e) ? `${e.name} [Java]` : isJsEntry(e) ? `${e.name} [JS]${e.version ? ` ${e.version}` : ''}` : isCEntry(e) ? `${e.name} [C]${e.label ? ` ${e.label}` : ''}` : lib;
-    console.log(`${label}${provenance}`);
     const items = byLib.get(lib).sort((a, b) => b.siteCount - a.siteCount || a.name.localeCompare(b.name));
+    groups.push({ library: lib, heading: `${label}${provenance}`, items });
     for (const j of items) {
-      if (printed >= cap) { truncated = true; break; }
       const g = GLYPH[j.verdict];
       let detail;
       if (j.named) {
@@ -618,15 +649,12 @@ export function doImports(index, args) {
           ? `(${lib}'s ${j.lazyOwner === '(root)' ? 'root' : j.lazyOwner} uses a lazy registry not baked into the catalog — likely exported)`
           : `(not found in ${lib}'s catalogued exports)`;
       }
-      console.log(`  ${g}  ${j.name.padEnd(28)} ${detail}  | ${j.siteCount} site(s)${tag(j)}`);
-      if (args.verbose && j.rec && j.rec.defVia) console.log(`        definition reached through ${j.rec.defVia} re-export${j.rec.defVia === 1 ? '' : 's'}`);
-      if (args.verbose) console.log(`        from ${j.module} @ ${j.sites.join(', ')}`);
-      printed++;
+      j.glyph = g; j.detail = detail; j.tag = tag(j);
+      j.verboseLines = [
+        ...(j.rec && j.rec.defVia ? [`        definition reached through ${j.rec.defVia} re-export${j.rec.defVia === 1 ? '' : 's'}`] : []),
+        `        from ${j.module} @ ${j.sites.join(', ')}`,
+      ];
     }
-  }
-  if (truncated) {
-    const note = capNotice(all.length, printed, 'names');
-    if (note) console.log('\n' + note + '  (or narrow with --filter)');
   }
   // The closing notes (imports-catalog-short-notes, 2026-12-31). Each language used to print its paragraph here, the
   // same for every index, with this run's counts inside it. The paragraphs are in the guide now
@@ -664,9 +692,9 @@ export function doImports(index, args) {
   const oldNote = oldReaderNote(catalog, { file });
   if (oldNote) own.push(`${oldNote[0].toUpperCase()}${oldNote.slice(1)}`);
   // Not an import, so not judged here: the services reached by URL.
-  own.push(args.filter ? null : reachedLine(reachedWithoutImport(index)));
-  console.log('');
-  printJoinNotes(all.map((j) => j.verdict), own);
-  // JavaScript's verdicts only: in Go, Swift and the rest "package level" is how the language imports, not a gap.
-  printUnfollowedTip(all.filter((j) => j.js && (j.verdict === 'bound' || j.verdict === 'noentry')).length, all.length);
+  own.push(filter ? null : reachedLine(reachedWithoutImport(index)));
+  return {
+    title, summary, count: all.length, empty: [], groups, verdicts: all.map((j) => j.verdict), own: own.filter(Boolean),
+    unfollowed: all.filter((j) => j.js && (j.verdict === 'bound' || j.verdict === 'noentry')).length, nLibs,
+  };
 }

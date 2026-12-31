@@ -35,6 +35,7 @@ import { makeFilterMatcher } from './core/filter-match.js';
 import { chatSessionOptions, ggufContextOptions, stripLocalArtifacts, draftCloud, getLlamaShared, isNoBinaryError, NO_BINARY_MESSAGE } from './core/llm-runner.js';
 import { extractExports } from './core/exports.js';
 import { extractImports, bomReport, reachedWithoutImport, reachedLine, servedRoutes, routesLine } from './core/imports.js';
+import { catalogState, importsCatalogList, noUsersLine } from './core/gui-catalog.js';
 import { catalogPlatformClassifier } from './core/import-join.js';
 import { loadMechanismsIndex, saveMechanismsIndex, describedByPhrase, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
@@ -173,19 +174,24 @@ if (mgr.indexes.size === 0) {
 }
 
 // #166: optional who-uses catalog for the Exports "Used by" column. Specified
-// on the CLI (--exports-catalog <file>); the GUI picker is deferred. Loaded
-// once at startup; a bad path disables the column but never stops the server.
+// on the CLI (--exports-catalog <file>), or set from the page (POST /api/catalog,
+// since 2026-12-31). One catalog for the server, whichever index is shown. A bad
+// path at start-up disables the column but never stops the server.
+// serverArgs.catalogPath is the file of the catalog held, and is null when none is.
 let exportsCatalog = null;
 if (serverArgs.catalogPath) {
   try {
     exportsCatalog = loadUsedByCatalog(serverArgs.catalogPath);
     const n = Object.keys(exportsCatalog.libraries).length;
+    const u = Object.keys(exportsCatalog.users || {}).length;
     // #215: catalog-usage is a provenance fact -> stderr (was stdout), so the
     // server's machine-readable stdout stays clean; #215 brings a controlled
     // stdout path back later.
-    console.error(`Loaded exports catalog "${serverArgs.catalogPath}": ${n} librar${n === 1 ? 'y' : 'ies'} (Used-by column enabled)`);
+    console.error(`Loaded exports catalog "${serverArgs.catalogPath}": ${n} librar${n === 1 ? 'y' : 'ies'} (Used-by column enabled); ` +
+      `${u} index${u === 1 ? '' : 'es'} recorded as users` + (u ? '' : ', so "used by" will be empty'));
   } catch (e) {
     console.error(`Warning: ${e.message.replace(/^--used-by /, '--exports-catalog ')} — Used-by column disabled.`);
+    serverArgs.catalogPath = null;
   }
 }
 
@@ -1115,8 +1121,42 @@ routes['/api/browse-dir'] = (req, res) => {
   }
   zips.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
+  // files=json: also the .json files, for picking an exports catalog (the catalog control).
+  let files;
+  if (q.files === 'json') {
+    files = entries.filter((e) => e.isFile() && /\.json$/i.test(e.name)).map((e) => ({ name: e.name }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  }
+
   const parent = path.dirname(dirPath);
-  jsonResponse(res, { current: dirPath, parent: parent !== dirPath ? parent : null, sep: path.sep, dirs, zips });
+  jsonResponse(res, { current: dirPath, parent: parent !== dirPath ? parent : null, sep: path.sep, dirs, zips, ...(files ? { files } : {}) });
+};
+
+// The one exports catalog the server holds. GET: which file, how many libraries, and the indexes it counts
+// as users (so the page can say whose "used by" it shows). POST { path }: load that file in its place;
+// POST { clear: true }: hold none. A file that is not a catalog answers the reader's error and the
+// catalog held stays.
+routes['/api/catalog'] = (req, res) => {
+  if (req.method !== 'POST') return jsonResponse(res, catalogState(exportsCatalog, serverArgs.catalogPath));
+  let body = '';
+  req.on('data', (chunk) => { body += chunk; });
+  req.on('end', () => {
+    let params;
+    try { params = JSON.parse(body || '{}'); } catch { return errorResponse(res, 'The request is not JSON'); }
+    if (params.clear) {
+      exportsCatalog = null; serverArgs.catalogPath = null;
+      return jsonResponse(res, catalogState(null, null));
+    }
+    const file = toNativePath(String(params.path || '').trim());
+    if (!file) return errorResponse(res, 'Give the path of a catalog file (written by --exports --emit-catalog)');
+    const check = validateFilePath(path.resolve(file));
+    if (!check.safe) return errorResponse(res, check.reason, 403);
+    let loaded;
+    try { loaded = loadUsedByCatalog(file); }
+    catch (e) { return errorResponse(res, e.message.replace(/^--used-by /, '')); }
+    exportsCatalog = loaded; serverArgs.catalogPath = file;
+    jsonResponse(res, catalogState(exportsCatalog, file));
+  });
 };
 
 routes['/api/stats'] = (req, res) => {
@@ -3673,10 +3713,21 @@ routes['/api/exports'] = (req, res) => {
     };
   });
 
+  // A package none of whose names has a user in the catalog says so once (noUsers), with the indexes the catalog
+  // counts: the page explained the "used by" column over rows that showed none (2026-12-31).
+  const shown = exportsOut.slice(0, max);
+  if (exportsCatalog) {
+    const cs = catalogState(exportsCatalog, serverArgs.catalogPath);
+    for (const p of shown) {
+      const sites = p.sites || [];
+      if (sites.length && sites.every((s) => s.usedBy === '')) p.noUsers = noUsersLine(sites.length, cs);
+    }
+  }
+
   jsonResponse(res, {
     total: pkgLabels.length,
     instances,
-    exports: exportsOut.slice(0, max),
+    exports: shown,
     // What this list does not hold, as the command says it at its end: the HTTP routes the code serves.
     also: q.filter ? null : routesLine(servedRoutes(index)),
     // For the languages the index holds, whatever the filter leaves in the list.
@@ -3723,6 +3774,15 @@ routes['/api/imports'] = (req, res) => {
       library: g.library, count: g.count, targets: g.targets.size, sites: g.sites,
     })),
   });
+};
+
+// The imports joined to the server's catalog: what `--imports <catalog>` prints, from the same function,
+// a group per providing library. Beside the census above, not in its place. With no catalog: a hint.
+routes['/api/imports-catalog'] = (req, res) => {
+  const q = parseQuery(req.url);
+  const index = mgr.get(q.index);
+  if (!index) return errorResponse(res, 'No index loaded', 404);
+  jsonResponse(res, importsCatalogList(index, exportsCatalog, serverArgs.catalogPath, { filter: q.filter || null, max: safeMax(q.max, 500) }));
 };
 
 // gui-bom-imports-section: the bill of materials as the CLI prints it, one

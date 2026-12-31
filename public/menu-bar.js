@@ -399,6 +399,15 @@ async function handleMenuAction(action) {
       $('#load-index-overlay').classList.remove('hidden');
       setTimeout(() => $('#load-index-path').focus(), 100);
       break;
+    case 'set-catalog': {
+      // The catalog control is at the top of the "Imports against catalog" list: open that list and go to it.
+      const section = document.querySelector('.accordion-section[data-section="imports-catalog"]');
+      if (!section) break;
+      if (!section.classList.contains('open')) section.querySelector('.accordion-header').click();
+      section.scrollIntoView({ block: 'start' });
+      setTimeout(() => { const box = section.querySelector('.catalog-path'); if (box) box.focus(); }, 300);
+      break;
+    }
     case 'build-index':
       $('#build-index-source').value = '';
       $('#build-index-name').value = '';

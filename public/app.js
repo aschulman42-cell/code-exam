@@ -27,6 +27,7 @@ import {
 import {
   initDialogs, showSearchDialog, showConfirmDialog, openModelBrowser,
 } from './dialogs.js';
+import { renderCatalogControl, refreshCatalogState } from './catalog-control.js';
 import {
   showPane, hidePane,
   initColumnResizers, initSplitHandles, initFilter,
@@ -260,7 +261,37 @@ async function loadSectionData(sectionId, filter = '') {
           footer: data.total > data.imports.length ? `${data.imports.length} of ${data.total} libraries shown` : '',
         });
         alsoLine(content, data.also, 'bom');
+        // The census names libraries; which catalogued library provides a name, and whether it is public there, is the next list.
+        alsoLine(content, state.catalog && state.catalog.file
+          ? `Joined to the catalog ${state.catalog.name}: the list "Imports against catalog".`
+          : 'No catalog is set. With one, the list "Imports against catalog" says which library provides each import and whether the name is public there.', 'imports-catalog');
         badge.textContent = data.total;
+        break;
+      }
+
+      case 'imports-catalog': {   // the imports joined to the server's catalog: what --imports <catalog> prints, beside the census
+        await refreshCatalogState();
+        data = await api.listImportsCatalog({ filter, max: 1000 });
+        state.sectionData[sectionId] = data.groups;
+        if (data.groups.length) {
+          renderDrilldownList(content, data.groups, {
+            columns: [
+              { get: g => g.heading.replace(/\s+\(from .*$/, ''), className: 'name clickable', style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' },
+              // The marks on this library's rows (P, N, ?, ...), and how many names.
+              { get: g => `${g.marks ? g.marks + '  ' : ''}${g.names} name${g.names === 1 ? '' : 's'}`, style: 'flex-shrink:0;max-width:130px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)' },
+            ],
+            countOf: g => g.count,
+            onItemClick: onImportsCatalogLibClick,
+            title: g => `${g.heading}\n${g.names} name${g.names === 1 ? '' : 's'}, ${g.count} import site${g.count === 1 ? '' : 's'}${g.marks ? `\nmarks on its rows: ${g.marks.split('').join(' ')}` : ''}`,
+            footer: data.total > data.groups.length ? `${data.groups.length} of ${data.total} libraries shown` : '',
+          });
+        } else {
+          content.innerHTML = '';
+        }
+        // The catalog control leads the list, whether or not there are rows.
+        content.insertBefore(renderCatalogControl({ onChange: reloadCatalogLists }), content.firstChild);
+        importsCatalogNotes(content, data);
+        badge.textContent = data.catalog ? data.total : '';
         break;
       }
 
@@ -852,6 +883,68 @@ function alsoLine(content, text, sectionId) {
   content.appendChild(line);
 }
 
+// After the catalog is loaded or cleared from the page: the open lists that read it are loaded again.
+function reloadCatalogLists() {
+  const filter = $('#left-filter').value.trim();
+  for (const id of ['imports-catalog', 'exports', 'imports', 'bom']) {
+    const section = document.querySelector(`.accordion-section[data-section="${id}"]`);
+    if (section && section.classList.contains('open')) loadSectionData(id, filter);
+  }
+}
+
+// Under the rows of "Imports against catalog": the summary the command prints first, then its closing lines
+// (the marks on the rows, where they are explained, what is about this index). With no rows, why.
+function importsCatalogNotes(content, data) {
+  const box = h('div', { className: 'list-legend-box' });
+  const line = (text, cls = '') => { const el = h('div', { className: `list-legend ${cls}`, text }); box.appendChild(el); return el; };
+  if (!data.catalog) {
+    line(data.hint);
+  } else {
+    for (const l of data.summary || []) line(l);
+    for (const l of data.empty || []) line(l);
+    if (data.notes) {
+      line(data.notes.marks);
+      const link = line('What each mark means in each language ›', 'list-legend-link');
+      link.title = `Show the section "${data.notes.docSection}" of docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md in the upper middle pane`;
+      link.addEventListener('click', (ev) => { ev.stopPropagation(); showDocInPane('bom', '', 'Reading the marks', data.notes.docSection); });
+      if (data.notes.own.length) {
+        line('In this index:', 'list-legend-lang');
+        for (const l of data.notes.own) line(l);
+      }
+    }
+  }
+  content.appendChild(box);
+}
+
+// A library of "Imports against catalog": its rows as --imports <catalog> prints them, each a name, its mark and
+// where it resolved; a click on a row goes to the first site that imports it.
+function onImportsCatalogLibClick(g) {
+  showPane('middle-top');
+  navPush('middle-top');
+  $('#middle-top-title').textContent = `Imports against catalog: ${g.library}`;
+  const sites = [];
+  for (const it of g.items) {
+    const first = it.sites[0] || {};
+    sites.push({
+      name: `${it.glyph && it.glyph !== ' ' ? it.glyph : ' '}  ${it.name}`, detail: `${it.detail}${it.testOnly ? '  [test-only]' : ''}`,
+      siteCount: it.siteCount, filepath: first.filepath || '', line: first.line || 1,
+      more: it.sites.slice(1).map((s) => `${s.filepath}:${s.line}`),
+    });
+  }
+  renderDrilldownSites($('#middle-top-body'), {
+    header: `${g.heading}  ·  ${g.names} name${g.names === 1 ? '' : 's'}, ${g.count} import site${g.count === 1 ? '' : 's'}  ·  a row opens the first site that imports the name`,
+    sites,
+    columns: [
+      { get: s => s.name, className: 'name clickable', style: 'flex:0 0 240px;color:var(--text-bright);font-size:11px;font-family:var(--font-mono);white-space:pre;overflow:hidden;text-overflow:ellipsis;min-width:0',
+        title: s => s.name.trim() },
+      { get: s => s.detail, className: 'muted', style: 'flex:1;font-size:10px;font-family:var(--font-mono);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;min-width:0',
+        title: s => s.detail },
+      { get: s => `${s.siteCount} site${s.siteCount === 1 ? '' : 's'}`, className: 'filepath', style: 'flex-shrink:0;max-width:90px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)',
+        title: s => [`${s.filepath}:${s.line}`, ...s.more].join('\n') + (s.siteCount > 1 + s.more.length ? `\n(the first ${1 + s.more.length} of ${s.siteCount})` : '') },
+    ],
+  });
+}
+
 function exportsLegendBlock(content, data) {
   if (!data.legend || !data.legend.length) return;
   const line = (children) => h('div', { className: 'list-legend' }, children);
@@ -878,7 +971,8 @@ export async function showDocInPane(doc, part, title, section) {
   try { d = await api.docPart(section ? { doc, part: part || '', section } : { doc, part }); } catch (e) { body.innerHTML = ''; body.appendChild(h('div', { className: 'list-placeholder', text: `Could not read the document: ${e.message || e}` })); return; }
   body.innerHTML = '';
   body.appendChild(h('div', { className: 'doc-part-source', text: section && !part ? `From docs/${d.doc}, the section "${section}".` : `From docs/${d.doc}${part ? `: the entries that mention ${part.split('|').map((w) => `"${w}"`).join(' or ')}` : ''}. ${d.rows.length} table row(s)${d.paragraphs.length ? `, ${d.paragraphs.length} paragraph(s)` : ''}.` }));
-  const plain = (s) => String(s || '').replace(/`/g, '').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  // A fenced block's marker (```text) goes with the backticks: the section on reading the marks is text blocks.
+  const plain = (s) => String(s || '').replace(/```\w*\s?/g, '').replace(/`/g, '').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
   for (const r of d.rows) {
     body.appendChild(h('div', { className: 'doc-part-row' }, [
       h('div', { className: 'doc-part-mark', text: plain(r[0]) }),
@@ -899,7 +993,10 @@ function onExportsPackageClick(p) {
   // --exports-catalog. Switch to the wider column set and flag the de-facto-API
   // meaning in the header; otherwise the view is byte-identical to before.
   const hasUsedBy = (p.sites || []).some(s => s.usedBy !== undefined);
-  const usedByNote = hasUsedBy
+  // p.noUsers: no name of this package has a user in the catalog. Said once here, with the indexes the catalog
+  // counts, in place of the column's explanation over rows that would all be empty.
+  const usedByNote = p.noUsers ? `  ·  ${p.noUsers}`
+    : hasUsedBy
     ? '  ·  ← used by = de facto API: corpus codebases importing each export (named imports only — qualified attribute access not yet counted, #162b)'
     : '';
   renderDrilldownSites($('#middle-top-body'), {
@@ -1968,6 +2065,7 @@ async function showBuildInfo() {
 }
 
 async function init() {
+  refreshCatalogState();   // which exports catalog the server holds (given at start-up, or none): the lists mention it
   initMenuBar();
   initAccordion();
   initWorkspace();
