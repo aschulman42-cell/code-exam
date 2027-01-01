@@ -1,4 +1,4 @@
-// exports.js — reads a Python package's declared API (__all__, export decorators, __init__ re-exports) into A/B/C tiers
+// exports.js — reads a Python package's declared API (__all__, export decorators, __init__ re-exports) into A/B/C tiers; names a package as it is imported, with the archive or wrapper folder it was found under taken off (importDirs)
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -50,8 +50,79 @@ const stripCr = (s) => (s || '').replace(/\r+$/, '');
  * packages vanish from the catalog entirely instead of getting the Tier-C
  * floor they need most.
  */
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const importDirCache = new WeakMap();
+
+/**
+ * Where a directory sits as Python imports see it: the directory with the archive or wrapper folder it was
+ * found under taken off. An index built from `pytorch-with-gpu.zip` holds `pytorch-with-gpu.zip!pytorch-main/
+ * torch/nn`, and code imports `torch.nn`; named by its path the package was `pytorch-with-gpu.zip!pytorch-main
+ * .torch.nn`, library `pytorch-with-gpu`, which nothing imports (measured 2026-12-31 on 169 indexes: 87 of 633
+ * Python libraries, from 36 indexes, named after an archive, none of them with a user).
+ *
+ * Returns dir -> import dir (the same string where nothing is taken off). What is taken off, from the left:
+ * everything up to the last archive boundary (`!`), then folders that cannot be part of an import path (not an
+ * identifier: `pytorch-main`, `my repo`) and a `src` folder, each only while it holds no `__init__.py` itself.
+ * And only when the folder then reached is a package in the index (has an `__init__.py`): loose scripts,
+ * `tools/` and `docs/` under a wrapper keep their path, so a repository's odds and ends do not become libraries
+ * named `tools`. A valid name with no `__init__.py` is left in place, since it may be a namespace package
+ * (`google/cloud/...`). Where two wrappers of one index would give the same top-level name (two books' `utils`),
+ * neither is renamed.
+ *
+ * Not handled: a package whose `__init__.py` is empty (the index holds no empty files, so it looks like a
+ * folder), and a wrapper folder with a valid name and no archive (`myrepo/pkg` indexed from above).
+ */
+export function importDirs(index) {
+  const hit = importDirCache.get(index);
+  if (hit) return hit;
+  const initDirs = new Set(); const dirs = new Set();
+  for (const fp of index.fileLines.keys()) {
+    const n = norm(fp);
+    if (!/\.pyi?$/i.test(n)) continue;
+    const dir = n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '';
+    dirs.add(dir);
+    if (/(^|\/)__init__\.pyi?$/i.test(n)) initDirs.add(dir);
+  }
+  // A directory as tokens: split at '/', and after '!' (an archive and the first folder inside it are two things).
+  const cut = (dir) => {
+    const out = []; let start = 0;
+    for (let i = 0; i < dir.length; i++) {
+      if (dir[i] === '/') { if (i > start) out.push({ text: dir.slice(start, i), start, end: i }); start = i + 1; }
+      else if (dir[i] === '!') { out.push({ text: dir.slice(start, i + 1), start, end: i + 1 }); start = i + 1; }
+    }
+    if (dir.length > start) out.push({ text: dir.slice(start), start, end: dir.length });
+    return out;
+  };
+  const split = (dir) => {
+    const t = cut(dir);
+    let k = 0;
+    for (let i = 0; i < t.length; i++) if (t[i].text.endsWith('!')) k = i + 1;
+    while (k < t.length && (!IDENT.test(t[k].text) || t[k].text === 'src') && !initDirs.has(dir.slice(0, t[k].end))) k++;
+    if (k === 0 || k >= t.length || !initDirs.has(dir.slice(0, t[k].end))) return null;
+    return { wrapper: dir.slice(0, t[k].start), top: t[k].text, rest: dir.slice(t[k].start) };
+  };
+  const found = new Map(); const wrappersOf = new Map();      // top-level name -> the wrappers it was found under
+  for (const dir of dirs) {
+    const s = split(dir); if (!s) continue;
+    found.set(dir, s);
+    if (!wrappersOf.has(s.top)) wrappersOf.set(s.top, new Set());
+    wrappersOf.get(s.top).add(s.wrapper);
+  }
+  // A top-level name the index also has with no wrapper is taken as well.
+  for (const dir of dirs) { if (found.has(dir) || !dir) continue; const top = dir.split('/')[0]; if (wrappersOf.has(top)) wrappersOf.get(top).add(''); }
+  const out = new Map();
+  for (const dir of dirs) {
+    const s = found.get(dir);
+    out.set(dir, s && wrappersOf.get(s.top).size === 1 ? s.rest : dir);
+  }
+  importDirCache.set(index, out);
+  return out;
+}
+
 export function findPackages(index) {
   const pkgs = new Map();
+  const asImported = importDirs(index);
+  const dottedOf = (dir) => (asImported.get(dir) ?? dir).split('/').filter(Boolean).join('.');
   for (const fp of index.fileLines.keys()) {
     const n = norm(fp);
     if (/(^|\/)__init__\.pyi?$/i.test(n)) {
@@ -63,7 +134,7 @@ export function findPackages(index) {
       if (had && /\.py$/i.test(norm(had.initFile)) && /\.pyi$/i.test(n)) continue;
       pkgs.set(dir, {
         dir,
-        dotted: dir.split('/').filter(Boolean).join('.'),
+        dotted: dottedOf(dir),
         initFile: fp,
       });
     }
@@ -75,7 +146,7 @@ export function findPackages(index) {
     if (!pkgs.has(dir)) {
       pkgs.set(dir, {
         dir,
-        dotted: dir.split('/').filter(Boolean).join('.'),
+        dotted: dottedOf(dir),
         initFile: null,
         implicit: true,
       });
@@ -84,9 +155,23 @@ export function findPackages(index) {
   return pkgs;
 }
 
-function buildFileMap(index) {
+/**
+ * Path -> file, for resolving a module to a file. A file under a wrapper that importDirs takes off is also
+ * reachable by its path as imported (`torch/nn/functional.py`), which is how the code itself names it.
+ */
+export function buildFileMap(index) {
   const map = new Map();
   for (const fp of index.fileLines.keys()) map.set(norm(fp).toLowerCase(), fp);
+  const asImported = importDirs(index);
+  for (const fp of index.fileLines.keys()) {
+    const n = norm(fp);
+    if (!/\.pyi?$/i.test(n) || !n.includes('/')) continue;
+    const dir = n.slice(0, n.lastIndexOf('/'));
+    const as = asImported.get(dir);
+    if (as === undefined || as === dir) continue;
+    const key = (as + n.slice(dir.length)).toLowerCase();
+    if (!map.has(key)) map.set(key, fp);
+  }
   return map;
 }
 

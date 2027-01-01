@@ -221,7 +221,10 @@ describe('who-uses data across emits, end to end', () => {
 });
 
 describe('a catalog built one index at a time', () => {
-  it('names the indexes recorded before a library was added, which cannot yet be credited with using it', () => {
+  it('an index recorded before a library was added is credited when it arrives; one with no record is named', () => {
+    // Since 2026-12-31 an emit keeps what the index imports beside the catalog, and the next emit credits it to
+    // the libraries it brings (before, app1 stayed uncredited until emitted a second time, and a note said so).
+    // The note is now for an index with no such record: a catalog written before, or its uses file deleted.
     // Found on seven real indexes (2026-12-26): built by single emits, 24 of 57
     // credits were missing until each index was emitted a second time, and the
     // note named only indexes that already had credits, not the ones affected.
@@ -239,8 +242,16 @@ describe('a catalog built one index at a time', () => {
       for (const n of ['mypkg', 'app1']) ce('--build-index', n, '--index-path', '.' + n);
       const emit = (n) => ce('--index-path', '.' + n, '--exports', '--emit-catalog', 'cat.json');
       emit('app1');                       // the user first: the library is not in the file yet
-      const second = emit('mypkg');       // the library arrives
-      assert.deepEqual(thing(), [], 'app1 was recorded before mypkg was there');
+      const arrived = emit('mypkg');      // the library arrives
+      assert.deepEqual(thing(), ['.app1'], 'app1 is credited though it was emitted first');
+      assert.match(arrived, /earlier: 1 index emitted before is now recorded as using \.mypkg's libraries: \.app1/);
+      assert.doesNotMatch(arrived, /exports new since/);
+      // The same with no record of app1: as before.
+      fs.rmSync(path.join(dir, 'cat.json')); fs.rmSync(path.join(dir, 'cat.json.uses.jsonl'));
+      emit('app1');
+      fs.rmSync(path.join(dir, 'cat.json.uses.jsonl'));
+      const second = emit('mypkg');
+      assert.deepEqual(thing(), [], 'app1 has no record to be credited from');
       assert.match(second, /note: mypkg has exports new since 1 other index was recorded \(\.app1\); its use of those is not counted until it is emitted again/);
       assert.doesNotMatch(emit('app1'), /exports new since/);
       assert.deepEqual(thing(), ['.app1']);

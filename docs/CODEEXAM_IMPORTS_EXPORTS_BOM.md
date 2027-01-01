@@ -256,6 +256,11 @@ Until 2026-12-31 the reports printed it at their end, a paragraph for each langu
 
 **Python**
 
+A Python library is named as code imports it (since 2026-12-31): an index built from
+`pytorch-with-gpu.zip` provides `torch`, not `pytorch-with-gpu`. A catalog written before that
+names such libraries after their archives, and they show no user; reading it prints a note saying
+which indexes to emit again. What is and is not taken off a path: [`cli.md`](cli.md), `--exports`.
+
 ```text
 Python: static resolution against the catalog's baked tiered exports. Names reachable only via
 live module-__all__/lazy-registry rescue (see --imports-from) read as not-found; lazy packages are
@@ -482,9 +487,16 @@ ce --ndx .lib --exports --used-by cat.json                 # 4. who uses each na
 - Adding an index (steps 2 and the second line of 3) writes its exports and records its
   imports, whichever of `--exports` and `--imports` it is given with. Several at once:
   `--multi-index both.txt --exports --emit-catalog cat.json`, where `both.txt` lists index
-  folders, one per line. That form also writes `cat.json.uses.jsonl` beside the catalog: each
-  index's imports, kept so that the same command run again (after a stopped run, or with
-  indexes added to the list) reads only the indexes that are new or have changed.
+  folders, one per line. Every emit also writes `cat.json.uses.jsonl` beside the catalog: each
+  index's imports, kept so that the multi-index command run again (after a stopped run, or with
+  indexes added to the list) reads only the indexes that are new or have changed, and so that a
+  library added later is credited with the indexes emitted before it.
+- **"Used by" needs the users in the catalog, not the provider** (since 2026-12-31).
+  `ce --ndx .pytorch --exports --used-by manning_cat.json` works when `manning_cat.json` was
+  written from `.Manning_books` alone: the index's libraries are joined, for that run, to the
+  imports the file has on record, and nothing is written. Emitting both into one file (in either
+  order, or with `--multi-index`) gives the same rows and keeps them. A catalog written before
+  that date has no imports on record and says so.
 - Step 2 writes every name of every library of the index, whatever a listing shows.
 - With both indexes on disk, `--imports-from .lib` does step 3 with no file.
 - A catalog can describe a platform: `--as-platform` marks its libraries as the

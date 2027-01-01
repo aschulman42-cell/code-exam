@@ -2022,8 +2022,10 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              writes the index's exports as libraries, and
                              records the index's imports as uses of the
                              libraries in the file (what "used by" shows).
-                             With --multi-index it also keeps each index's
-                             imports in <file>.uses.jsonl, and run again it
+                             It also keeps each index's imports in
+                             <file>.uses.jsonl: a library added later is
+                             credited with the indexes emitted before it, in
+                             whatever order, and --multi-index run again
                              reads only indexes that are new or changed (a
                              stopped run goes on where it stopped).
                              The
@@ -2044,8 +2046,7 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              each index's data was taken; an emit, and
                              --used-by, name any index that has changed on
                              disk since. An index's data is as of its own
-                             last emit, so emit it again after a library it
-                             uses gains exports.
+                             last emit: emit it again when it has changed.
   --show-own-use             With --imports <catalog> and --exports --used-by:
                              also count the index's use of itself. Left out
                              by default (since 2026-12-31): --imports
@@ -2111,7 +2112,10 @@ DISPLAY / FILTERING (query-time, does not affect index build):
   --used-by <catalog>        With --exports: annotate each export with the
                              corpus codebases that import it (the de facto
                              API), read from a who-uses catalog (--exports
-                             --emit-catalog). -v adds the date each index's
+                             --emit-catalog). The catalog must hold the users;
+                             the index listed need not be in it (it is joined
+                             to the imports the catalog has on record, and
+                             nothing is written). -v adds the date each index's
                              data was recorded. Surfaces declared-but-unused
                              exports (public surface nobody imports). Needs a
                              v2 catalog. Java/Kotlin: a use is an import

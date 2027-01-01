@@ -29,7 +29,7 @@ import { doNamedExports, namedScoped, saySummary, finishSummary, printTips } fro
 import { extractBinaryExports } from '../core/exports-binary.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
-import { stripOwnUse, buildCatalogEntry, mergeCatalog, annotateUsedBy,buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote, mergeCatalogFiles, splitJsonDocuments } from '../core/import-join.js';
+import { stripOwnUse, userIndexOf, buildCatalogEntry, mergeCatalog, annotateUsedBy,buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote, mergeCatalogFiles, splitJsonDocuments } from '../core/import-join.js';
 
 const CAP = 50;  // same default + explicit --max-results override as census
 
@@ -151,11 +151,55 @@ export function mergedCatalogNotes(read) {
 
 /** Load + version-check a who-uses catalog for reading. Throws on bad input. */
 const ownUseSaid = new Set();
-export function loadUsedByCatalog(file, { hideOwnUseOf = null } = {}) {
+const joinedCatalogs = new Map();
+export function loadUsedByCatalog(file, { hideOwnUseOf = null, ofIndex = null, index = null, allHeaders = false } = {}) {
+  // An index in several languages asks once for each; the join below is made once.
+  const joinedKey = `${file}\n${ofIndex}\n${hideOwnUseOf}`;
+  if (joinedCatalogs.has(joinedKey)) return joinedCatalogs.get(joinedKey);
   let read;
   try { read = readCatalogSpec(file); }
   catch (e) { throw new Error(`--used-by catalog: ${e.message}`); }
   for (const l of mergedCatalogNotes(read)) process.stderr.write(`[catalog] ${l}\n`);
+  // ofIndex: the index whose exports are being listed. A catalog it was never written into can name no user of
+  // it, and every row then reads "(none in corpus)" with nothing to say why (2026-12-31: a catalog written from
+  // the importing index alone). Said once a run.
+  if (ofIndex && !ownUseSaid.has(`absent\n${file}\n${ofIndex}`)) {
+    ownUseSaid.add(`absent\n${file}\n${ofIndex}`);
+    const same = (p) => !!p && path.resolve(String(p)) === path.resolve(String(ofIndex));
+    const here = Object.values(read.catalog.libraries || {}).some((e) => e && (same(e.index) || (e.alsoProvidedBy || []).some(same)));
+    // The provider need not be in the user's catalog (Andrew, 2026-12-31: "the user is in one catalog, and the
+    // provider is in a different catalog"). The catalog keeps what each of its indexes imports (its uses file);
+    // this index's libraries are read here and those imports credited to them, in memory. Nothing is written.
+    let joined = null;
+    if (!here && index) {
+      const cat = read.catalog;
+      cat.libraries ||= {};
+      const built = buildCatalogEntry(index, { indexName: ofIndex, allHeaders });
+      mergeCatalog(cat, built);
+      const added = Object.keys(built || {}).filter((k) => cat.libraries[k] === built[k]);
+      const files = catalogSpecFiles(file);
+      const indexes = new Set(); const credited = new Set();
+      for (const f of files) {
+        const r = creditEarlierIndexes(cat, usesFileOf(f), ofIndex, added, files.length === 1 ? (cat.usesRun || '') : null);
+        for (const ix of r.checked) indexes.add(ix);
+        for (const ix of r.credited) credited.add(ix);
+      }
+      joined = { indexes, credited, libraries: added.length };
+    }
+    if (joined && joined.indexes.size) {
+      const n = joined.indexes.size; const c = joined.credited.size;
+      process.stderr.write(`[used-by] ${file} holds no library written from ${ofIndex}. Its ${joined.libraries} librar${joined.libraries === 1 ? 'y is' : 'ies are'} joined here to the imports of the ${n} index${n === 1 ? '' : 'es'} the file has on record; ${c ? `${c} of them use${c === 1 ? 's' : ''} a name of it` : 'none of them uses a name of it'}. Nothing is written to the file.\n`);
+      const without = Object.keys(read.catalog.users || {}).filter((ix) => !joined.indexes.has(ix) && path.resolve(ix) !== path.resolve(String(ofIndex)));
+      if (without.length) process.stderr.write(`[used-by] not joined: ${without.length} index${without.length === 1 ? '' : 'es'} of the file with no imports on record (emitted before 2026-12-31): ${few(without)}\n`);
+    } else if (!here) {
+      process.stderr.write(`[used-by] ${file} holds no library written from ${ofIndex}, and has no record of what its own indexes import (it was written before 2026-12-31, or its .uses.jsonl file is gone), so it can name no user of this index's names: every row below reads "none". Emit the catalog's indexes again, or write this index into it: --ndx ${ofIndex} --exports --emit-catalog ${file}\n`);
+    }
+    if (joined && joined.indexes.size) {
+      if (hideOwnUseOf) stripOwnUse(read.catalog, hideOwnUseOf);
+      joinedCatalogs.set(joinedKey, read.catalog);
+      return read.catalog;
+    }
+  }
   // hideOwnUseOf: the index whose own use is left out of "used by" (the default of --exports --used-by).
   if (hideOwnUseOf) {
     const n = stripOwnUse(read.catalog, hideOwnUseOf);
@@ -169,7 +213,7 @@ export function loadUsedByCatalog(file, { hideOwnUseOf = null } = {}) {
 }
 
 /** What the five --used-by listings pass to loadUsedByCatalog: own use is hidden unless --show-own-use. */
-export const ownUseOption = (index, args) => ({ hideOwnUseOf: args.show_own_use ? null : index.indexPath });
+export const ownUseOption = (index, args) => ({ hideOwnUseOf: args.show_own_use ? null : index.indexPath, ofIndex: index.indexPath, index, allHeaders: !!args.all_headers });
 
 /**
  * --merge-catalogs <a.json+b.json | @list> --emit-catalog <out>: write one catalog
@@ -349,7 +393,11 @@ export function emitDidLines(catalog, name, nBuilt) {
 }
 
 export function doEmitCatalog(index, args) {
+  const usesFile = usesFileOf(args.emit_catalog);
+  // A catalog started from nothing starts its uses file from nothing too: the two are a pair.
+  if (args.catalog_replace || !fs.existsSync(args.emit_catalog)) fs.rmSync(usesFile, { force: true });
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
+  catalog.usesRun ||= newUsesRun();
   delete catalog.usesCredited;      // a multi-index emit's statement that its credits are complete; no longer so
   const name = index.indexPath;
   const report = [];
@@ -361,18 +409,24 @@ export function doEmitCatalog(index, args) {
   // (a single-index emit used to credit nothing).
   forgetUser(catalog, name);
   annotateUsedBy(catalog, name, extractImports(index).rows, { index });
-  recordUser(catalog, name, userStamp(name, index));
+  const stamp = userStamp(name, index);
+  recordUser(catalog, name, stamp);
+  // The indexes emitted before this one, credited to the libraries it has just brought.
+  const added = Object.keys(built || {}).filter((k) => catalog.libraries[k] === built[k]);
+  const earlier = creditEarlierIndexes(catalog, usesFile, name, added);
   fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
+  appendUses(usesFile, { index: name, run: catalog.usesRun, indexFile: stamp.indexFile, options: emitOptions(args), stamp }, usesOf(index));
   catalogSummary(catalog);
   const ran = new Set([name]);
   const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
   const oldNote = oldReaderNote(catalog, { file: args.emit_catalog });
-  for (const l of [...lines, ...nameNotes(report, catalog, ran), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[emit-catalog] ${l}\n`);
+  // The note that earlier indexes' use of new names is not counted is for those that could not be gone over.
+  for (const l of [...lines, ...nameNotes(report, catalog, new Set([name, ...earlier.checked])), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[emit-catalog] ${l}\n`);
   // The two things an emit does, said as two lines (2026-12-31): the second was known only from a "carried
   // who-uses data" note about other indexes. The side asked for is said first.
   const did = emitDidLines(catalog, name, Object.keys(built || {}).length);
   for (const l of (args.imports === true && !args._explicit.has('exports') ? [did[1], did[0]] : did)) process.stderr.write(`[emit-catalog] ${l}\n`);
-  process.stderr.write(`[emit-catalog] wrote ${args.emit_catalog}\n`);
+  if (earlier.credited.length) process.stderr.write(`[emit-catalog] earlier: ${earlier.credited.length} index${earlier.credited.length === 1 ? '' : 'es'} emitted before ${earlier.credited.length === 1 ? 'is' : 'are'} now recorded as using ${name}'s libraries: ${few(earlier.credited)}\n`);  process.stderr.write(`[emit-catalog] wrote ${args.emit_catalog}\n`);
   emitTips('--multi-index <listfile> --exports --emit-catalog <file>, then --exports --used-by <file>, shows who imports each name.');
 }
 
@@ -488,17 +542,65 @@ function readOneForEmit(p, args, catalog, report) {
   markPlatform(built, args, p);
   if (args.all_headers) process.stderr.write(wholeTreeNote(built, p) + '\n');
   mergeCatalog(catalog, built, report);
+  return { stamp: userStamp(p, idx), uses: usesOf(idx) };
+}
+
+/** What crediting an index's imports needs from it, so that the index itself need not be kept or read again. */
+function usesOf(idx) {
   return {
-    stamp: userStamp(p, idx),
-    uses: {
       rows: withJsMembers(idx, extractImports(idx).rows).rows,
       // Which of its own Java libraries, and of its own packages, each file belongs to: kept so the index need not be.
       javaFileLibrary: [...extractJavaExports(idx).fileLibrary],
       jsFileLibrary: [...extractJsExports(idx).fileLibrary],
       cUses: cUses(idx),
       namedUses: namedUses(idx),
-    },
   };
+}
+
+/**
+ * What an emit read an index with. `reading` is raised when what is read from an index changes, so that records
+ * made before are not taken for current. 2 = a Python library under an archive or wrapper is named as imported
+ * (2026-12-31).
+ */
+const emitOptions = (args) => ({ allHeaders: !!args.all_headers, asPlatform: !!args.as_platform, reading: 2 });
+const newUsesRun = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+const creditFrom = (catalog, indexName, u) => annotateUsedBy(catalog, indexName, u.rows, { javaFileLibrary: new Map(u.javaFileLibrary), jsFileLibrary: new Map(u.jsFileLibrary), cUses: u.cUses, namedUses: u.namedUses, jsMembersDone: true });
+
+/**
+ * A single-index emit goes back to the indexes emitted before it (2026-12-31). An index's imports are credited
+ * to the libraries the file holds when it is emitted; a library that arrives later had none of its earlier users,
+ * and "used by" on it read "none" until each user was emitted again (`.Manning_books`, then `.pytorch`: no user
+ * of torch). Each emit now keeps the index's imports in the uses file, as a multi-index emit does, and the
+ * libraries just written (`added`: their keys) are credited from every earlier record.
+ *
+ * Only those libraries are gone over, not the catalog: crediting 169 indexes to 16,972 libraries takes about
+ * 14 minutes, and the earlier indexes' credits to every other library are as they were. Returns
+ * { credited: indexes that have a credit there, checked: the file's indexes that have a record and were gone over }.
+ * An index with no record (emitted before 2026-12-31) is not gone over, and nameNotes says to emit it again.
+ */
+function creditEarlierIndexes(catalog, usesFile, name, added, run = catalog.usesRun) {
+  const view = { ...catalog, libraries: Object.fromEntries(added.map((k) => [k, catalog.libraries[k]])), users: {} };
+  const users = catalog.users || {};
+  // run: the catalog's own name for its uses file; null (several catalog files read as one) takes any record.
+  const last = recordedUses(usesFile, run);
+  const credited = []; let header = null; let seq = 0;
+  const has = (ix) => Object.values(view.libraries).some((l) => Object.values(l.usedBy || {}).some(function own(m) { return typeof m === 'object' && m !== null && (Object.keys(m).some((k) => userIndexOf(k) === ix) || Object.values(m).some(own)); }));
+  for (const line of added.length && last.size ? linesOf(usesFile) : []) {
+    if (header && isUsesLine(line)) {
+      const h = header; header = null;
+      // Not the index itself, under whatever spelling of its path an earlier emit recorded it (.x, an absolute path).
+      const mine = seq++ === (last.get(h.index) || {}).seq && path.resolve(h.index) !== path.resolve(name) && users[h.index];
+      if (!mine) continue;
+      let u; try { u = unpackUses(line); } catch { continue; }
+      forgetUser(view, h.index);
+      creditFrom(view, h.index, u);
+      if (has(h.index)) credited.push(h.index);
+      continue;
+    }
+    header = headerOf(line);
+  }
+  const checked = Object.keys(users).filter((ix) => ix !== name && last.has(ix));
+  return { credited, checked };
 }
 
 export function doEmitCatalogMulti(indexPaths, args) {
@@ -508,11 +610,11 @@ export function doEmitCatalogMulti(indexPaths, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
   let failures = 0;
   const report = [];
-  const options = { allHeaders: !!args.all_headers, asPlatform: !!args.as_platform };
+  const options = emitOptions(args);
   // The catalog and its uses file name each other: a record counts only for the catalog it was written beside.
   // A catalog made again some other way (a single-index emit with --catalog-replace, a merge, a copy of another
   // file) has no such name, or another, and every index is then read.
-  catalog.usesRun ||= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  catalog.usesRun ||= newUsesRun();
   const creditedBefore = catalog.usesCredited || null;
   const recorded = recordedUses(usesFile, catalog.usesRun);
   const ran = new Set();     // the indexes of this run whose imports are on record: read now, or read before and unchanged
@@ -569,7 +671,7 @@ export function doEmitCatalogMulti(indexPaths, args) {
       if (!mine) continue;
       let u;
       try { u = unpackUses(line); } catch (e) { failures++; unread++; process.stderr.write(`[multi-index] the record of '${h.index}' in ${usesFile} does not read (${e.message}); its uses are not credited. Delete that file and run again.\n`); continue; }
-      annotateUsedBy(catalog, h.index, u.rows, { javaFileLibrary: new Map(u.javaFileLibrary), jsFileLibrary: new Map(u.jsFileLibrary), cUses: u.cUses, namedUses: u.namedUses, jsMembersDone: true });
+      creditFrom(catalog, h.index, u);
       recordUser(catalog, h.index, h.stamp);
       credited.add(h.index);
       continue;

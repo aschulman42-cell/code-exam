@@ -25,7 +25,7 @@
 
 import path from 'path';
 import { extractImports, extractPythonImports } from './imports.js';
-import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from './exports.js';
+import { extractExports, resolveModuleFile, findDefLine, extractDunderAll, buildFileMap as pythonFileMap } from './exports.js';
 import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
 import { extractJsExports, jsCatalogEntries, annotateUsedByJs, isJsEntry, jsExportKeys, withJsMembers } from './exports-js.js';
 import { cCatalogEntries, annotateUsedByC, isCEntry, cExportKeys, classifyCAgainstCatalog } from './exports-c.js';
@@ -34,9 +34,7 @@ import { namedCatalogEntries, annotateUsedByNamed, isNamedEntry, namedExportKeys
 export const norm = (fp) => fp.replace(/\\/g, '/');
 
 export function buildFileMap(index) {
-  const map = new Map();
-  for (const fp of index.fileLines.keys()) map.set(norm(fp).toLowerCase(), fp);
-  return map;
+  return pythonFileMap(index);      // one map for both modules: paths as stored, and as imported (exports.js importDirs)
 }
 
 /**
@@ -260,8 +258,41 @@ export function recordedByOldReader(catalog) {
   return { libraries, users, indexes, sitesOnly, sitesOnlyIndexes };
 }
 
+/**
+ * The Python libraries of a catalog that are named after an archive: every package of theirs has the archive in
+ * its label (`pytorch-with-gpu.zip!pytorch-main.torch`). Written before 2026-12-31, when a library was named by
+ * where its files were found; nothing imports such a name, so it shows no user. Some are right to be so named
+ * still (a repository's loose scripts), which is why this is said only of libraries holding a package that
+ * has its own `__init__` (tier A or B names: declared or promoted need one).
+ */
+export function archiveNamedLibraries(catalog) {
+  const out = [];
+  for (const [key, e] of Object.entries((catalog && catalog.libraries) || {})) {
+    if (!e || (e.language && e.language !== 'python') || e.namedAsImported) continue;
+    const labels = Object.keys(e.packages || {});
+    if (!labels.length || !labels.every((l) => l.includes('!'))) continue;
+    const real = labels.some((l) => Object.values(e.packages[l] || {}).some((r) => r && (r.tier === 'declared' || r.tier === 'promoted')));
+    if (real) out.push(key);
+  }
+  return out.sort();
+}
+
 /** One line for a reader of such a catalog, or null when all of it is current. */
-export function oldReaderNote(catalog, { file = 'the catalog' } = {}) {
+export function oldReaderNote(catalog, opts = {}) {
+  const lines = [oldReaderNoteOnly(catalog, opts)];
+  const arch = archiveNamedLibraries(catalog);
+  if (arch.length) {
+    const indexes = [...new Set(arch.map((l) => catalog.libraries[l].index).filter(Boolean))].sort();
+    const few = (a, n = 6) => a.slice(0, n).join(', ') + (a.length > n ? ', and ' + (a.length - n) + ' more' : '');
+    lines.push('note: ' + arch.length + ' Python librar' + (arch.length === 1 ? 'y' : 'ies') + ' in ' + (opts.file || 'the catalog') + ' ' + (arch.length === 1 ? 'is' : 'are') +
+      ' named after the archive ' + (arch.length === 1 ? 'it was' : 'they were') + ' found in (' + few(arch, 3) + '), as catalogs were written before 2026-12-31.' +
+      ' Nothing imports such a name, so ' + (arch.length === 1 ? 'it shows' : 'they show') + ' no user. Emit again to name them as imported: ' + few(indexes));
+  }
+  const said = lines.filter(Boolean);
+  return said.length ? said.join('\n') : null;
+}
+
+function oldReaderNoteOnly(catalog, { file = 'the catalog' } = {}) {
   const { libraries, users, indexes, sitesOnly, sitesOnlyIndexes } = recordedByOldReader(catalog);
   const total = Object.keys(catalog.libraries || {}).length;
   const few = (a, n = 6) => a.slice(0, n).join(', ') + (a.length > n ? ', and ' + (a.length - n) + ' more' : '');
@@ -300,6 +331,7 @@ export function buildCatalogEntry(index, { language = 'python', indexName = null
   const ensure = (lib) => (libs[lib] ||= {
     language, index: idx, insidePackage: ctx.roots.insidePackage,
     importsReader: IMPORTS_READER,
+    namedAsImported: true,           // since 2026-12-31 (exports.js importDirs); an entry without it may be named after an archive
     exportCount: 0, packages: {},
   });
 

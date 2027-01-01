@@ -204,8 +204,10 @@ describe('--show-own-use', () => {
     const src = read('src', 'commands', 'exports.js');
     assert.equal((src.match(/loadUsedByCatalog\(args\.used_by, ownUseOption\(index, args\)\)/g) || []).length, 4);
     assert.match(read('src', 'commands', 'exports-named.js'), /deps\.loadUsedByCatalog\(args\.used_by, deps\.ownUseOption/);
-    assert.deepEqual(ownUseOption({ indexPath: '.x' }, {}), { hideOwnUseOf: '.x' });
-    assert.deepEqual(ownUseOption({ indexPath: '.x' }, { show_own_use: true }), { hideOwnUseOf: null });
+    // ofIndex, index: the index being listed, for a catalog it was never written into (2026-12-31).
+    const x = { indexPath: '.x' };
+    assert.deepEqual(ownUseOption(x, {}), { hideOwnUseOf: '.x', ofIndex: '.x', index: x, allHeaders: false });
+    assert.deepEqual(ownUseOption(x, { show_own_use: true }), { hideOwnUseOf: null, ofIndex: '.x', index: x, allHeaders: false });
   });
 
   // An index of two packages, one importing the other: its own provider. And an app that imports one of them.

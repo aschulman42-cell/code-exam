@@ -351,6 +351,23 @@ plainly:
     answered by a whole tree; 44 of those names are in two SDK folders and are reported
     ambiguous. Not measured: any platform other than these two; how often a same-named
     header from elsewhere is wrongly counted.
+- **A Python library under an archive or wrapper folder is named as imported, with these
+  gaps** (since 2026-12-31; before, it was named after the archive and no import matched it:
+  on a catalog of 169 indexes, 87 of 633 Python libraries, none with a user).
+  - A package whose `__init__.py` is empty is not seen as a package (the index holds no
+    empty files) and keeps the archive in its name.
+  - A wrapper folder whose name could be imported, with no archive (`myrepo/pkg` indexed
+    from above `myrepo`), is not taken off: it cannot be told from a namespace package.
+  - Two repositories that each hold a package `utils` both provide a library `utils`. The
+    catalog keeps one, and an unrelated `import utils` elsewhere is credited to it. This was
+    so before for indexes with no wrapper; there are now more such names.
+  - Other languages were checked on the same catalog and are not affected: Java/Kotlin,
+    JS/TS, Rust, C# and Scala match by a declared name. A Go, Swift or Objective-C library
+    with an archive in its name is one with no manifest in the index.
+  - **Go below its `go.mod`:** an index of a folder under the module root (or one built
+    before `go.mod` was taken into indexes, as those of June 2026 were) names each library by
+    folder. An import is then matched only to the one folder whose last two path segments
+    end the import path, so a package one folder deep in the index finds no user.
 - **Go exports are read by the language's own rule, with these gaps** (since 2026-12-27) —
   a module is a `go.mod`, a package is a directory, an exported name starts with a capital
   letter, and an import is joined to the names the importing file selects (`pkg.Name`).

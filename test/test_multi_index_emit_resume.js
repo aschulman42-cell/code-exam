@@ -174,10 +174,12 @@ describe('a multi-index emit on three small indexes', () => {
 
   it('a catalog made again some other way does not take the old uses file as its own', () => {
     emit('all.lst', 'swap.json');
-    // A single-index emit that starts the catalog from nothing: the uses file is left, and is no longer this catalog's.
+    // A single-index emit that starts the catalog from nothing starts the uses file from nothing too (since
+    // 2026-12-31 it keeps its own index's imports there): the other two indexes' old records are gone.
     ok(ce('--index-path', '.lib', '--exports', '--emit-catalog', 'swap.json', '--catalog-replace'));
     const err = emit('all.lst', 'swap.json');
-    assert.doesNotMatch(err, /not read again/);
+    assert.match(err, /1 of 3 indexes had been read before/);
+    assert.match(err, /\(3\/3\) \.lib: read [^\n]* not read again/);
     assert.match(err, /\(1\/3\) \.app\n/);
     assert.equal(norm(at('swap.json')).replace(/"mtimeMs":\d+/g, ''), norm(at('whole.json')).replace(/"mtimeMs":\d+/g, ''));
     // And from then on it is: the records of the run just made count.

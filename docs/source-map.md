@@ -117,7 +117,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/exports-scala.js` — Scala for the export catalog: Maven modules, packages, top-level types, and the join by import, Java files' imports of Scala types included
 - `src/core/exports-swift.js` — Swift for the export catalog: modules from Package.swift targets, public and open top-level names, and the join by import statement
 - `src/core/exports-js.js` — reads the packages a JavaScript or TypeScript index declares (package.json, its exports map, and what each entry file exports) and joins imports to them
-- `src/core/exports.js` — reads a Python package's declared API (__all__, export decorators, __init__ re-exports) into A/B/C tiers
+- `src/core/exports.js` — reads a Python package's declared API (__all__, export decorators, __init__ re-exports) into A/B/C tiers; names a package as it is imported, with the archive or wrapper folder it was found under taken off (importDirs)
 - `src/core/extension-census.js` — unions archive-internal and on-disk skips into the "present but not indexed" extension report
 - `src/core/filter-match.js` — one predicate for GUI/CLI filters: substring by default, /pattern/flags for opt-in regex
 - `src/core/funcstr-corpus.js` — loads external funcstr-hash dumps as a DF corpus, labeling functions common / rare-shared / novel
