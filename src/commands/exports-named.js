@@ -156,7 +156,7 @@ export function doNamedExports(index, args, { d, x }, scope, deps) {
   let lookup = null; let usedByNotes = []; let when = () => '';
   if (args.used_by) {
     let cat;
-    try { cat = deps.loadUsedByCatalog(args.used_by); }
+    try { cat = deps.loadUsedByCatalog(args.used_by, deps.ownUseOption ? deps.ownUseOption(index, args) : undefined); }
     catch (e) { console.log(`Error: ${e.message}`); return; }
     lookup = makeNamedUsedByFor(cat, d, index.indexPath);
     usedByNotes = deps.carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));

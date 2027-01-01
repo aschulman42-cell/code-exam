@@ -28,7 +28,7 @@ import { doNamedExports, namedScoped, saySummary, finishSummary, printTips } fro
 import { extractBinaryExports } from '../core/exports-binary.js';
 import { makeFilterMatcher } from '../core/filter-match.js';
 import { CodeSearchIndex } from '../core/CodeSearchIndex.js';
-import { buildCatalogEntry, mergeCatalog, annotateUsedBy, buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote, mergeCatalogFiles, splitJsonDocuments } from '../core/import-join.js';
+import { stripOwnUse, buildCatalogEntry, mergeCatalog, annotateUsedBy,buildJoinContext, forgetUser, recordUser, carriedUsers, CATALOG_VERSION, NO_DEFINITION, oldReaderNote, mergeCatalogFiles, splitJsonDocuments } from '../core/import-join.js';
 
 const CAP = 50;  // same default + explicit --max-results override as census
 
@@ -149,13 +149,26 @@ export function mergedCatalogNotes(read) {
 }
 
 /** Load + version-check a who-uses catalog for reading. Throws on bad input. */
-export function loadUsedByCatalog(file) {
+const ownUseSaid = new Set();
+export function loadUsedByCatalog(file, { hideOwnUseOf = null } = {}) {
   let read;
   try { read = readCatalogSpec(file); }
   catch (e) { throw new Error(`--used-by catalog: ${e.message}`); }
   for (const l of mergedCatalogNotes(read)) process.stderr.write(`[catalog] ${l}\n`);
+  // hideOwnUseOf: the index whose own use is left out of "used by" (the default of --exports --used-by).
+  if (hideOwnUseOf) {
+    const n = stripOwnUse(read.catalog, hideOwnUseOf);
+    // Said once a run: an index in several languages reads the catalog once for each.
+    if (n && !ownUseSaid.has(`${file}\n${hideOwnUseOf}`)) {
+      ownUseSaid.add(`${file}\n${hideOwnUseOf}`);
+      process.stderr.write(`[used-by] ${n} use${n === 1 ? '' : 's'} by ${hideOwnUseOf} of its own names ${n === 1 ? 'is' : 'are'} left out; --show-own-use counts ${n === 1 ? 'it' : 'them'}.\n`);
+    }
+  }
   return read.catalog;
 }
+
+/** What the five --used-by listings pass to loadUsedByCatalog: own use is hidden unless --show-own-use. */
+export const ownUseOption = (index, args) => ({ hideOwnUseOf: args.show_own_use ? null : index.indexPath });
 
 /**
  * --merge-catalogs <a.json+b.json | @list> --emit-catalog <out>: write one catalog
@@ -319,6 +332,21 @@ function markPlatform(built, args, name) {
 `);
 }
 
+/**
+ * What one index's emit did to the catalog, as two lines: [its exports written, its imports recorded].
+ * A library is counted as used when any name of it carries a credit to this index.
+ */
+export function emitDidLines(catalog, name, nBuilt) {
+  const credited = (o) => !!o && typeof o === 'object' && (Object.prototype.hasOwnProperty.call(o, name) || Object.values(o).some(credited));
+  const libs = Object.values(catalog.libraries || {});
+  const used = libs.filter((l) => credited(l.usedBy)).length;
+  return [
+    `exports: ${nBuilt} librar${nBuilt === 1 ? 'y' : 'ies'} of ${name} written (what it offers)`,
+    `imports: ${name} recorded as a user of ${used} of the ${libs.length} libraries in the file (what "used by" shows)` +
+      (used ? '' : '; it imports no name of any of them'),
+  ];
+}
+
 export function doEmitCatalog(index, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
   const name = index.indexPath;
@@ -338,6 +366,10 @@ export function doEmitCatalog(index, args) {
   const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
   const oldNote = oldReaderNote(catalog, { file: args.emit_catalog });
   for (const l of [...lines, ...nameNotes(report, catalog, ran), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[emit-catalog] ${l}\n`);
+  // The two things an emit does, said as two lines (2026-12-31): the second was known only from a "carried
+  // who-uses data" note about other indexes. The side asked for is said first.
+  const did = emitDidLines(catalog, name, Object.keys(built || {}).length);
+  for (const l of (args.imports === true && !args._explicit.has('exports') ? [did[1], did[0]] : did)) process.stderr.write(`[emit-catalog] ${l}\n`);
   process.stderr.write(`[emit-catalog] wrote ${args.emit_catalog}\n`);
   emitTips('--multi-index <listfile> --exports --emit-catalog <file>, then --exports --used-by <file>, shows who imports each name.');
 }
@@ -350,6 +382,17 @@ function emitTips(whoUses) {
 
 /** Multi-index emit, called from index.js's --multi-index divert: reduce all
  *  indexes into ONE catalog file. Returns failure count. */
+/** Write a catalog whole or not at all (a temporary file, then a rename), so a stopped run leaves the last
+ *  complete file and never half of one. Returns the bytes written. */
+export function writeCatalogFile(file, catalog) {
+  const text = JSON.stringify(catalog, null, 1);
+  const tmp = `${file}.writing`;
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+  return Buffer.byteLength(text);
+}
+const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
 export function doEmitCatalogMulti(indexPaths, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
   let failures = 0;
@@ -369,6 +412,11 @@ export function doEmitCatalogMulti(indexPaths, args) {
       // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
       const javaFileLibrary = extractJavaExports(idx).fileLibrary;
       const jsFileLibrary = extractJsExports(idx).fileLibrary;   // likewise, its own packages
+      // The file grows as the run goes (2026-12-31): the libraries so far are written after each index, so a
+      // long run shows its progress and a stopped one leaves a catalog that reads. Who uses what waits for the
+      // end, when every provider is known; until then the file keeps whatever credits it came in with.
+      const bytes = writeCatalogFile(args.emit_catalog, catalog);
+      process.stderr.write(`[multi-index]   ${Object.keys(catalog.libraries || {}).length} libraries so far, written to ${args.emit_catalog} (${sizeText(bytes)})${i === 0 && indexPaths.length > 1 ? '; who uses what is added at the end, once every index has been read' : ''}\n`);
       perIndex.push({ indexName: p, rows: withJsMembers(idx, extractImports(idx).rows).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary, cUses: cUses(idx), namedUses: namedUses(idx) });
     } catch (err) {
       failures++;
@@ -383,9 +431,9 @@ export function doEmitCatalogMulti(indexPaths, args) {
   for (const { indexName } of perIndex) forgetUser(catalog, indexName);
   for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu, jsMembersDone: true }); recordUser(catalog, indexName, stamp); }
 
-  fs.writeFileSync(args.emit_catalog, JSON.stringify(catalog, null, 1));
+  writeCatalogFile(args.emit_catalog, catalog);
   catalogSummary(catalog);
-  const withUsers = Object.values(catalog.libraries).filter(l => l.usedBy && Object.keys(l.usedBy).length).length;
+  const withUsers =Object.values(catalog.libraries).filter(l => l.usedBy && Object.keys(l.usedBy).length).length;
   process.stderr.write(`[multi-index] who-uses provenance on ${withUsers} librar${withUsers === 1 ? 'y' : 'ies'}; catalog written to ${args.emit_catalog}\n`);
   const ran = new Set(perIndex.map((x) => x.indexName));
   const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
@@ -572,7 +620,7 @@ export function doExports(index, args) {
   if (showJava) { gap(); doJavaExports(index, args, java, scope, run); }
   if (showJs) { gap(); doJsExports(index, args, js, scope, run); }
   if (showC) { gap(); doCExports(index, args, c, scope, run); }
-  const namedDeps = { loadUsedByCatalog, carriedNotes, oldReaderNote, formatUsers: formatJavaUsers, run };
+  const namedDeps = { loadUsedByCatalog, ownUseOption, carriedNotes, oldReaderNote, formatUsers: formatJavaUsers, run };
   named.forEach((m, i) => { if (!(narrowed && namedN[i] === 0 && any)) { gap(); doNamedExports(index, args, m, scope, namedDeps); } });
   finishSummary(run);
   if (!narrowed) { const old = binariesWithoutTablesLine(index); if (old) { gap(); console.log(old); } }
@@ -642,7 +690,7 @@ function doJsExports(index, args, js, scope, run) {
   let lookup = null; let usedByNotes = []; let when = () => '';
   if (args.used_by) {
     let cat;
-    try { cat = loadUsedByCatalog(args.used_by); }
+    try { cat = loadUsedByCatalog(args.used_by, ownUseOption(index, args)); }
     catch (e) { console.log(`Error: ${e.message}`); return; }
     lookup = makeJsUsedByFor(cat);
     usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));
@@ -743,7 +791,7 @@ function doPythonExports(index, args, { records, packages }, scope, run) {
   let usedByNotes = [];
   if (args.used_by) {
     let cat;
-    try { cat = loadUsedByCatalog(args.used_by); }
+    try { cat = loadUsedByCatalog(args.used_by, ownUseOption(index, args)); }
     catch (e) { console.log(`Error: ${e.message}`); return; }
     const lookup = makeUsedByFor(cat, index);
     // Credits are as of each index's own last emit; say which of them may be out of date.
@@ -930,7 +978,7 @@ function doJavaExports(index, args, java, scope, run) {
   let usedByFor = null; let usedByNotes = [];
   if (args.used_by) {
     let cat;
-    try { cat = loadUsedByCatalog(args.used_by); }
+    try { cat = loadUsedByCatalog(args.used_by, ownUseOption(index, args)); }
     catch (e) { console.log(`Error: ${e.message}`); return; }
     const lookup = makeJavaUsedByFor(cat);
     usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));
@@ -1093,7 +1141,7 @@ function doCExports(index, args, c, scope, run) {
   let lookup = null; let usedByNotes = []; let when = () => '';
   if (args.used_by) {
     let cat;
-    try { cat = loadUsedByCatalog(args.used_by); }
+    try { cat = loadUsedByCatalog(args.used_by, ownUseOption(index, args)); }
     catch (e) { console.log(`Error: ${e.message}`); return; }
     lookup = makeCUsedByFor(cat, index.indexPath);
     usedByNotes = carriedNotes(cat, new Set(), { file: args.used_by }).lines.filter((l) => l.startsWith('note:'));

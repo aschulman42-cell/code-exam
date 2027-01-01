@@ -35,7 +35,7 @@ import { makeFilterMatcher } from './core/filter-match.js';
 import { chatSessionOptions, ggufContextOptions, stripLocalArtifacts, draftCloud, getLlamaShared, isNoBinaryError, NO_BINARY_MESSAGE } from './core/llm-runner.js';
 import { extractExports } from './core/exports.js';
 import { extractImports, bomReport, reachedWithoutImport, reachedLine, servedRoutes, routesLine } from './core/imports.js';
-import { catalogState, importsCatalogList, noUsersLine } from './core/gui-catalog.js';
+import { catalogState, importsCatalogList, exportsCatalogList, noUsersLine, withoutSelfUse } from './core/gui-catalog.js';
 import { catalogPlatformClassifier } from './core/import-join.js';
 import { loadMechanismsIndex, saveMechanismsIndex, describedByPhrase, filterRecords, foldRecords, notBuiltLine, describeStepLine, formatMechanismsToc, sentencePastFileName, candidateCount, estimateBuildMinutes, sentenceNamesSubject, filterMatches, matchNote, orderEntries, listingGroup, withoutTestEntries, LISTING_ORDERS, DEFAULT_LISTING_ORDER, TEXT_LISTING_ORDERS, SIMILARITY_ORDER, mechanismsPath } from './core/mechanisms-index.js';
 import { similarityOrderFor, noSimilarityOrder } from './core/carve.js';
@@ -3578,6 +3578,26 @@ routes['/api/exports'] = (req, res) => {
   const q = parseQuery(req.url);
   const index = mgr.get(q.index);
   if (!index) return errorResponse(res, 'No index loaded', 404);
+  // own=1 (the page's "Show own use" box; --show-own-use on the command line): also the index as a user of its own names.
+  jsonResponse(res, exportsPayload(index, { ...q, noSelf: q.own !== '1' }));
+};
+
+// The exports set against the server's catalog: the packages of this index that some index of the catalog
+// imports, with the names used and by whom (what --exports --used-by <catalog> shows, across the whole index).
+// The pair of /api/imports-catalog: exports against other indexes' imports, where that one is imports against
+// other indexes' exports. Built from the rows of /api/exports, so the two lists cannot disagree.
+routes['/api/exports-catalog'] = (req, res) => {
+  const q = parseQuery(req.url);
+  const index = mgr.get(q.index);
+  if (!index) return errorResponse(res, 'No index loaded', 404);
+  const cs = catalogState(exportsCatalog, serverArgs.catalogPath);
+  const showOwnUse = q.own === '1';
+  const all = exportsCatalog ? exportsPayload(index, { filter: q.filter, max: 1000000, noSelf: !showOwnUse }) : null;
+  jsonResponse(res, exportsCatalogList(all, cs, { max: safeMax(q.max, 500), showOwnUse }));
+};
+
+// The body of /api/exports, apart so /api/exports-catalog reads the same rows.
+function exportsPayload(index, q) {
   const { records: pyRecords, packages, pyFiles } = extractExports(index);
   // Java/Kotlin (exports-catalog-beyond-python): the same rows, a package per
   // Java package. A public type marked as not the stable API is tier 'R'
@@ -3594,7 +3614,7 @@ routes['/api/exports'] = (req, res) => {
   // namespace, a row per name the language says is exported. One under an internal/
   // directory, or otherwise marked as not for outside use, is tier 'R' with its marker.
   const nm = namedRecords(index);
-  if (pyFiles === 0 && java.javaFiles === 0 && js.packages.length === 0 && cx.records.length === 0 && nm.length === 0) return jsonResponse(res, { total: 0, instances: 0, exports: [], legend: [], pyFiles: 0, javaFiles: 0, jsPackages: 0, cHeaders: 0 });
+  if (pyFiles === 0 && java.javaFiles === 0 && js.packages.length === 0 && cx.records.length === 0 && nm.length === 0) return { total: 0, instances: 0, exports: [], legend: [], pyFiles: 0, javaFiles: 0, jsPackages: 0, cHeaders: 0 };
   const records = [...pyRecords, ...java.records.map((r) => ({ ...r, java: true })), ...js.records.map((r) => ({ ...r, js: true })), ...cx.records.map((r) => ({ ...r, c: true })), ...nm];
 
   const match = q.filter ? makeFilterMatcher(q.filter) : null;
@@ -3630,12 +3650,15 @@ routes['/api/exports'] = (req, res) => {
   // #166: per-(package, name) used-by lookup, built once per request from the
   // CLI-supplied catalog (reuses the exact CLI --used-by resolution). Null when
   // no catalog was passed at startup — the column then never renders.
-  const usedByFor = exportsCatalog ? makeUsedByFor(exportsCatalog, index) : null;
-  const javaUsedByFor = exportsCatalog && java.javaFiles ? makeJavaUsedByFor(exportsCatalog) : null;
-  const jsUsedByFor = exportsCatalog && js.packages.length ? makeJsUsedByFor(exportsCatalog) : null;
-  const cUsedByFor = exportsCatalog && cx.records.length ? makeCUsedByFor(exportsCatalog, index.indexPath) : null;
+  // q.noSelf (the "who uses" list): an index's use of its own names is left out. A user is named by its index,
+  // or as "index :: one of its libraries"; either is this index when the index part is this index's path.
+  const noSelf = (fn) => (!fn || !q.noSelf ? fn : (...a) => { const u = fn(...a); return u ? withoutSelfUse(u, index.indexPath) : u; });
+  const usedByFor = noSelf(exportsCatalog ? makeUsedByFor(exportsCatalog, index) : null);
+  const javaUsedByFor = noSelf(exportsCatalog && java.javaFiles ? makeJavaUsedByFor(exportsCatalog) : null);
+  const jsUsedByFor = noSelf(exportsCatalog && js.packages.length ? makeJsUsedByFor(exportsCatalog) : null);
+  const cUsedByFor = noSelf(exportsCatalog && cx.records.length ? makeCUsedByFor(exportsCatalog, index.indexPath) : null);
   const namedUsedByFor = {};
-  if (exportsCatalog && nm.length) for (const d of NAMED) namedUsedByFor[d.id] = makeNamedUsedByFor(exportsCatalog, d, index.indexPath);
+  if (exportsCatalog && nm.length) for (const d of NAMED) namedUsedByFor[d.id] = noSelf(makeNamedUsedByFor(exportsCatalog, d, index.indexPath));
 
   const max = safeMax(q.max, 500);
   const pkgLabels = [...byPkg.keys()].sort();
@@ -3724,7 +3747,7 @@ routes['/api/exports'] = (req, res) => {
     }
   }
 
-  jsonResponse(res, {
+  return {
     total: pkgLabels.length,
     instances,
     exports: shown,
@@ -3733,8 +3756,8 @@ routes['/api/exports'] = (req, res) => {
     // For the languages the index holds, whatever the filter leaves in the list.
     legend: exportsLegend({ py: pyRecords.length > 0, java: java.records.length > 0, js: js.records.length > 0, c: cx.records.length > 0, named: new Set(nm.map((r) => r.named)) }),
     noteMark: EXPORTS_NOTE_MARK,
-  });
-};
+  };
+}
 
 // #162 (2a) Imports accordion — the "consumes" ledger beside Exports'
 // "offers". Single-index import census grouped by top-level library; each
@@ -3782,7 +3805,7 @@ routes['/api/imports-catalog'] = (req, res) => {
   const q = parseQuery(req.url);
   const index = mgr.get(q.index);
   if (!index) return errorResponse(res, 'No index loaded', 404);
-  jsonResponse(res, importsCatalogList(index, exportsCatalog, serverArgs.catalogPath, { filter: q.filter || null, max: safeMax(q.max, 500) }));
+  jsonResponse(res, importsCatalogList(index, exportsCatalog, serverArgs.catalogPath, { filter: q.filter || null, max: safeMax(q.max, 500), showOwnUse: q.own === '1' }));
 };
 
 // gui-bom-imports-section: the bill of materials as the CLI prints it, one

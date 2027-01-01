@@ -61,7 +61,7 @@ describe('a package with no user in the catalog says so once', () => {
     const l = noUsersLine(6, catalogState(catalog, file));
     assert.match(l, /^← used by: none of these 6 names is imported by the 1 index the catalog counts \(\.js-lib\)\./);
     assert.ok(l.endsWith(ADD_USERS_HOW));
-    assert.match(ADD_USERS_HOW, /--exports --emit-catalog/);
+    assert.match(ADD_USERS_HOW, /--imports --emit-catalog/);
   });
   it('a catalog that records no index says that', () => {
     assert.match(noUsersLine(1, catalogState({ libraries: {} }, 'x.json')), /none of these 1 name is imported by any index: the catalog records no index as a user/);
@@ -137,7 +137,7 @@ describe('the list "Imports against catalog"', () => {
 describe('the command and the list are one function', () => {
   it('doImports prints from joinImportsToCatalog', () => {
     const src = read('src', 'commands', 'imports.js');
-    assert.match(src, /const m = joinImportsToCatalog\(index, catalog, \{ file, filter: args\.filter \}\)/);
+    assert.match(src, /const m = joinImportsToCatalog\(index, catalog, \{ file, filter: args\.filter, showOwnUse: !!args\.show_own_use \}\)/);
     const m = joinImportsToCatalog(app, catalog, { file });
     assert.equal(m.count, 3, 'go, nope and B');
   });

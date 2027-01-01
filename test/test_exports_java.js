@@ -439,7 +439,11 @@ describe('Java exports, end to end on the command line', () => {
       // --used-by: who imports each type, restricted ones included.
       const ub = ok(ce('--index-path', '.acme', '--exports', 'com.acme.media.common', '--used-by', 'cat.json')).stdout;
       assert.match(ub, /Player[\s\S]*used by .*\.kiosk\(1\)/);
-      assert.match(ub, /\.acme :: com\.acme\.media\.ui\(2\)/);
+      // The index's use of its own types is left out since 2026-12-31, and --show-own-use counts it.
+      assert.doesNotMatch(ub, /\.acme :: com\.acme\.media\.ui/);
+      const own = ok(ce('--index-path', '.acme', '--exports', 'com.acme.media.common', '--used-by', 'cat.json', '--show-own-use')).stdout;
+      assert.match(own, /\.acme :: com\.acme\.media\.ui\(2\)/);
+      assert.match(own, /Player[\s\S]*used by .*\.kiosk\(1\)/);
 
       // --imports-from: the live join, which also checks members.
       const jf = ok(ce('--index-path', '.shop', '--imports-from', '.acme')).stdout;

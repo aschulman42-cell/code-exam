@@ -197,7 +197,25 @@ trust them: they are a suggestion and not a finding).
   any, and the **Imports** list with a line counting the hosts the code reaches by URL with
   no import; a click on either opens the list that has the rows (**Client / Server**, **Bill of
   Materials (BOM)**).
-- **Imports against catalog** (since 2026-12-31) is the list beside **Imports**: this index's
+- **The two directions, as four lists** (since 2026-12-31), in this order in the left pane:
+  **Exports** (what the index offers), **Exports against catalog (who uses)**, **Imports**
+  (what it takes), **Imports against catalog (who provides)**. The table of the commands
+  that match is in [`CODEEXAM_IMPORTS_EXPORTS_BOM.md`](CODEEXAM_IMPORTS_EXPORTS_BOM.md),
+  "The two directions".
+- **Exports against catalog (who uses)** lists the packages of this index that some index
+  of the catalog imports, the most-used first: how many of its names have a user, and how
+  many of the catalog's indexes use it (hover for which). Opening a package shows the used
+  names, each with `← used by` and the importing indexes with their site counts; the names
+  nobody uses are counted in the heading and are in **Exports**. Its rows are the **Exports**
+  list's own, so the two agree, and they are what `--exports --used-by <catalog>` prints.
+  An index's use of its own names is left out, here, in **Exports** and in the command (a
+  `node_modules` whose packages import each other is not its own user); likewise **Imports
+  against catalog** leaves out the libraries this index itself provides. The **Show own
+  use** box in the catalog control counts them, in all three lists at once; it is
+  `--show-own-use` on the command line. With no other user at all, it says so, names the indexes the catalog counts, and gives
+  the command that adds one. The catalog control is at its top too. **Exports** ends with a
+  line that leads here.
+- **Imports against catalog (who provides)** is the list beside **Imports**: this index's
   imports joined to an exports catalog, as `--imports <catalog>` prints them, from the same
   function. A row is a catalogued library with the marks on its names (`P`, `N`, `?`, ...);
   opening it shows each name, its mark, where it resolved and its site count in the upper
@@ -219,7 +237,7 @@ trust them: they are a suggestion and not a finding).
   is the right file.
 - **A package nobody in the catalog uses** says so once in its heading (since 2026-12-31):
   "← used by: none of these N names is imported by the K indexes the catalog counts (...)",
-  with how to add an index (`ce --ndx <that index> --exports --emit-catalog <file>`). "Used
+  with how to add an index (`ce --ndx <that index> --imports --emit-catalog <file>`). "Used
   by" knows only the indexes a catalog was written from; before, the heading explained the
   column over rows that showed nothing.
 - The **Exports** list's header reads

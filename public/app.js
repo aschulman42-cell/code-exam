@@ -220,7 +220,7 @@ async function loadSectionData(sectionId, filter = '') {
       }
 
       case 'exports': {   // #153: declared-exports catalog, grouped by package
-        data = await api.listExports({ filter, max: 1000 });
+        data = await api.listExports({ filter, max: 1000, own: state.showOwnUse ? 1 : '' });
         state.sectionData[sectionId] = data.exports;
         renderDrilldownList(content, data.exports, {
           columns: [
@@ -243,7 +243,35 @@ async function loadSectionData(sectionId, filter = '') {
         });
         exportsLegendBlock(content, data);
         alsoLine(content, data.also, 'client-server');
+        // The list names what is offered; who takes it up is the next list (the pair of the line under Imports).
+        alsoLine(content, state.catalog && state.catalog.file
+          ? `Who uses these, by the catalog ${state.catalog.name}: the list "Exports against catalog".`
+          : 'No catalog is set. With one, the list "Exports against catalog" says which of these exports other indexes import.', 'exports-catalog');
         badge.textContent = data.total;
+        break;
+      }
+
+      case 'exports-catalog': {   // the exports that indexes of the server's catalog import: the pair of 'imports-catalog'
+        await refreshCatalogState();
+        data = await api.listExportsCatalog({ filter, max: 1000, own: state.showOwnUse ? 1 : '' });
+        state.sectionData[sectionId] = data.groups;
+        if (data.groups.length) {
+          renderDrilldownList(content, data.groups, {
+            columns: [
+              { get: g => g.package || '(root)', className: 'name clickable', style: 'flex:1;color:var(--text-bright);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0' },
+              { get: g => `${g.users.length} user${g.users.length === 1 ? '' : 's'}  of ${g.names}`, style: 'flex-shrink:0;max-width:140px;font-family:var(--font-mono);font-size:10px;color:var(--text-muted)' },
+            ],
+            countOf: g => g.used,
+            onItemClick: onExportsCatalogPackageClick,
+            title: g => `${g.package || '(root)'}\n${g.used} of its ${g.names} exported name${g.names === 1 ? '' : 's'} ${g.used === 1 ? 'has' : 'have'} a user\nused by: ${g.users.join(', ')}`,
+            footer: data.total > data.groups.length ? `${data.groups.length} of ${data.total} packages shown` : '',
+          });
+        } else {
+          content.innerHTML = '';
+        }
+        content.insertBefore(renderCatalogControl({ onChange: reloadCatalogLists }), content.firstChild);
+        catalogListNotes(content, data);
+        badge.textContent = data.catalog ? data.total : '';
         break;
       }
 
@@ -271,7 +299,7 @@ async function loadSectionData(sectionId, filter = '') {
 
       case 'imports-catalog': {   // the imports joined to the server's catalog: what --imports <catalog> prints, beside the census
         await refreshCatalogState();
-        data = await api.listImportsCatalog({ filter, max: 1000 });
+        data = await api.listImportsCatalog({ filter, max: 1000, own: state.showOwnUse ? 1 : '' });
         state.sectionData[sectionId] = data.groups;
         if (data.groups.length) {
           renderDrilldownList(content, data.groups, {
@@ -886,7 +914,7 @@ function alsoLine(content, text, sectionId) {
 // After the catalog is loaded or cleared from the page: the open lists that read it are loaded again.
 function reloadCatalogLists() {
   const filter = $('#left-filter').value.trim();
-  for (const id of ['imports-catalog', 'exports', 'imports', 'bom']) {
+  for (const id of ['exports', 'exports-catalog', 'imports', 'imports-catalog', 'bom']) {
     const section = document.querySelector(`.accordion-section[data-section="${id}"]`);
     if (section && section.classList.contains('open')) loadSectionData(id, filter);
   }
@@ -914,6 +942,27 @@ function importsCatalogNotes(content, data) {
     }
   }
   content.appendChild(box);
+}
+
+// Under the rows of "Exports against catalog": how many packages and names have a user, or why none has.
+function catalogListNotes(content, data) {
+  const box = h('div', { className: 'list-legend-box' });
+  for (const l of data.catalog ? [...(data.summary || []), ...(data.empty || [])] : [data.hint]) box.appendChild(h('div', { className: 'list-legend', text: l }));
+  content.appendChild(box);
+}
+
+// A package of "Exports against catalog": the names some index imports, each with its users; a click on a row
+// goes to the name's definition. The names nobody uses are counted in the heading and are in the Exports list.
+function onExportsCatalogPackageClick(g) {
+  showPane('middle-top');
+  navPush('middle-top');
+  $('#middle-top-title').textContent = `Exports against catalog: ${g.package || '(root)'}`;
+  renderDrilldownSites($('#middle-top-body'), {
+    header: `${g.package || '(root)'}  ·  ${g.used} of ${g.names} exported name${g.names === 1 ? '' : 's'} ${g.used === 1 ? 'has' : 'have'} a user in the catalog  ·  ${g.unused} with none (the Exports list has them all)  ·  ← used by: the indexes whose code imports the name, with how many sites`,
+    sites: g.items,
+    columns: EXPORT_SITE_COLS_USEDBY,
+    align: 'flex-start',
+  });
 }
 
 // A library of "Imports against catalog": its rows as --imports <catalog> prints them, each a name, its mark and

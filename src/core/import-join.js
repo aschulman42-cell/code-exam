@@ -23,6 +23,7 @@
  * catalog for one index, partitioned by root alias, for `--emit-catalog`.
  */
 
+import path from 'path';
 import { extractImports, extractPythonImports } from './imports.js';
 import { extractExports, resolveModuleFile, findDefLine, extractDunderAll } from './exports.js';
 import { extractJavaExports, javaCatalogEntries, annotateUsedByJava, isJavaEntry } from './exports-java.js';
@@ -690,6 +691,39 @@ export function carriedUsers(catalog, ran) {
   return [...credited].filter((n) => !ran.has(n))
     .map((n) => ({ index: n, recordedAt: null, ...(users[n] || {}) }))
     .sort((x, y) => String(x.recordedAt || '').localeCompare(String(y.recordedAt || '')) || x.index.localeCompare(y.index));
+}
+
+/** The index of a who-uses credit: a user is named by its index alone, or as "index :: one of its libraries". */
+export function userIndexOf(key) {
+  const s = String(key); const at = s.indexOf(' :: ');
+  return at < 0 ? s : s.slice(0, at);
+}
+
+/** Whether a credit's user is this index, however the two paths are written (.x, ./.x, an absolute path). */
+export function isOwnUser(key, indexPath) {
+  return path.resolve(userIndexOf(key)) === path.resolve(String(indexPath || ''));
+}
+
+/**
+ * Own use, hidden by default since 2026-12-31 (--show-own-use, and a checkbox in the GUI, bring it back): take
+ * out of a loaded catalog every who-uses credit whose user is `indexPath` itself, so that "used by" on that
+ * index's exports names other indexes only. An index of many libraries (a node_modules, an SDK) is otherwise
+ * mostly its own user. Changes the catalog object given (a fresh read; nothing is written). Returns how many
+ * credits were taken out.
+ */
+export function stripOwnUse(catalog, indexPath) {
+  let n = 0;
+  const walk = (o) => {
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      if (typeof v === 'number') { if (isOwnUser(k, indexPath)) { delete o[k]; n++; } }
+      else if (v && typeof v === 'object') { walk(v); if (!Object.keys(v).length) delete o[k]; }
+    }
+  };
+  for (const lib of Object.values((catalog && catalog.libraries) || {})) {
+    if (lib && lib.usedBy && typeof lib.usedBy === 'object') walk(lib.usedBy);
+  }
+  return n;
 }
 
 /**

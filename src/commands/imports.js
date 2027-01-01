@@ -356,7 +356,7 @@ export function doImports(index, args) {
   const nCatalogued = Object.keys(catalog.libraries || {}).length;
   _provenanceNote(`[imports] using exports catalog "${file}": ${nCatalogued} librar${nCatalogued === 1 ? 'y' : 'ies'}`);
 
-  const m = joinImportsToCatalog(index, catalog, { file, filter: args.filter });
+  const m = joinImportsToCatalog(index, catalog, { file, filter: args.filter, showOwnUse: !!args.show_own_use });
   const cap = effectiveMaxResults(args, CAP);
   console.log(m.title + '\n');
   console.log(m.summary[0]);
@@ -390,7 +390,7 @@ export function doImports(index, args) {
  *   groups: [{ library, heading, items: [{ glyph, name, detail, siteCount, tag, sites, verboseLines, verdict }] }],
  *   verdicts: [the verdict of each row], own: [lines about this run], unfollowed, nLibs }.
  */
-export function joinImportsToCatalog(index, catalog, { file = '(catalog)', filter = null } = {}) {
+export function joinImportsToCatalog(index, catalog, { file = '(catalog)', filter = null, showOwnUse = false } = {}) {
   const libraries = catalog.libraries || {};
   const libNames = new Set(Object.keys(libraries));
 
@@ -560,6 +560,25 @@ export function joinImportsToCatalog(index, catalog, { file = '(catalog)', filte
   for (const [k] of NAMED_VERDICTS) verdicts[k] ||= [];
   for (const g of named) for (const j of g.items) verdicts[j.verdict].push(j);
 
+  // --- Own use, left out unless asked for (2026-12-31): a library this index itself provides. An index of many
+  // libraries (a node_modules) imports mostly its own, and the question here is who else provides what it takes.
+  // The pair of --used-by leaving out this index as a user of its own names.
+  const ownLeft = { names: 0, libs: new Set() };
+  if (!showOwnUse) {
+    const here = path.resolve(String(index.indexPath));
+    const isOwnLib = (lib) => { const e = libraries[lib]; return !!e && [e.index, ...(e.alsoProvidedBy || [])].some((x) => x && path.resolve(String(x)) === here); };
+    for (const k of Object.keys(verdicts)) {
+      verdicts[k] = verdicts[k].filter((j) => {
+        if (!isOwnLib(j.library)) return true;
+        ownLeft.names++; ownLeft.libs.add(j.library);
+        return false;
+      });
+    }
+  }
+  const ownLeftLine = ownLeft.names
+    ? `${ownLeft.names} name(s) of ${ownLeft.libs.size} librar${ownLeft.libs.size === 1 ? 'y' : 'ies'} this index itself provides were left out (own use); --show-own-use lists them.`
+    : null;
+
   // --- The model: grouped by providing library, then verdict.
   const match = filter ? makeFilterMatcher(filter) : null;
   const all = [...verdicts.resolved, ...verdicts.restricted, ...verdicts.private, ...verdicts.notfound, ...verdicts.bound, ...verdicts.unexposed, ...verdicts.noentry, ...verdicts.ambiguous]
@@ -591,6 +610,7 @@ export function joinImportsToCatalog(index, catalog, { file = '(catalog)', filte
   if (all.length === 0) {
     const empty = [filter
       ? `  No joined names match --filter '${filter}'.`
+      : ownLeftLine ? `  Every catalogued library A imports is one A itself provides. ${ownLeftLine}`
       : nLibs === 1 ? `  The 1 library in ${file} is not imported by A.`
         : `  None of the ${nLibs} libraries in ${file} is imported by A.`];
     const why = !filter ? binariesNeedTablesNote(index, libraries) : null;
@@ -660,7 +680,7 @@ export function joinImportsToCatalog(index, catalog, { file = '(catalog)', filte
   // same for every index, with this run's counts inside it. The paragraphs are in the guide now
   // (docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md, "Reading the marks of --imports and --imports-from"); what is printed is
   // the marks that appear, where they are explained, and under "In this run:" what is particular to this run.
-  const own = [];
+  const own = [ownLeftLine];
   // A row that reads "-> no definition in this index" could be taken for a name that was not found. Said only
   // when such a row is among those listed, so it is about this run.
   if (all.some((j) => j.verdict === 'resolved' && !j.java && !j.js && !j.c && !j.named && j.rec && !j.rec.defSite)) {

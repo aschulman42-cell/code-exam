@@ -82,11 +82,22 @@ CodeExam's repository omitted the Mermaid library that CodeExam's GUI loads from
 (#27 records it, and asks how that list was derived), and the lockfile lists 330 packages the
 code never names.
 
-One hazard in the flag names. `--imports <catalog.json>` and `--imports-from <index>` are
+The options mirror each other since 2026-12-31, and
+[`CODEEXAM_IMPORTS_EXPORTS_BOM.md`](CODEEXAM_IMPORTS_EXPORTS_BOM.md) ("The two directions")
+has the table: `--exports` and `--imports` with no value list what the index offers and what
+it takes; `--exports --used-by <catalog>` says who uses what it offers and `--imports
+<catalog>` who provides what it takes; `--exports --emit-catalog <file>` and `--imports
+--emit-catalog <file>` are one writer, which adds the index to the catalog (its exports as
+libraries, its imports as uses). The GUI has the same four as lists: **Exports**, **Exports
+against catalog**, **Imports**, **Imports against catalog**. `--census-imports` stays: it is
+the listing bare `--imports` prints, and with `--multi-index` it reduces across indexes
+(doing the like for `--multi-index` generally is #15). Both joins leave out the index's use
+of itself unless `--show-own-use` is given.
+
+One thing to keep apart in the names. `--imports <catalog.json>` and `--imports-from <index>` are
 **not** the imports list: they are the cross-index *resolution* joins, which attribute this
 index's imports to the library (indexed separately; Python, Java/Kotlin since 2026-12-26, JavaScript/TypeScript and, at header level, C/C++ since 2026-12-27) that provides each name. The
-census is `--census-imports`; the inventory is `--bom` (**not** Python-only). Renaming `--imports` is a separate
-decision, not made on this page.
+census is `--census-imports`, or `--imports` with no value; the inventory is `--bom` (**not** Python-only).
 
 ## Why dependencies matter to a code examination
 

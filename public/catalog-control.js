@@ -40,11 +40,18 @@ export function renderCatalogControl({ onChange } = {}) {
   const loadBtn = h('button', { className: 'btn-secondary catalog-btn', text: 'Load' });
   const clearBtn = h('button', { className: 'btn-secondary catalog-btn', text: 'Clear', title: 'Hold no catalog' });
   const row = h('div', { className: 'catalog-row' }, [input, browseBtn, loadBtn, clearBtn]);
+  // Own use: this index as a user of its own names, and as the provider of its own imports. Left out by default
+  // (an index of many libraries is mostly its own user); the box is --show-own-use. One setting for both lists.
+  const ownBox = h('input', { type: 'checkbox', className: 'catalog-own-box' });
+  ownBox.checked = !!state.showOwnUse;
+  const ownLabel = h('label', { className: 'list-legend catalog-own', title: 'Left out by default: this index as a user of its own exports (Exports against catalog), and the libraries this index itself provides (Imports against catalog). The same as --show-own-use on the command line.' },
+    [ownBox, ' Show own use (this index using or providing its own names)']);
+  ownBox.addEventListener('change', () => { state.showOwnUse = ownBox.checked; if (onChange) onChange(state.catalog); });
   const browser = h('div', { className: 'catalog-browser' });
   const error = h('div', { className: 'error-msg catalog-error' });
   browser.style.display = 'none';
   error.style.display = 'none';
-  for (const el of [status, users, row, browser, error]) box.appendChild(el);
+  for (const el of [status, users, row, browser, error, ownLabel]) box.appendChild(el);
   // A click in the control is not a click on the list under it.
   box.addEventListener('click', (ev) => ev.stopPropagation());
 
@@ -59,6 +66,7 @@ export function renderCatalogControl({ onChange } = {}) {
     users.title = u.title;
     users.style.display = loaded ? '' : 'none';
     clearBtn.style.display = loaded ? '' : 'none';
+    ownLabel.style.display = loaded ? '' : 'none';
     if (loaded && !input.value) input.value = c.file;
   };
   show(state.catalog);

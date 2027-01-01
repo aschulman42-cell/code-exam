@@ -10,6 +10,7 @@
 ## Contents
 
 <!-- contents:start -->
+- [The two directions](#the-two-directions)
 - [Which report for which question](#which-report-for-which-question)
 - [One dependency can be in four reports](#one-dependency-can-be-in-four-reports)
 - [Reading a row](#reading-a-row)
@@ -18,15 +19,60 @@
 - [What these reports do not see](#what-these-reports-do-not-see)
 <!-- contents:end -->
 
+## The two directions
+
+An index offers names (its exports) and takes names (its imports). Each can be read alone,
+or set against the other side of other indexes. The options and the GUI lists mirror each
+other (since 2026-12-31):
+
+| | Exports: what this index offers | Imports: what this index takes |
+|---|---|---|
+| Alone | `--exports` · GUI **Exports** | `--imports` (the listing of `--census-imports`) · GUI **Imports** |
+| Against other indexes | **who uses** it: `--exports --used-by <catalog>` · GUI **Exports against catalog** | **who provides** it: `--imports <catalog>` (or `--imports-from <index>`) · GUI **Imports against catalog** |
+| Add this index to a catalog | `--exports --emit-catalog <file>` | `--imports --emit-catalog <file>` |
+
+- **One file serves both directions.** A catalog holds, for each index it was written from,
+  what that index exports (its libraries) and what it imports (recorded as uses of the
+  libraries in the file). There is no separate "imports catalog" and "exports catalog".
+- **The two `--emit-catalog` commands are the same writer.** Either adds the index to the
+  file and does both things: writes its exports, and records its imports. The output says
+  both, the side asked for first.
+- **"Used by" knows only the indexes a catalog was written from.** To see that code B uses
+  a name of library A, both must have been added to the file: A for its exports, B for its
+  imports. If B is missing, every name of A reads "none".
+- **A name can have more than one provider.** The join names the library it chose and the
+  others (`also in ...`); for a C/C++ header that several libraries have, it chooses none
+  and marks the row `M` (ambiguous).
+- **Own use is left out, in both directions.** An index of many libraries (a
+  `node_modules`, an SDK) is mostly its own user and its own provider. "Who uses" leaves
+  out this index as a user of its own names, and "who provides" leaves out the libraries
+  this index itself provides; each says how many it left out. `--show-own-use`, or the
+  **Show own use** box in the GUI's catalog control, counts them.
+- **A module imported whole credits no name.** `import chalk from 'chalk'` uses the package
+  and names none of its exports, so no export of chalk gets a user from it.
+
+To see who uses the packages of a `node_modules` index from the code of a project:
+
+```
+ce --ndx .node_modules --exports --emit-catalog cat.json   # the packages: what they offer
+ce --ndx .project --imports --emit-catalog cat.json        # the project: what it takes
+ce --ndx .node_modules --exports web-tree-sitter --used-by cat.json
+    A   Parser      ->  web-tree-sitter/web-tree-sitter.js:3152
+          ← used by .project(1)
+```
+
+In the GUI: `ce --gui --ndx .node_modules --exports-catalog cat.json`, then **Exports against
+catalog**. The option is named for the first use it had; the file is the same catalog.
+
 ## Which report for which question
 
 | Question | Command | GUI list | A row is |
 |---|---|---|---|
 | What does this code load from outside itself, and how do we know? | `--bom` | Bill of Materials (BOM) | a package or header, its class, and the reason for the class |
-| Which imported names are used most? | `--census-imports` | Imports | an imported name, ranked by sites |
+| Which imported names are used most? | `--imports` or `--census-imports` (with `--multi-index`: across indexes) | Imports | an imported name, ranked by sites |
 | What does this library say it offers? | `--exports` | Exports | a name the library exports, with where it is defined |
-| Which of a library's names does this project use, and are they public there? | `--imports-from <index>` or `--imports <catalog>` | | an imported name and a verdict |
-| Who uses this exported name? | `--exports --used-by <catalog>` | | an exported name with its importers |
+| Which of a library's names does this project use, and are they public there? | `--imports-from <index>` or `--imports <catalog>` | Imports against catalog | an imported name and a verdict |
+| Who uses this exported name? | `--exports --used-by <catalog>` | Exports against catalog | an exported name with its importers |
 | What does the code reach by URL, host, environment variable or command? | `--referenced-resources` | Referenced Resources | a string the code points to |
 | Which models does it name or call? | `--models-used` | Models Used | a model and how it is reached |
 | Which HTTP routes does it declare, and which does it call? | `--client-server` | Client / Server | a route or a call |
@@ -420,18 +466,23 @@ about who owns anything.
 
 ## Catalogs in four commands
 
-A catalog is a file of what libraries export, made from one or more indexes, so that
-another index's imports can be judged without the libraries' indexes at hand.
+A catalog is a file of what indexes export and import, made from one or more indexes, so
+that one index's imports or exports can be set against the others' without their indexes at
+hand. See [The two directions](#the-two-directions).
 
 ```
 ce --build-index <library source> --index-path .lib        # 1. index the library
-ce --ndx .lib --exports --emit-catalog lib_cat.json        # 2. write what it exports
-ce --ndx .app --imports lib_cat.json                       # 3. judge the app's imports
-ce --multi-index both.txt --exports --emit-catalog all.json
-ce --ndx .lib --exports --used-by all.json                 # 4. who uses each name
+ce --ndx .lib --exports --emit-catalog cat.json            # 2. add the library to the catalog
+ce --ndx .app --imports cat.json                           # 3. who provides the app's imports
+ce --ndx .app --imports --emit-catalog cat.json            #    add the app to the catalog
+ce --ndx .lib --exports --used-by cat.json                 # 4. who uses each name of the library
 ```
 
-- `ce` is `node src/index.js`. `both.txt` lists index folders, one per line.
+- `ce` is `node src/index.js`.
+- Adding an index (steps 2 and the second line of 3) writes its exports and records its
+  imports, whichever of `--exports` and `--imports` it is given with. Several at once:
+  `--multi-index both.txt --exports --emit-catalog cat.json`, where `both.txt` lists index
+  folders, one per line.
 - Step 2 writes every name of every library of the index, whatever a listing shows.
 - With both indexes on disk, `--imports-from .lib` does step 3 with no file.
 - A catalog can describe a platform: `--as-platform` marks its libraries as the

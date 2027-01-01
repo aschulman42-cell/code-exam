@@ -658,10 +658,12 @@ export function parseArgs() {
     ['copyrights',           'flag',           ['--copyrights']],
     ['exports',              'optional_value', ['--exports']],
     ['imports_from',         'value',          ['--imports-from']],
-    ['imports',              'value',          ['--imports']],
+    // optional_value since 2026-12-31: bare --imports lists the index's imports, as bare --exports lists its exports.
+    ['imports',              'optional_value', ['--imports']],
     ['infrastructure',       'flag',           ['--infrastructure', '--infra']],
     ['emit_catalog',         'value',          ['--emit-catalog']],
     ['catalog_replace',      'flag',           ['--catalog-replace']],
+    ['show_own_use',         'flag',           ['--show-own-use']],
     // bom-classify-from-platform-catalog: catalogue a whole header tree; class --bom's externals from a catalog.
     ['all_headers',          'flag',           ['--all-headers']],
     ['platform_catalog',     'value',          ['--platform-catalog', '--catalog']],
@@ -2014,8 +2016,14 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              one indexed binary exports it. --bom and
                              --census-imports do not count these imports.
                              ELF and Mach-O are not read.
-  --emit-catalog <file>      With --exports (esp. --multi-index): write the
-                             export catalog to a reusable JSON file instead of
+  --emit-catalog <file>      With --exports or --imports (the same writer
+                             from either side; esp. --multi-index): add the
+                             index to the catalog file. It does two things:
+                             writes the index's exports as libraries, and
+                             records the index's imports as uses of the
+                             libraries in the file (what "used by" shows).
+                             The
+                             export catalog is a reusable JSON file, written instead of
                              the console — library-keyed and de-duped (one
                              entry per importable library; overlapping indexes
                              keep the richest copy, others noted in
@@ -2034,6 +2042,14 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              disk since. An index's data is as of its own
                              last emit, so emit it again after a library it
                              uses gains exports.
+  --show-own-use             With --imports <catalog> and --exports --used-by:
+                             also count the index's use of itself. Left out
+                             by default (since 2026-12-31): --imports
+                             <catalog> leaves out the libraries this index
+                             itself provides, and --used-by leaves out this
+                             index as a user of its own names. An index of
+                             many libraries (a node_modules, an SDK) is
+                             otherwise mostly its own user and provider.
   --catalog-replace          With --emit-catalog: overwrite an existing catalog
                              file, where the default merges into it.
   --all-headers              With --exports --emit-catalog, C/C++: catalogue
@@ -2146,6 +2162,11 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              sites there are, and --bom lists them.
                              Honors --filter; -v adds use sites + the
                              unused-exports reverse view.
+  --imports                  With no value: list this index's imports, as
+                             --exports with no value lists its exports (the
+                             listing of --census-imports). With
+                             --emit-catalog <file>: add this index to the
+                             catalog, as --exports --emit-catalog does.
   --imports <catalog.json>   Discovery join (#162): resolve THIS index's
                              imports against a pre-built multi-library catalog
                              (--exports --emit-catalog). Each import is

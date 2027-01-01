@@ -385,8 +385,9 @@ if (args._unknownFlags.length || args._unknownPositionals.length) {
   if (given('merge_catalogs') && (given('exports') || given('catalog_forget'))) {
     bad.push('--merge-catalogs does not go with --exports or --catalog-forget: it reads catalog files and loads no index. Run the other as a second command.');
   }
-  if (given('emit_catalog') && !given('exports') && !given('catalog_forget') && !given('merge_catalogs')) {
-    bad.push(`--emit-catalog <file> goes with --exports: it writes the export catalog to the file in place of the listing. Nothing was written. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog "${args.emit_catalog}"`);
+  // --imports --emit-catalog <file> is the same writer as --exports --emit-catalog <file> (2026-12-31).
+  if (given('emit_catalog') && !given('exports') && args.imports !== true && !given('catalog_forget') && !given('merge_catalogs')) {
+    bad.push(`--emit-catalog <file> goes with --exports or --imports: it adds the index to the catalog file (its exports as libraries, its imports as uses) in place of the listing.${typeof args.imports === 'string' ? ` --imports was given a value (${args.imports}), which reads a catalog; to write one, give --imports no value.` : ''} Nothing was written. Try:  ${exeBase()} --index-path <index> --exports --emit-catalog "${args.emit_catalog}"`);
   }
   if (bad.length) {
     printBanner(process.stderr);
@@ -547,14 +548,15 @@ if (args.multi_index) {
   // Divert to an in-process sequential load → extract → aggregate loop
   // (#156). Census extraction is a cheap line scan, and per-index try/catch
   // inside keeps one bad index from aborting the run.
-  if (args.census_imports) {
+  // Bare --imports is the same listing (2026-12-31), so across indexes it is the same reduction.
+  if (args.census_imports || (args.imports === true && !args.emit_catalog)) {
     const failures = doCensusImportsMulti(indexPaths, args);
     process.exit(failures ? 1 : 0);
   }
 
   // --exports --emit-catalog: reduce all indexes into ONE library-keyed
   // catalog file (#162). Same in-process divert as the census reduction.
-  if (args._explicit.has('exports') && args.emit_catalog) {
+  if ((args._explicit.has('exports') || args.imports === true) && args.emit_catalog) {
     const failures = doEmitCatalogMulti(indexPaths, args);
     process.exit(failures ? 1 : 0);
   }
@@ -1150,7 +1152,12 @@ if (args._explicit.has('exports')) {
   else doExports(index, args);
 }
 if (args.imports_from)                      doImportsFrom(index, args);
-if (args.imports)                           doImports(index, args);
+// --imports with no value (true): the index's imports listed, as bare --exports lists its exports; with
+// --emit-catalog, the catalog writer, as --exports --emit-catalog. With a value: the join against that catalog.
+if (args.imports === true) {
+  if (args.emit_catalog) { if (!args._explicit.has('exports')) doEmitCatalog(index, args); }
+  else if (!args.census_imports) doCensusImports(index, args);
+} else if (args.imports)                    doImports(index, args);
 if (args.infrastructure)                    doInfrastructure(index, args);
 // Standalone --comments-only <target> (#61). The modifier form
 // (--extract X --comments-only) is handled in browse.js — both forms
