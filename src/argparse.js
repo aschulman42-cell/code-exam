@@ -2022,6 +2022,10 @@ DISPLAY / FILTERING (query-time, does not affect index build):
                              writes the index's exports as libraries, and
                              records the index's imports as uses of the
                              libraries in the file (what "used by" shows).
+                             With --multi-index it also keeps each index's
+                             imports in <file>.uses.jsonl, and run again it
+                             reads only indexes that are new or changed (a
+                             stopped run goes on where it stopped).
                              The
                              export catalog is a reusable JSON file, written instead of
                              the console — library-keyed and de-duped (one

@@ -176,7 +176,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `src/commands/dedup.js` — duplicate reporting: file SHA1, function, near, structural, and string-call fingerprint families
 - `src/commands/copyrights.js` — `--copyrights`: the copyright-holder table, presumptive first vs third party, licenses and license documents
 - `src/commands/digest.js` — `--digest` / `--comments-only`: renders mechanical function, class, and file digests with no interpretation
-- `src/commands/exports.js` — `--exports`: tier-marked, definition-resolved export catalog per package; `--emit-catalog` writes it as JSON, after each index of a `--multi-index` run and whole each time (`writeCatalogFile`); `--used-by` reads a catalog without the index's own use unless `--show-own-use`
+- `src/commands/exports.js` — `--exports`: tier-marked, definition-resolved export catalog per package; `--emit-catalog` writes it as JSON, after each index of a `--multi-index` run and whole each time (`writeCatalogFile`), with each index's imports kept beside it so a run can go on (`usesFileOf`, `recordedUses`); `--used-by` reads a catalog without the index's own use unless `--show-own-use`
 - `src/commands/exports-named.js` — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala, Objective-C and Windows binaries (the languages and files that state their own exports)
 - `src/commands/extract_js_from_binary.js` — dispatches a native binary to its bundler-specific JS extractor (Bun today) and prints the result
 - `src/commands/fingerprint.js` — builds string+call-name fingerprints per function (hash and Jaccard) for bundling-resistant matching
@@ -390,6 +390,7 @@ licences, in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).*
 - `test/test_imports_consumer.js` — catalog consumer: `classifyAgainstCatalogEntry`, ancestor walk, `catalogPkgKey`
 - `test/test_imports_exports_bom_doc.js` — `docs/CODEEXAM_IMPORTS_EXPORTS_BOM.md` exists, shows only options `--help` knows, and is linked from the pages that lead to it
 - `test/test_imports_catalog_short_notes.js` — `--imports <catalog>` and `--imports-from` end with three general lines and the run's own lines apart; the per-language text is in the guide
+- `test/test_multi_index_emit_resume.js` — a multi-index catalog emit keeps each index's imports in a file beside the catalog: a stopped run goes on, and memory does not grow with the list
 - `test/test_imports_exports_symmetry.js` — `--imports` mirrors `--exports` (bare lists, `--emit-catalog` writes), and the GUI sets exports against a catalog as it sets imports
 - `test/test_imports_rows_short_reasons.js` — a row of `--imports` or `--imports-from` carries its reason in a few words; the sentence is in the guide and the advice is said once
 - `test/test_imports_exports_bom_tips.js` — the Tip lines of `--bom`, `--census-imports`, `--exports`, `--emit-catalog`, `--imports`, `--imports-from` and `--copyrights`: printed in their case and not otherwise

@@ -482,7 +482,9 @@ ce --ndx .lib --exports --used-by cat.json                 # 4. who uses each na
 - Adding an index (steps 2 and the second line of 3) writes its exports and records its
   imports, whichever of `--exports` and `--imports` it is given with. Several at once:
   `--multi-index both.txt --exports --emit-catalog cat.json`, where `both.txt` lists index
-  folders, one per line.
+  folders, one per line. That form also writes `cat.json.uses.jsonl` beside the catalog: each
+  index's imports, kept so that the same command run again (after a stopped run, or with
+  indexes added to the list) reads only the indexes that are new or have changed.
 - Step 2 writes every name of every library of the index, whatever a listing shows.
 - With both indexes on disk, `--imports-from .lib` does step 3 with no file.
 - A catalog can describe a platform: `--as-platform` marks its libraries as the

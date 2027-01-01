@@ -240,6 +240,8 @@ plainly:
   An index emitted into one file was never checked against a library that only another
   file holds, so after a merge it is not credited with using that library, and `--used-by`
   reads `(none in corpus)` for it. Emitting the index into the merged file fills that in.
+  The uses file a `--multi-index` emit keeps beside its catalog (since 2026-12-31) holds
+  what a merge would need to find those uses, and `--merge-catalogs` does not read it yet.
   When two files hold the same library from the same index with different contents, the
   one recorded later is kept; a file with no recorded date for that index loses to one
   named later on the command line, which is a rule of thumb and is said in the report. A

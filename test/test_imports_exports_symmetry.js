@@ -178,7 +178,7 @@ describe('--multi-index --emit-catalog writes the file as it goes', () => {
     const src = read('src', 'commands', 'exports.js');
     const multi = src.slice(src.indexOf('export function doEmitCatalogMulti'), src.indexOf('export function doCatalogForget'));
     assert.equal((multi.match(/writeCatalogFile\(args\.emit_catalog, catalog\)/g) || []).length, 2, 'once in the loop, once at the end');
-    assert.ok(multi.indexOf('writeCatalogFile') < multi.indexOf('perIndex.push'), 'the first is inside the loop over indexes');
+    assert.ok(multi.indexOf('writeCatalogFile') < multi.indexOf('appendUses('), 'the first is inside the loop over indexes, before that index is put on record');
     assert.match(multi, /who uses what is added at the end, once every index has been read/);
   });
 });

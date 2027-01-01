@@ -1,4 +1,4 @@
-// exports.js — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON, after each index of a --multi-index run and whole each time (writeCatalogFile); --used-by reads a catalog without the index's own use unless --show-own-use
+// exports.js — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON, after each index of a --multi-index run and whole each time (writeCatalogFile), with each index's imports kept beside it so a run can go on (usesFileOf, recordedUses); --used-by reads a catalog without the index's own use unless --show-own-use
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
@@ -16,6 +16,7 @@
  */
 
 import fs from 'fs';
+import zlib from 'zlib';
 import path from 'path';
 import { effectiveMaxResults, capNotice } from '../argparse.js';
 import { extractExports } from '../core/exports.js';
@@ -349,6 +350,7 @@ export function emitDidLines(catalog, name, nBuilt) {
 
 export function doEmitCatalog(index, args) {
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
+  delete catalog.usesCredited;      // a multi-index emit's statement that its credits are complete; no longer so
   const name = index.indexPath;
   const report = [];
   const built = buildCatalogEntry(index, { indexName: name, allHeaders: !!args.all_headers });
@@ -393,49 +395,197 @@ export function writeCatalogFile(file, catalog) {
 }
 const sizeText = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
+/**
+ * CE_EMIT_TRACE=1: before each index of a multi-index emit, one stderr line of what the run is holding — the
+ * heap in use (after a collection when node has --expose-gc), and the size as JSON of the two things that
+ * outlive an index: the catalog, and the imports held for the who-uses pass. For finding what fills the heap.
+ */
+function emitTrace(i, catalog, usesFile) {
+  if (!process.env.CE_EMIT_TRACE) return;
+  if (global.gc) global.gc();
+  const mb = (n) => (n / 1048576).toFixed(1);
+  let cat = -1; try { cat = JSON.stringify(catalog).length; } catch { /* too large to measure this way */ }
+  let uses = 0; try { uses = fs.statSync(usesFile).size; } catch { /* none yet */ }
+  process.stderr.write(`[emit-trace] before=${i + 1} heapMB=${mb(process.memoryUsage().heapUsed)} catalogJsonMB=${mb(cat)} usesFileMB=${mb(uses)} gc=${global.gc ? 'yes' : 'no'}\n`);
+}
+
+/**
+ * The uses file of a catalog written by a multi-index emit: `<catalog>.uses.jsonl`, beside it.
+ *
+ * What it is for. Crediting who uses what needs every provider known, so it runs after the last index. Until
+ * 2026-12-31 each index's imports were held in memory for that (measured on 171 indexes: about 1.1 GB by index
+ * 164, and the run died there). Now they are appended here as each index is read, two lines an index:
+ *
+ *   {"index": <path>, "indexFile": {size, mtimeMs}, "options": {...}, "stamp": {...}}      small, read on every start
+ *   {"usesGz": "<gzip, base64, of {rows, javaFileLibrary, jsFileLibrary, cUses, namedUses}>"}   large, read once, at the end
+ *
+ * and the last pass reads them back one index at a time. The same file is what lets a stopped run go on: an
+ * index with a record here, unchanged on disk and read with the same options, is not read again. A record is
+ * written after the catalog that holds the index's libraries, so a record means the catalog has them. Where an
+ * index is recorded more than once (it changed and was read again), the last record counts. The catalog carries
+ * a name (`usesRun`) that each record repeats, and a record under another name is not this catalog's.
+ */
+export const usesFileOf = (catalogFile) => `${catalogFile}.uses.jsonl`;
+
+/** A file's lines, one at a time, never the whole file: a uses file can be longer than the longest string node allows. */
+export function* linesOf(file) {
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return; }
+  try {
+    const buf = Buffer.allocUnsafe(1 << 20); let parts = []; let n;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      let from = 0;
+      for (;;) {
+        const at = buf.indexOf(10, from);
+        if (at === -1 || at >= n) break;
+        parts.push(Buffer.from(buf.subarray(from, at)));
+        yield Buffer.concat(parts).toString('utf8');
+        parts = []; from = at + 1;
+      }
+      if (from < n) parts.push(Buffer.from(buf.subarray(from, n)));
+    }
+    if (parts.length) yield Buffer.concat(parts).toString('utf8');
+  } finally { fs.closeSync(fd); }
+}
+
+// The uses line is gzip, base64: the rows are many and small and repeat their file paths (measured on seven
+// indexes: 76.9 MB as plain JSON). Nothing is left out of them.
+const isUsesLine = (line) => line.startsWith('{"usesGz":"') && line.endsWith('"}');
+const packUses = (uses) => `{"usesGz":"${zlib.gzipSync(Buffer.from(JSON.stringify(uses))).toString('base64')}"}`;
+const unpackUses = (line) => JSON.parse(zlib.gunzipSync(Buffer.from(line.slice(11, -2), 'base64')).toString('utf8'));
+const headerOf = (line) => { if (!line.startsWith('{"index":')) return null; try { const h = JSON.parse(line); return h && typeof h.index === 'string' ? h : null; } catch { return null; } };
+
+/** The indexes a uses file records: Map(index -> { indexFile, options, stamp, seq }), the last complete record of each. */
+export function recordedUses(usesFile, run = null) {
+  const out = new Map(); let pending = null; let seq = 0;
+  for (const line of linesOf(usesFile)) {
+    if (pending && isUsesLine(line)) { if (run === null || pending.run === run) out.set(pending.index, { ...pending, seq }); seq++; pending = null; continue; }
+    pending = headerOf(line);      // a header with no uses line after it (a run stopped between the two) is dropped
+  }
+  return out;
+}
+
+/** Append one index's record. `fresh` is false once this run has written to the file, when it is known to end in a newline. */
+function appendUses(usesFile, header, uses) {
+  let lead = '';
+  try { const st = fs.statSync(usesFile); if (st.size) { const fd = fs.openSync(usesFile, 'r'); const b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, st.size - 1); fs.closeSync(fd); if (b[0] !== 10) lead = '\n'; } } catch { /* no file yet */ }
+  fs.appendFileSync(usesFile, `${lead}${JSON.stringify(header)}\n${packUses(uses)}\n`);
+}
+
+const sameIndexFile = (a, b) => !!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs;
+const sameOptions = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
+
+/**
+ * Read one index for a multi-index emit: its libraries into `catalog`, and what the who-uses pass needs from it
+ * as the return value. A function of its own so that the index is let go when it returns; inline in the loop it
+ * stayed in memory until the next index had been read (measured 2026-12-31: a 2.4 GB index still held while the
+ * next one loaded, which with the held imports passed node's 4 GB). Returns null for an index that does not load.
+ */
+function readOneForEmit(p, args, catalog, report) {
+  const idx = new CodeSearchIndex({ indexPath: p });
+  if (idx.files.size === 0) return null;
+  const built = buildCatalogEntry(idx, { indexName: p, allHeaders: !!args.all_headers });
+  markPlatform(built, args, p);
+  if (args.all_headers) process.stderr.write(wholeTreeNote(built, p) + '\n');
+  mergeCatalog(catalog, built, report);
+  return {
+    stamp: userStamp(p, idx),
+    uses: {
+      rows: withJsMembers(idx, extractImports(idx).rows).rows,
+      // Which of its own Java libraries, and of its own packages, each file belongs to: kept so the index need not be.
+      javaFileLibrary: [...extractJavaExports(idx).fileLibrary],
+      jsFileLibrary: [...extractJsExports(idx).fileLibrary],
+      cUses: cUses(idx),
+      namedUses: namedUses(idx),
+    },
+  };
+}
+
 export function doEmitCatalogMulti(indexPaths, args) {
+  const usesFile = usesFileOf(args.emit_catalog);
+  // A catalog started from nothing starts its uses file from nothing too: the two are a pair.
+  if (args.catalog_replace || !fs.existsSync(args.emit_catalog)) fs.rmSync(usesFile, { force: true });
   const catalog = loadCatalog(args.emit_catalog, args.catalog_replace);
   let failures = 0;
   const report = [];
-  const perIndex = [];   // {indexName, rows, stamp} stashed for the who-uses pass
-  // Pass 1: build the library catalog (de-duped) + stash each index's imports.
+  const options = { allHeaders: !!args.all_headers, asPlatform: !!args.as_platform };
+  // The catalog and its uses file name each other: a record counts only for the catalog it was written beside.
+  // A catalog made again some other way (a single-index emit with --catalog-replace, a merge, a copy of another
+  // file) has no such name, or another, and every index is then read.
+  catalog.usesRun ||= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const creditedBefore = catalog.usesCredited || null;
+  const recorded = recordedUses(usesFile, catalog.usesRun);
+  const ran = new Set();     // the indexes of this run whose imports are on record: read now, or read before and unchanged
+  let skipped = 0;
+  // Pass 1: each index's libraries into the catalog, its imports into the uses file.
   for (let i = 0; i < indexPaths.length; i++) {
     const p = indexPaths[i];
+    const had = recorded.get(p);
+    if (had && sameIndexFile(had.indexFile, indexFileState(p)) && sameOptions(had.options, options)) {
+      skipped++; ran.add(p);
+      process.stderr.write(`[multi-index] (${i + 1}/${indexPaths.length}) ${p}: read ${day(had.stamp && had.stamp.recordedAt)} and unchanged since; not read again\n`);
+      continue;
+    }
     process.stderr.write(`[multi-index] (${i + 1}/${indexPaths.length}) ${p}\n`);
+    emitTrace(i, catalog, usesFile);
     try {
-      const idx = new CodeSearchIndex({ indexPath: p });
-      if (idx.files.size === 0) { failures++; process.stderr.write(`[multi-index] '${p}' has no loadable index — skipped\n`); continue; }
-      const built = buildCatalogEntry(idx, { indexName: p, allHeaders: !!args.all_headers });
-      markPlatform(built, args, p);
-      if (args.all_headers) process.stderr.write(wholeTreeNote(built, p) + '\n');
-      mergeCatalog(catalog, built, report);
-      // Which of its own Java libraries each file belongs to, kept so the index itself need not be.
-      const javaFileLibrary = extractJavaExports(idx).fileLibrary;
-      const jsFileLibrary = extractJsExports(idx).fileLibrary;   // likewise, its own packages
+      const one = readOneForEmit(p, args, catalog, report);
+      if (!one) { failures++; process.stderr.write(`[multi-index] '${p}' has no loadable index — skipped\n`); continue; }
       // The file grows as the run goes (2026-12-31): the libraries so far are written after each index, so a
       // long run shows its progress and a stopped one leaves a catalog that reads. Who uses what waits for the
       // end, when every provider is known; until then the file keeps whatever credits it came in with.
+      delete catalog.usesCredited;      // from here the catalog holds libraries its credits have not seen
       const bytes = writeCatalogFile(args.emit_catalog, catalog);
-      process.stderr.write(`[multi-index]   ${Object.keys(catalog.libraries || {}).length} libraries so far, written to ${args.emit_catalog} (${sizeText(bytes)})${i === 0 && indexPaths.length > 1 ? '; who uses what is added at the end, once every index has been read' : ''}\n`);
-      perIndex.push({ indexName: p, rows: withJsMembers(idx, extractImports(idx).rows).rows, stamp: userStamp(p, idx), javaFileLibrary, jsFileLibrary, cUses: cUses(idx), namedUses: namedUses(idx) });
+      appendUses(usesFile, { index: p, run: catalog.usesRun, indexFile: one.stamp.indexFile, options, stamp: one.stamp }, one.uses);
+      ran.add(p);
+      process.stderr.write(`[multi-index]   ${Object.keys(catalog.libraries || {}).length} libraries so far, written to ${args.emit_catalog} (${sizeText(bytes)})${ran.size - skipped === 1 && indexPaths.length > 1 ? '; who uses what is added at the end, once every index has been read' : ''}\n`);
     } catch (err) {
       failures++;
       process.stderr.write(`[multi-index] '${p}' failed: ${err.message}\n`);
     }
   }
+  if (skipped) process.stderr.write(`[multi-index] ${skipped} of ${indexPaths.length} index${indexPaths.length === 1 ? '' : 'es'} had been read before (${usesFile}) and ${skipped === 1 ? 'was' : 'were'} not read again; --catalog-replace starts from nothing.\n`);
   // Pass 2: who-uses provenance — credit each index's named imports of a
   // catalogued library to that library's exports (#162b). Done after the
   // catalog is complete so every provider is known. The credits of the
   // indexes in THIS run are replaced; every other index's are left as they are.
+  // Read back from the uses file one index at a time, so memory does not grow with the number of indexes.
   catalog.libraries ||= {};
-  for (const { indexName } of perIndex) forgetUser(catalog, indexName);
-  for (const { indexName, rows, stamp, javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu } of perIndex) { annotateUsedBy(catalog, indexName, rows, { javaFileLibrary, jsFileLibrary, cUses: cu, namedUses: nu, jsMembersDone: true }); recordUser(catalog, indexName, stamp); }
+  const last = recordedUses(usesFile, catalog.usesRun);
+  // Nothing to credit again: no index was read in this run, and the catalog says its credits were made from
+  // exactly the records the uses file now holds (measured 2026-12-31: on 169 indexes and 16,972 libraries the
+  // crediting pass alone takes about 14 minutes). A run that reads an index, a single-index emit and
+  // --catalog-forget each take that statement out of the catalog, so it is there only when it is true.
+  const recordsNow = `${last.size}:${Math.max(-1, ...[...last.values()].map((h) => h.seq))}`;
+  const unchanged = ran.size === skipped && ran.size > 0 && creditedBefore === recordsNow;
+  if (unchanged) process.stderr.write(`[multi-index] nothing has changed since who uses what was last added from these ${ran.size} index${ran.size === 1 ? '' : 'es'}; ${args.emit_catalog} is left as it is.\n`);
+  let unread = 0;
+  let header = null; let seq = 0; const credited = new Set();
+  if (!unchanged) { delete catalog.usesCredited; for (const indexName of ran) forgetUser(catalog, indexName); }
+  for (const line of unchanged ? [] : linesOf(usesFile)) {
+    if (header && isUsesLine(line)) {
+      const h = header; header = null;
+      const mine = seq++ === (last.get(h.index) || {}).seq && ran.has(h.index) && h.run === catalog.usesRun;
+      if (!mine) continue;
+      let u;
+      try { u = unpackUses(line); } catch (e) { failures++; unread++; process.stderr.write(`[multi-index] the record of '${h.index}' in ${usesFile} does not read (${e.message}); its uses are not credited. Delete that file and run again.\n`); continue; }
+      annotateUsedBy(catalog, h.index, u.rows, { javaFileLibrary: new Map(u.javaFileLibrary), jsFileLibrary: new Map(u.jsFileLibrary), cUses: u.cUses, namedUses: u.namedUses, jsMembersDone: true });
+      recordUser(catalog, h.index, h.stamp);
+      credited.add(h.index);
+      continue;
+    }
+    header = headerOf(line);
+  }
 
-  writeCatalogFile(args.emit_catalog, catalog);
+  if (!unchanged) {
+    if (!unread) catalog.usesCredited = recordsNow;
+    writeCatalogFile(args.emit_catalog, catalog);
+  }
   catalogSummary(catalog);
   const withUsers =Object.values(catalog.libraries).filter(l => l.usedBy && Object.keys(l.usedBy).length).length;
-  process.stderr.write(`[multi-index] who-uses provenance on ${withUsers} librar${withUsers === 1 ? 'y' : 'ies'}; catalog written to ${args.emit_catalog}\n`);
-  const ran = new Set(perIndex.map((x) => x.indexName));
+  if (!unchanged) process.stderr.write(`[multi-index] who-uses provenance on ${withUsers} librar${withUsers === 1 ? 'y' : 'ies'}; catalog written to ${args.emit_catalog}\n`);
+  let usesBytes = 0; try { usesBytes = fs.statSync(usesFile).size; } catch { /* none */ }
+  if (!unchanged) process.stderr.write(`[multi-index] the imports of ${credited.size} index${credited.size === 1 ? '' : 'es'} are kept in ${usesFile} (${sizeText(usesBytes)}), so that this command run again reads only indexes that are new or have changed. Nothing else reads that file; deleted, the next run reads every index.\n`);
   const { lines } = carriedNotes(catalog, ran, { file: args.emit_catalog });
   const oldNote = oldReaderNote(catalog, { file: args.emit_catalog });
   for (const l of [...lines, ...nameNotes(report, catalog, ran), ...(oldNote ? [oldNote] : [])]) process.stderr.write(`[multi-index] ${l}\n`);
@@ -453,6 +603,7 @@ export function doCatalogForget(args) {
   const file = args.emit_catalog; const name = String(args.catalog_forget);
   if (!fs.existsSync(file)) { process.stderr.write(`[emit-catalog] ${file} does not exist; nothing to forget.\n`); return 1; }
   const catalog = loadCatalog(file, false);
+  delete catalog.usesCredited;      // as in doEmitCatalog: the credits are about to change
   const known = !!(catalog.users && catalog.users[name]);
   const removed = forgetUser(catalog, name);
   if (!removed && !known) {
