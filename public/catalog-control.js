@@ -1,4 +1,4 @@
-// catalog-control.js — the page's control for the server's exports catalog: which file is loaded, whose imports it counts, Browse, Load, Clear
+// catalog-control.js — the page's control for the server's exports catalog: which file is loaded, whose imports it counts, Browse, Load, Clear, and the Show own use box
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).

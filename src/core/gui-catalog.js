@@ -1,4 +1,4 @@
-// gui-catalog.js — what the GUI server answers about its exports catalog: which file, whose imports it counts, and this index's imports joined to it
+// gui-catalog.js — what the GUI server answers about its exports catalog: which file, whose imports it counts, this index's imports joined to it (who provides), and its exports set against the catalog's users (who uses), own use left out (withoutSelfUse)
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).

@@ -56,7 +56,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/commands/copyrights.js` — --copyrights: the copyright-holder table, presumptive first vs third party, licenses and license documents
 - `src/commands/dedup.js` — duplicate reporting: file SHA1, function, near, structural, and string-call fingerprint families
 - `src/commands/digest.js` — --digest / --comments-only: renders mechanical function, class, and file digests with no interpretation
-- `src/commands/exports.js` — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON
+- `src/commands/exports.js` — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON, after each index of a --multi-index run and whole each time (writeCatalogFile); --used-by reads a catalog without the index's own use unless --show-own-use
 - `src/commands/exports-named.js` — what --exports and --imports-from print for Go, Rust, C#, Swift, Scala, Objective-C and Windows binaries (the languages and files that state their own exports)
 - `src/commands/extract_js_from_binary.js` — dispatches a native binary to its bundler-specific JS extractor (Bun today) and prints the result
 - `src/commands/fingerprint.js` — builds string+call-name fingerprints per function (hash and Jaccard) for bundling-resistant matching
@@ -125,7 +125,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/function-bounds.js` — language-aware function-end detection for the regex parser: masks strings, comments and regex literals, then finds brace, arrow-expression or indentation ends; dedupes the tree-sitter + regex merge
 - `src/core/hof.js` — the HOF self-test's model-free parts, shared by --hof and scripts/hof.mjs: the parsers of cand.lst, the anchors sidecar and the targets file, the ladder (function/class/file/miss; exact/near/elsewhere), the run layout and directory rule, the preflight arithmetic and plan, the table and Markdown report with its footer
 - `src/core/hotspots.js` — ranks important functions, entry points, domain functions and classes, skipping vendored/minified noise
-- `src/core/import-join.js` — joins one index's imports to another's export catalog, verdicting resolved / private / not-found
+- `src/core/import-join.js` — joins one index's imports to another's export catalog, verdicting resolved / private / not-found; tells an index's own use from others' (isOwnUser) and takes it out of a catalog as read (stripOwnUse)
 - `src/core/imports.js` — per-language import extractor (Py/JS/C/Java/C#/Go/Rust, plus HTML script/link/importmap tags and run-time dynamic loads) classifying rows internal/stdlib/third-party/vendored; reads manifests, build files and lockfiles
 - `src/core/index-manager.js` — holds the GUI server's named indexes; replace() releases the old one, forces a GC when one is available, and logs process memory per stage; activate() makes another loaded one the active one
 - `src/core/llm-runner.js` — resolves cloud/GGUF model descriptors and runs the calls, with cost gates, truncation tracking and provenance
@@ -143,7 +143,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 - `src/core/pricing.js` — per-1M rate table for Claude/OpenAI/Gemini plus the USD cost estimator every AI surface shares
 - `src/core/provenance.js` — builds the print-out provenance banner (version, index, command, AI engine) and masks secrets in argv
 - `src/core/providers.js` — cloud-LLM registry (Claude/OpenAI/Gemini) with a resolver that defaults deliberately and fails loud
-- `src/core/gui-catalog.js` — what the GUI server answers about its exports catalog: which file, whose imports it counts, and this index's imports joined to it
+- `src/core/gui-catalog.js` — what the GUI server answers about its exports catalog: which file, whose imports it counts, this index's imports joined to it (who provides), and its exports set against the catalog's users (who uses), own use left out (withoutSelfUse)
 - `src/core/gui-launch-args.js` — what `ce --gui` accepts and what it passes to the GUI server, taken from the server's own list of options
 - `src/core/server-args.js` — the GUI server's own command-line options: either spelling of each, a value after a space or '=', and a refusal for any option it does not know
 - `src/core/pseudo-claim-triage.js` — deterministic KEEP/REVIEW/DROP first cut over a run's pseudo-claims, each verdict carrying its reasons
@@ -160,7 +160,7 @@ grammars are inventoried, with their licences, in `THIRD-PARTY-NOTICES.md`.
 
 - `public/index.html` — single-page shell: menu bar, three panes, accordion sections, and all modals/overlays
 - `public/app.js` — GUI orchestrator: accordion loading, click wiring, workspace, LLM analysis, Chat tab, boot
-- `public/catalog-control.js` — the page's control for the server's exports catalog: which file is loaded, whose imports it counts, Browse, Load, Clear
+- `public/catalog-control.js` — the page's control for the server's exports catalog: which file is loaded, whose imports it counts, Browse, Load, Clear, and the Show own use box
 - `public/api.js` — fetch wrappers for every /api/* endpoint; 5-min default timeout, 10-min for index loads
 - `public/click-handlers.js` — routes function/file/class/vocab row clicks to fetches and middle-pane renderers
 - `public/console.js` — right-bottom tab switching plus the in-GUI REPL running CLI commands via /api/exec

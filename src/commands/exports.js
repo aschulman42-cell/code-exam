@@ -1,4 +1,4 @@
-// exports.js — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON
+// exports.js — --exports: tier-marked, definition-resolved export catalog per package; --emit-catalog writes it as JSON, after each index of a --multi-index run and whole each time (writeCatalogFile); --used-by reads a catalog without the index's own use unless --show-own-use
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).

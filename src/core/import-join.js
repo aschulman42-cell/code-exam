@@ -1,4 +1,4 @@
-// import-join.js — joins one index's imports to another's export catalog, verdicting resolved / private / not-found
+// import-join.js — joins one index's imports to another's export catalog, verdicting resolved / private / not-found; tells an index's own use from others' (isOwnUser) and takes it out of a catalog as read (stripOwnUse)
 // Copyright (c) 2026 Andrew Schulman
 // https://github.com/aschulman42-cell/code-exam
 // Co-authored with Claude (Claude Code).
